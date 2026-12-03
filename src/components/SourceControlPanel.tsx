@@ -47,7 +47,7 @@ interface Props {
   onStageAll: () => void;
   onRefresh: () => void;
   onPull?: () => void;
-  onPush?: () => void;
+  onPush?: () => void | Promise<void>;
   onFetch?: () => void;
   onSync?: () => Promise<void>;
   syncLoading?: boolean;

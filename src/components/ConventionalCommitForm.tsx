@@ -7,6 +7,7 @@ import {
   ChevronDown,
   ChevronUp,
   Check,
+  Loader2,
 } from "lucide-react";
 
 export interface CommitTypeOption {
@@ -106,7 +107,7 @@ interface Props {
   onStageAllAndCommit?: (message: string) => void;
   ahead?: number;
   behind?: number;
-  onPush?: () => void;
+  onPush?: () => void | Promise<void>;
   onSync?: () => void;
   syncLoading?: boolean;
 }
@@ -147,6 +148,7 @@ export const ConventionalCommitForm = React.memo(function ConventionalCommitForm
   }, [branch]);
 
   const [showMore, setShowMore] = useState(false);
+  const [pushLoading, setPushLoading] = useState(false);
 
   const activeMessage = useMemo(() => {
     return buildCommitMessage(type, scope, subject, body, breaking, closes);
@@ -169,6 +171,16 @@ export const ConventionalCommitForm = React.memo(function ConventionalCommitForm
     setBody("");
     setBreaking("");
     setCloses("");
+  };
+
+  const handlePushOnly = async () => {
+    if (!onPush || pushLoading) return;
+    setPushLoading(true);
+    try {
+      await onPush();
+    } finally {
+      setPushLoading(false);
+    }
   };
 
   return (
@@ -280,14 +292,14 @@ export const ConventionalCommitForm = React.memo(function ConventionalCommitForm
         <button
           type="button"
           className="w-full h-[28px] inline-flex items-center justify-center gap-1.5 rounded-[2px] bg-[#0078d4] hover:bg-[#026ec1] disabled:bg-[#0078d4]/45 disabled:text-white/50 disabled:cursor-default text-white text-[12px] font-medium border-none cursor-pointer transition-colors"
-          disabled={stagedCount === 0 ? ahead === 0 : hasConflicts || !isMessageValid}
+          disabled={pushLoading || (stagedCount === 0 ? ahead === 0 || !onPush : hasConflicts || !isMessageValid)}
           onClick={() => {
-            if (stagedCount === 0 && ahead > 0) onPush?.();
+            if (stagedCount === 0 && ahead > 0) void handlePushOnly();
             else handleExecuteCommit("commit");
           }}
           title={
             stagedCount === 0 && ahead > 0
-              ? `推送本地领先的 ${ahead} 个提交到远程仓库`
+              ? pushLoading ? "正在推送本地提交…" : `推送本地领先的 ${ahead} 个提交到远程仓库`
               : hasConflicts
               ? "存在未解决的冲突文件，无法提交"
               : stagedCount === 0
@@ -297,8 +309,8 @@ export const ConventionalCommitForm = React.memo(function ConventionalCommitForm
               : "提交已暂存的变更 (Ctrl+Enter)"
           }
         >
-          <Check size={14} strokeWidth={2} />
-          <span>{stagedCount > 0 ? `提交 (${stagedCount})` : ahead > 0 ? `推送 (${ahead})` : "提交"}</span>
+          {pushLoading ? <Loader2 size={14} strokeWidth={2} className="animate-spin" /> : <Check size={14} strokeWidth={2} />}
+          <span>{pushLoading ? "推送中…" : stagedCount > 0 ? `提交 (${stagedCount})` : ahead > 0 ? `推送 (${ahead})` : "提交"}</span>
         </button>
       </div>
     </div>

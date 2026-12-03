@@ -3001,7 +3001,7 @@ export default function App() {
               onStageAll={() => void doStageAll()}
               onRefresh={() => void refresh()}
               onPull={() => void onPull()}
-              onPush={() => void onPush()}
+              onPush={onPush}
               onFetch={() => void onFetch()}
               onSync={onSync}
               syncLoading={syncLoading}
