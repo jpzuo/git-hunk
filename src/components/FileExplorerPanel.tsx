@@ -619,7 +619,7 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
 
   return (
     <div className="flex flex-col h-full min-h-0 bg-[#181818]">
-      <div className="flex items-center justify-between px-3 py-2 border-b border-[#2b2b2b] min-h-[35px] shrink-0">
+      <div className="flex items-center justify-between px-3 py-2 min-h-[35px] shrink-0">
         <span
           className="text-[11px] font-semibold uppercase tracking-wider text-[#cccccc]"
           title={workdir || undefined}
@@ -647,7 +647,7 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
         </div>
       </div>
 
-      <div className="px-2.5 py-1.5 border-b border-[#2b2b2b] bg-[#181818] shrink-0">
+      <div className="px-2.5 py-1.5 bg-[#181818] shrink-0">
         <div className="relative flex items-center bg-[#313131] border border-[#3c3c3c] focus-within:border-[#0078d4] rounded-[2px] px-2 h-[26px]">
           <Search size={12} className="text-[#868686] shrink-0" />
           <input

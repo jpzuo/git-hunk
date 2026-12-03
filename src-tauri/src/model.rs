@@ -60,6 +60,9 @@ pub struct ChangedFile {
     pub deletions: u32,
     /// 是否为二进制文件。
     pub binary: bool,
+    /// Number of unresolved conflict blocks for conflicted files; otherwise zero.
+    #[serde(default)]
+    pub conflict_count: u32,
 }
 
 /// 仓库整体状态，对应 Source Control 面板的三组。
@@ -298,6 +301,62 @@ pub struct FilePair {
     pub hunks: Vec<Hunk>,
     pub additions: u32,
     pub deletions: u32,
+    /// 工作区冲突标记解析出的可单独处理区块；普通文件为空。
+    #[serde(default)]
+    pub conflict_blocks: Vec<ConflictBlock>,
+    /// 合并标记仍在工作区中的完整文本，用于内联冲突编辑视图。
+    #[serde(default)]
+    pub conflict_working_content: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ConflictBlock {
+    pub index: usize,
+    pub start_line: u32,
+    pub end_line: u32,
+    pub current_content: String,
+    pub incoming_content: String,
+    pub base_content: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ConflictMergeData {
+    pub path: String,
+    pub base_content: Option<String>,
+    pub ours_content: Option<String>,
+    pub theirs_content: Option<String>,
+    pub ours_exists: bool,
+    pub theirs_exists: bool,
+    #[serde(default)]
+    pub ours_bytes_base64: Option<String>,
+    #[serde(default)]
+    pub theirs_bytes_base64: Option<String>,
+    pub initial_result: Option<String>,
+    /// Conflict blocks parsed from Git's generated merge result.
+    #[serde(default)]
+    pub conflict_blocks: Vec<ConflictBlock>,
+    pub worktree_exists: bool,
+    pub version_token: String,
+    pub worktree_token: String,
+    pub binary: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ConflictMergeApply {
+    pub path: String,
+    pub version_token: String,
+    pub worktree_token: String,
+    pub result_content: Option<String>,
+    #[serde(default)]
+    pub result_bytes_base64: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConflictResolution {
+    Current,
+    Incoming,
+    Both,
 }
 
 /// 单个 blob 允许传给前端预览的最大字节数（2 MiB）。

@@ -8,6 +8,7 @@
 
 #![allow(dead_code)] // `open` / `init` / `debug_dump_patch` 等为后续能力预留
 
+use std::collections::HashSet;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -18,7 +19,8 @@ use git2::{
 
 use crate::error::{AppError, AppResult};
 use crate::model::{
-    ChangedFile, CommitResult, FileDiff, FilePair, FileStatus, Hunk, HunkLine, HunkLineKind,
+    ChangedFile, CommitResult, ConflictBlock, ConflictMergeApply, ConflictMergeData,
+    ConflictResolution, FileDiff, FilePair, FileStatus, Hunk, HunkLine, HunkLineKind,
     RepoStatus, StageArea,
 };
 
@@ -308,6 +310,7 @@ pub fn read_status(repo: &Repository) -> AppResult<RepoStatus> {
     let mut staged: Vec<ChangedFile> = Vec::new();
     let mut unstaged: Vec<ChangedFile> = Vec::new();
     let mut untracked: Vec<ChangedFile> = Vec::new();
+    let mut conflicted_paths = HashSet::new();
 
     let tree = head_tree(repo);
     let index = fresh_index(repo)?;
@@ -343,7 +346,13 @@ pub fn read_status(repo: &Repository) -> AppResult<RepoStatus> {
             let path = path.replace('\\', "/");
 
             if status.is_conflicted() {
+                // Keep the status API as the source of truth for conflicts. A conflicted
+                // path belongs only in the unresolved-conflicts group, even if a diff
+                // also reported it in another status area.
+                conflicted_paths.insert(path.clone());
+                unstaged.retain(|file| file.path != path);
                 unstaged.push(ChangedFile {
+                    conflict_count: conflict_block_count(repo, &path),
                     path,
                     old_path: None,
                     status: FileStatus::Conflicted,
@@ -372,10 +381,14 @@ pub fn read_status(repo: &Repository) -> AppResult<RepoStatus> {
                     additions: 0,
                     deletions: 0,
                     binary: false,
+                    conflict_count: 0,
                 });
             }
         }
     }
+
+    staged.retain(|file| !conflicted_paths.contains(&file.path));
+    untracked.retain(|file| !conflicted_paths.contains(&file.path));
 
     // 未跟踪文件补上新增行数（逐文件 diff，成本可接受）
     fill_untracked_stats(repo, &mut untracked);
@@ -499,7 +512,18 @@ fn delta_to_changed_file(
         additions: 0,
         deletions: 0,
         binary,
+        conflict_count: 0,
     })
+}
+
+fn conflict_block_count(repo: &Repository, path: &str) -> u32 {
+    let Some(workdir) = repo.workdir() else { return 1 };
+    let Ok(bytes) = std::fs::read(workdir.join(path)) else { return 1 };
+    let Ok(content) = std::str::from_utf8(&bytes) else { return 1 };
+    match parse_conflict_blocks(content) {
+        Ok(blocks) => blocks.len().max(1) as u32,
+        Err(_) => 1,
+    }
 }
 
 /// 为未跟踪文件补上新增行数统计。
@@ -697,6 +721,12 @@ pub fn read_workdir_file_pair(
     path: &str,
     area: StageArea,
 ) -> AppResult<FilePair> {
+    if matches!(area, StageArea::Unstaged) {
+        if let Some(pair) = read_conflict_file_pair(repo, path)? {
+            return Ok(pair);
+        }
+    }
+
     let (diff, _) = file_diff_raw(repo, path, area)?;
 
     let old_path_str = diff.old_path.as_deref().unwrap_or(&diff.path);
@@ -813,7 +843,559 @@ pub fn read_workdir_file_pair(
         hunks: diff.hunks,
         additions: diff.additions,
         deletions: diff.deletions,
+        conflict_blocks: Vec::new(),
+        conflict_working_content: None,
     })
+}
+
+/// For unresolved conflicts, compare the index's ours and theirs versions directly.
+/// There is no stage-0 index entry yet, so the ordinary index-to-worktree diff is empty.
+fn read_conflict_file_pair(repo: &Repository, path: &str) -> AppResult<Option<FilePair>> {
+    let normalized = path.replace('\\', "/");
+    let index = fresh_index(repo)?;
+    let ours = index
+        .get_path(Path::new(&normalized), 2)
+        .and_then(|entry| repo.find_blob(entry.id).ok());
+    let theirs = index
+        .get_path(Path::new(&normalized), 3)
+        .and_then(|entry| repo.find_blob(entry.id).ok());
+    if ours.is_none() && theirs.is_none() {
+        return Ok(None);
+    }
+    let binary = ours.as_ref().is_some_and(|blob| blob.is_binary())
+        || theirs.as_ref().is_some_and(|blob| blob.is_binary());
+    let too_big = ours
+        .as_ref()
+        .is_some_and(|blob| blob.size() > crate::model::MAX_PREVIEW_BYTES)
+        || theirs
+            .as_ref()
+            .is_some_and(|blob| blob.size() > crate::model::MAX_PREVIEW_BYTES);
+
+    let worktree = repo.workdir().ok_or(AppError::NoRepo)?;
+    let abs_path = worktree.join(&normalized);
+    let disk_bytes = std::fs::read(&abs_path).ok();
+    let conflict_blocks = if binary || too_big {
+        Vec::new()
+    } else {
+        disk_bytes
+            .as_deref()
+            .and_then(|bytes| std::str::from_utf8(bytes).ok())
+            .and_then(|content| parse_conflict_blocks(content).ok())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|parsed| parsed.block)
+            .collect()
+    };
+    let conflict_working_content = if binary || too_big {
+        None
+    } else {
+        disk_bytes
+            .as_deref()
+            .and_then(|bytes| std::str::from_utf8(bytes).ok())
+            .map(str::to_owned)
+    };
+
+    let (old_content, new_content, hunks, additions, deletions) = if binary || too_big {
+        (String::new(), String::new(), Vec::new(), 0, 0)
+    } else {
+        let mut patch = format!("diff --git a/{normalized} b/{normalized}\n").into_bytes();
+        let mut last_hunk_header: Option<Vec<u8>> = None;
+        let mut opts = DiffOptions::new();
+        repo.diff_blobs(
+            ours.as_ref(),
+            Some(&normalized),
+            theirs.as_ref(),
+            Some(&normalized),
+            Some(&mut opts),
+            None,
+            None,
+            None,
+            Some(&mut |_delta, hunk, line| {
+                let origin = line.origin();
+                if let Some(hunk) = hunk {
+                    let header = hunk.header();
+                    if last_hunk_header.as_deref() != Some(header) {
+                        patch.extend_from_slice(header);
+                        last_hunk_header = Some(header.to_vec());
+                    }
+                }
+                if matches!(origin, ' ' | '+' | '-' | '\\' | '=' | '>' | '<') {
+                    patch.push(origin as u8);
+                    patch.extend_from_slice(line.content());
+                }
+                true
+            }),
+        )?;
+
+        let patch_text = String::from_utf8_lossy(&patch);
+        let raw = parse_patch(&patch_text).into_iter().next();
+        let hunks = raw
+            .map(|raw| {
+                raw.hunks
+                    .iter()
+                    .enumerate()
+                    .map(|(index, raw_hunk)| {
+                        let (old_start, old_lines, new_start, new_lines, _) =
+                            parse_hunk_header(&raw_hunk.header);
+                        let lines =
+                            parse_hunk_lines(&raw_hunk.body, old_start, new_start);
+                        let additions = lines
+                            .iter()
+                            .filter(|line| line.kind == HunkLineKind::Addition)
+                            .count() as u32;
+                        let deletions = lines
+                            .iter()
+                            .filter(|line| line.kind == HunkLineKind::Deletion)
+                            .count() as u32;
+                        Hunk {
+                            index,
+                            header: raw_hunk.header.trim_end_matches(['\n', '\r']).to_string(),
+                            old_start,
+                            old_lines,
+                            new_start,
+                            new_lines,
+                            lines,
+                            additions,
+                            deletions,
+                        }
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        let additions = hunks.iter().map(|hunk| hunk.additions).sum();
+        let deletions = hunks.iter().map(|hunk| hunk.deletions).sum();
+        (
+            ours.as_ref()
+                .map(|blob| String::from_utf8_lossy(blob.content()).into_owned())
+                .unwrap_or_default(),
+            theirs
+                .as_ref()
+                .map(|blob| String::from_utf8_lossy(blob.content()).into_owned())
+                .unwrap_or_default(),
+            hunks,
+            additions,
+            deletions,
+        )
+    };
+
+    Ok(Some(FilePair {
+        path: normalized,
+        old_path: None,
+        status: FileStatus::Conflicted,
+        old_content,
+        new_content,
+        old_exists: ours.is_some(),
+        new_exists: theirs.is_some(),
+        binary,
+        truncated: too_big,
+        hunks,
+        additions,
+        deletions,
+        conflict_blocks,
+        conflict_working_content,
+    }))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ConflictSection {
+    Current,
+    Base,
+    Incoming,
+}
+
+struct ParsedConflictBlock {
+    block: ConflictBlock,
+    start_byte: usize,
+    end_byte: usize,
+}
+
+struct ConflictBlockBuilder {
+    index: usize,
+    start_line: u32,
+    start_byte: usize,
+    current: String,
+    incoming: String,
+    base: Option<String>,
+    section: ConflictSection,
+}
+
+fn marker_line(line: &str, marker: char) -> bool {
+    let count = line.chars().take_while(|&ch| ch == marker).count();
+    count >= 7
+        && line[count..]
+            .chars()
+            .next()
+            .is_none_or(char::is_whitespace)
+}
+
+fn parse_conflict_blocks(content: &str) -> Result<Vec<ParsedConflictBlock>, String> {
+    let mut parsed = Vec::new();
+    let mut current: Option<ConflictBlockBuilder> = None;
+    let mut offset = 0usize;
+
+    for (line_index, raw_line) in content.split_inclusive('\n').enumerate() {
+        let line_number = line_index as u32 + 1;
+        let line = raw_line.trim_end_matches(['\n', '\r']);
+        let is_start = marker_line(line, '<');
+        let is_base = marker_line(line, '|');
+        let is_separator = marker_line(line, '=');
+        let is_end = marker_line(line, '>');
+
+        if current.is_none() {
+            if is_start {
+                current = Some(ConflictBlockBuilder {
+                    index: parsed.len(),
+                    start_line: line_number,
+                    start_byte: offset,
+                    current: String::new(),
+                    incoming: String::new(),
+                    base: None,
+                    section: ConflictSection::Current,
+                });
+            } else if is_base || is_end {
+                return Err(format!("冲突标记没有起始标记（第 {line_number} 行）"));
+            }
+        } else if is_start {
+            return Err(format!("发现嵌套或未闭合的冲突标记（第 {line_number} 行）"));
+        } else if is_base {
+            let block = current.as_mut().unwrap();
+            if block.section != ConflictSection::Current || block.base.is_some() {
+                return Err(format!("冲突 base 标记位置无效（第 {line_number} 行）"));
+            }
+            block.base = Some(String::new());
+            block.section = ConflictSection::Base;
+        } else if is_separator {
+            let block = current.as_mut().unwrap();
+            if block.section == ConflictSection::Incoming {
+                return Err(format!("冲突分隔标记重复（第 {line_number} 行）"));
+            }
+            block.section = ConflictSection::Incoming;
+        } else if is_end {
+            let block = current
+                .take()
+                .ok_or_else(|| format!("冲突结束标记没有起始标记（第 {line_number} 行）"))?;
+            if block.section != ConflictSection::Incoming {
+                return Err(format!("冲突缺少分隔标记（第 {line_number} 行）"));
+            }
+            parsed.push(ParsedConflictBlock {
+                block: ConflictBlock {
+                    index: block.index,
+                    start_line: block.start_line,
+                    end_line: line_number,
+                    current_content: block.current,
+                    incoming_content: block.incoming,
+                    base_content: block.base,
+                },
+                start_byte: block.start_byte,
+                end_byte: offset + raw_line.len(),
+            });
+        } else if let Some(block) = current.as_mut() {
+            match block.section {
+                ConflictSection::Current => block.current.push_str(raw_line),
+                ConflictSection::Base => block.base.as_mut().unwrap().push_str(raw_line),
+                ConflictSection::Incoming => block.incoming.push_str(raw_line),
+            }
+        }
+
+        offset += raw_line.len();
+    }
+
+    if let Some(block) = current {
+        return Err(format!("冲突标记未闭合（第 {} 行）", block.start_line));
+    }
+    Ok(parsed)
+}
+
+pub fn read_conflict_merge_data(repo: &Repository, path: &str) -> AppResult<ConflictMergeData> {
+    use std::hash::{Hash, Hasher};
+
+    let normalized = path.replace('\\', "/");
+    let relative = Path::new(&normalized);
+    if relative.as_os_str().is_empty()
+        || relative.is_absolute()
+        || relative
+            .components()
+            .any(|component| !matches!(component, std::path::Component::Normal(_)))
+    {
+        return Err(AppError::State("invalid repository path".into()));
+    }
+    let workdir = repo.workdir().ok_or(AppError::NoRepo)?;
+    let abs_path = workdir.join(relative);
+    let index = fresh_index(repo)?;
+    let base_entry = index.get_path(relative, 1);
+    let ours_entry = index.get_path(relative, 2);
+    let theirs_entry = index.get_path(relative, 3);
+    if base_entry.is_none() && ours_entry.is_none() && theirs_entry.is_none() {
+        return Err(AppError::State("file has no unresolved merge stages".into()));
+    }
+
+    let base_blob = base_entry.as_ref().and_then(|entry| repo.find_blob(entry.id).ok());
+    let ours_blob = ours_entry.as_ref().and_then(|entry| repo.find_blob(entry.id).ok());
+    let theirs_blob = theirs_entry.as_ref().and_then(|entry| repo.find_blob(entry.id).ok());
+    let disk = match std::fs::read(&abs_path) {
+        Ok(bytes) => Some(bytes),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => return Err(error.into()),
+    };
+    let binary = base_blob.as_ref().is_some_and(|blob| blob.is_binary())
+        || ours_blob.as_ref().is_some_and(|blob| blob.is_binary())
+        || theirs_blob.as_ref().is_some_and(|blob| blob.is_binary())
+        || disk
+            .as_deref()
+            .is_some_and(|bytes| bytes.iter().take(8000).any(|byte| *byte == 0));
+    let too_big = base_blob
+        .as_ref()
+        .is_some_and(|blob| blob.size() > crate::model::MAX_PREVIEW_BYTES)
+        || ours_blob
+            .as_ref()
+            .is_some_and(|blob| blob.size() > crate::model::MAX_PREVIEW_BYTES)
+        || theirs_blob
+            .as_ref()
+            .is_some_and(|blob| blob.size() > crate::model::MAX_PREVIEW_BYTES);
+
+    let base_content = if binary || too_big {
+        None
+    } else {
+        base_blob
+            .as_ref()
+            .map(|blob| String::from_utf8_lossy(blob.content()).into_owned())
+    };
+    let ours_content = if binary || too_big {
+        None
+    } else {
+        ours_blob
+            .as_ref()
+            .map(|blob| String::from_utf8_lossy(blob.content()).into_owned())
+    };
+    let theirs_content = if binary || too_big {
+        None
+    } else {
+        theirs_blob
+            .as_ref()
+            .map(|blob| String::from_utf8_lossy(blob.content()).into_owned())
+    };
+
+    let initial_result = if binary || too_big {
+        None
+    } else if let (Some(base), Some(ours), Some(theirs)) = (
+        base_entry.as_ref(),
+        ours_entry.as_ref(),
+        theirs_entry.as_ref(),
+    ) {
+        let merged = repo.merge_file_from_index(base, ours, theirs, None)?;
+        String::from_utf8(merged.content().to_vec()).ok()
+    } else {
+        disk.as_deref()
+            .and_then(|bytes| String::from_utf8(bytes.to_vec()).ok())
+    };
+    let conflict_blocks = initial_result
+        .as_deref()
+        .and_then(|content| parse_conflict_blocks(content).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .map(|parsed| parsed.block)
+        .collect();
+
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    normalized.hash(&mut hasher);
+    base_entry.map(|entry| entry.id).hash(&mut hasher);
+    ours_entry.as_ref().map(|entry| entry.id).hash(&mut hasher);
+    theirs_entry.as_ref().map(|entry| entry.id).hash(&mut hasher);
+    let version_token = format!("{:016x}", hasher.finish());
+
+    let mut worktree_hasher = std::collections::hash_map::DefaultHasher::new();
+    normalized.hash(&mut worktree_hasher);
+    disk.hash(&mut worktree_hasher);
+
+    Ok(ConflictMergeData {
+        path: normalized,
+        base_content,
+        ours_content,
+        theirs_content,
+        ours_exists: ours_entry.is_some(),
+        theirs_exists: theirs_entry.is_some(),
+        ours_bytes_base64: ours_blob.as_ref().map(|blob| {
+            use base64::Engine as _;
+            base64::engine::general_purpose::STANDARD.encode(blob.content())
+        }),
+        theirs_bytes_base64: theirs_blob.as_ref().map(|blob| {
+            use base64::Engine as _;
+            base64::engine::general_purpose::STANDARD.encode(blob.content())
+        }),
+        initial_result,
+        conflict_blocks,
+        worktree_exists: disk.is_some(),
+        version_token,
+        worktree_token: format!("{:016x}", worktree_hasher.finish()),
+        binary,
+    })
+}
+
+pub fn apply_conflict_merge_result(repo: &Repository, input: ConflictMergeApply) -> AppResult<()> {
+    use std::hash::{Hash, Hasher};
+
+    let relative = Path::new(&input.path);
+    if relative.as_os_str().is_empty()
+        || relative.is_absolute()
+        || relative
+            .components()
+            .any(|component| !matches!(component, std::path::Component::Normal(_)))
+    {
+        return Err(AppError::State("invalid repository path".into()));
+    }
+    let workdir = repo.workdir().ok_or(AppError::NoRepo)?;
+    let index = fresh_index(repo)?;
+    let base = index.get_path(relative, 1);
+    let ours = index.get_path(relative, 2);
+    let theirs = index.get_path(relative, 3);
+    if base.is_none() && ours.is_none() && theirs.is_none() {
+        return Err(AppError::State("file has no unresolved merge stages".into()));
+    }
+    let abs_path = workdir.join(relative);
+    let disk = match std::fs::read(&abs_path) {
+        Ok(bytes) => Some(bytes),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => return Err(error.into()),
+    };
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    input.path.hash(&mut hasher);
+    base.map(|entry| entry.id).hash(&mut hasher);
+    ours.map(|entry| entry.id).hash(&mut hasher);
+    theirs.map(|entry| entry.id).hash(&mut hasher);
+    if format!("{:016x}", hasher.finish()) != input.version_token {
+        return Err(AppError::State(
+            "merge stages changed while the merge editor was open; reload before applying".into(),
+        ));
+    }
+    let mut worktree_hasher = std::collections::hash_map::DefaultHasher::new();
+    input.path.hash(&mut worktree_hasher);
+    disk.hash(&mut worktree_hasher);
+    if format!("{:016x}", worktree_hasher.finish()) != input.worktree_token {
+        return Err(AppError::State(
+            "working file changed while the merge editor was open; reload before applying".into(),
+        ));
+    }
+
+    if input.result_content.is_some() && input.result_bytes_base64.is_some() {
+        return Err(AppError::State("provide either text or binary merge content".into()));
+    }
+    if let Some(content) = input.result_content.as_deref() {
+        match parse_conflict_blocks(content) {
+            Ok(blocks) if !blocks.is_empty() => {
+                return Err(AppError::State(
+                    "merge result still contains unresolved conflict markers".into(),
+                ));
+            }
+            Err(error) => {
+                return Err(AppError::State(format!(
+                    "merge result contains incomplete conflict markers: {error}"
+                )));
+            }
+            _ => {}
+        }
+    }
+    match (input.result_content, input.result_bytes_base64) {
+        (Some(content), None) => std::fs::write(abs_path, content.as_bytes())?,
+        (None, Some(content)) => {
+            use base64::Engine as _;
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(content)
+                .map_err(|_| AppError::State("invalid binary merge content".into()))?;
+            std::fs::write(abs_path, bytes)?;
+        }
+        (None, None) if abs_path.exists() => std::fs::remove_file(abs_path)?,
+        (None, None) => {}
+        (Some(_), Some(_)) => unreachable!(),
+    }
+    Ok(())
+}
+
+/// Resolve a conflict block in the worktree. The index remains unmerged until the
+/// user explicitly stages the file.
+pub fn resolve_conflict(
+    repo: &Repository,
+    path: &str,
+    block_index: Option<usize>,
+    expected_start_line: Option<u32>,
+    resolution: ConflictResolution,
+) -> AppResult<()> {
+    if block_index.is_some() != expected_start_line.is_some() {
+        return Err(AppError::State("invalid conflict block reference".into()));
+    }
+    let normalized = path.replace('\\', "/");
+    let relative = Path::new(&normalized);
+    if relative.as_os_str().is_empty()
+        || relative.is_absolute()
+        || relative
+            .components()
+            .any(|component| !matches!(component, std::path::Component::Normal(_)))
+    {
+        return Err(AppError::State("invalid repository path".into()));
+    }
+    let workdir = repo.workdir().ok_or(AppError::NoRepo)?;
+    let abs_path = workdir.join(relative);
+    let index = fresh_index(repo)?;
+    let ours = index
+        .get_path(relative, 2)
+        .and_then(|entry| repo.find_blob(entry.id).ok());
+    let theirs = index
+        .get_path(relative, 3)
+        .and_then(|entry| repo.find_blob(entry.id).ok());
+    if ours.is_none() && theirs.is_none() {
+        return Err(AppError::State("file has no unresolved merge stages".into()));
+    }
+
+    if let (Some(block_index), Some(expected_line)) = (block_index, expected_start_line) {
+        let bytes = std::fs::read(&abs_path)?;
+        let content = std::str::from_utf8(&bytes)
+            .map_err(|_| AppError::State("conflict file is not UTF-8 text".into()))?;
+        let blocks = parse_conflict_blocks(content).map_err(AppError::State)?;
+        let parsed = blocks
+            .get(block_index)
+            .filter(|block| block.block.start_line == expected_line)
+            .ok_or_else(|| AppError::State("conflict block changed; refresh and retry".into()))?;
+        let replacement = match resolution {
+            ConflictResolution::Current => parsed.block.current_content.as_str().to_owned(),
+            ConflictResolution::Incoming => parsed.block.incoming_content.as_str().to_owned(),
+            ConflictResolution::Both => {
+                let mut both = parsed.block.current_content.clone();
+                both.push_str(&parsed.block.incoming_content);
+                both
+            }
+        };
+        let mut updated = String::with_capacity(content.len());
+        updated.push_str(&content[..parsed.start_byte]);
+        updated.push_str(&replacement);
+        updated.push_str(&content[parsed.end_byte..]);
+        std::fs::write(abs_path, updated.as_bytes())?;
+    } else {
+        if let Ok(bytes) = std::fs::read(&abs_path) {
+            if let Ok(content) = std::str::from_utf8(&bytes) {
+                let has_start_marker = content
+                    .lines()
+                    .any(|line| marker_line(line, '<'));
+                if has_start_marker {
+                    parse_conflict_blocks(content).map_err(AppError::State)?;
+                }
+            }
+        }
+        let selected = match resolution {
+            ConflictResolution::Current => ours,
+            ConflictResolution::Incoming => theirs,
+            ConflictResolution::Both => {
+                return Err(AppError::State(
+                    "accepting both requires a text conflict block".into(),
+                ));
+            }
+        };
+        if let Some(blob) = selected {
+            std::fs::write(abs_path, blob.content())?;
+        } else if abs_path.exists() {
+            std::fs::remove_file(abs_path)?;
+        }
+    }
+
+    Ok(())
 }
 
 /// 读取任意两棵树之间单文件的 diff（用于查看历史提交里的某个文件）。
@@ -1032,11 +1614,65 @@ fn synthesize_untracked_diff(
 // 文件级操作
 // ---------------------------------------------------------------------------
 
+fn ensure_no_unresolved_conflict_markers(
+    repo: &Repository,
+    requested_paths: Option<&[String]>,
+) -> AppResult<()> {
+    let mut options = StatusOptions::new();
+    options
+        .include_untracked(false)
+        .recurse_untracked_dirs(true)
+        .renames_head_to_index(true)
+        .renames_index_to_workdir(true);
+    let statuses = repo.statuses(Some(&mut options))?;
+    let workdir = repo.workdir().ok_or(AppError::NoRepo)?;
+    for entry in statuses.iter().filter(|entry| entry.status().is_conflicted()) {
+        let Some(path) = entry.path() else { continue };
+        let normalized = path.replace('\\', "/");
+        if let Some(requested) = requested_paths {
+            let included = requested.iter().any(|candidate| {
+                let candidate = candidate.replace('\\', "/");
+                normalized == candidate
+                    || normalized
+                        .strip_prefix(&candidate)
+                        .is_some_and(|rest| rest.starts_with('/'))
+            });
+            if !included { continue; }
+        }
+        let bytes = match std::fs::read(workdir.join(&normalized)) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error.into()),
+        };
+        let Ok(content) = std::str::from_utf8(&bytes) else { continue };
+        match parse_conflict_blocks(content) {
+            Ok(blocks) if blocks.is_empty() => {}
+            Ok(_) => {
+                return Err(AppError::State(format!(
+                    "cannot stage {normalized}: resolve its conflict markers first"
+                )));
+            }
+            Err(error) => {
+                return Err(AppError::State(format!(
+                    "cannot stage {normalized}: conflict markers are incomplete ({error})"
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
 pub fn stage_file(repo: &Repository, path: &str) -> AppResult<()> {
+    ensure_no_unresolved_conflict_markers(repo, Some(&[path.to_string()]))?;
     let mut index = fresh_index(repo)?;
     let normalized = path.replace('\\', "/");
     let p = Path::new(&normalized);
-    index.add_path(p)?;
+    let abs = repo.workdir().ok_or(AppError::NoRepo)?.join(p);
+    if abs.exists() {
+        index.add_path(p)?;
+    } else {
+        index.remove_path(p)?;
+    }
     index.write()?;
     Ok(())
 }
@@ -1084,6 +1720,7 @@ pub fn discard_file(repo: &Repository, path: &str, area: StageArea) -> AppResult
 }
 
 pub fn stage_paths(repo: &Repository, paths: &[String]) -> AppResult<()> {
+    ensure_no_unresolved_conflict_markers(repo, Some(paths))?;
     let mut index = fresh_index(repo)?;
     let workdir = repo.workdir().ok_or(AppError::NoRepo)?;
     for path in paths {
@@ -1364,6 +2001,7 @@ pub fn init(path: &str) -> AppResult<Repository> {
 /// 批量暂存（保留给后续“暂存全部”使用）。
 #[allow(dead_code)]
 pub fn stage_all(repo: &Repository) -> AppResult<()> {
+    ensure_no_unresolved_conflict_markers(repo, None)?;
     let mut index = repo.index()?;
     index.add_all(["*"].iter(), IndexAddOption::DEFAULT, None)?;
     index.write()?;
@@ -1377,4 +2015,36 @@ pub fn debug_dump_patch(text: &str) -> AppResult<PathBuf> {
     let mut f = std::fs::File::create(&p)?;
     f.write_all(text.as_bytes())?;
     Ok(p)
+}
+
+#[cfg(test)]
+mod conflict_marker_tests {
+    use super::parse_conflict_blocks;
+
+    #[test]
+    fn parses_multiple_and_diff3_conflict_blocks() {
+        let content = concat!(
+            "before\n",
+            "<<<<<<< HEAD\ncurrent one\n=======\nincoming one\n>>>>>>> topic\n",
+            "between\n",
+            "<<<<<<< HEAD\ncurrent two\n||||||| base\nbase two\n=======\nincoming two\n>>>>>>> topic\n",
+            "after\n",
+        );
+        let blocks = parse_conflict_blocks(content).unwrap();
+        assert_eq!(blocks.len(), 2);
+        assert_eq!(blocks[0].block.current_content, "current one\n");
+        assert_eq!(blocks[0].block.incoming_content, "incoming one\n");
+        assert_eq!(blocks[0].block.base_content, None);
+        assert_eq!(blocks[1].block.current_content, "current two\n");
+        assert_eq!(blocks[1].block.incoming_content, "incoming two\n");
+        assert_eq!(blocks[1].block.base_content.as_deref(), Some("base two\n"));
+        assert!(blocks[0].block.start_line < blocks[1].block.start_line);
+    }
+
+    #[test]
+    fn rejects_incomplete_conflict_markers() {
+        let content = "<<<<<<< HEAD\ncurrent\n>>>>>>> topic\n";
+        assert!(parse_conflict_blocks(content).is_err());
+        assert!(parse_conflict_blocks(">>>>>>> topic\n").is_err());
+    }
 }

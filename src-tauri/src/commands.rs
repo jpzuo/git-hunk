@@ -6,7 +6,8 @@ use tauri::Manager;
 use crate::error::{AppError, AppResult};
 use crate::git;
 use crate::model::{
-    CommitResult, FileDiff, FilePair, RepoStatus, StageArea,
+    CommitResult, ConflictMergeApply, ConflictMergeData, ConflictResolution, FileDiff,
+    FilePair, RepoStatus, StageArea,
 };
 use crate::state::AppState;
 
@@ -289,6 +290,42 @@ pub async fn repo_workdir_file_pair(
     area: StageArea,
 ) -> AppResult<FilePair> {
     run_with_repo_unlocked(app, move |repo| git::read_workdir_file_pair(repo, &path, area)).await
+}
+
+#[tauri::command]
+pub async fn repo_resolve_conflict(
+    app: tauri::AppHandle,
+    path: String,
+    block_index: Option<usize>,
+    expected_start_line: Option<u32>,
+    resolution: ConflictResolution,
+) -> AppResult<()> {
+    run_with_repo_unlocked(app, move |repo| {
+        git::resolve_conflict(
+            repo,
+            &path,
+            block_index,
+            expected_start_line,
+            resolution,
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn repo_conflict_merge_data(
+    app: tauri::AppHandle,
+    path: String,
+) -> AppResult<ConflictMergeData> {
+    run_with_repo_unlocked(app, move |repo| git::read_conflict_merge_data(repo, &path)).await
+}
+
+#[tauri::command]
+pub async fn repo_conflict_merge_apply(
+    app: tauri::AppHandle,
+    input: ConflictMergeApply,
+) -> AppResult<()> {
+    run_with_repo_unlocked(app, move |repo| git::apply_conflict_merge_result(repo, input)).await
 }
 
 #[tauri::command]

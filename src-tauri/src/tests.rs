@@ -42,6 +42,453 @@ fn commit_all(repo: &Repository, msg: &str) {
 }
 
 #[test]
+fn read_status_lists_each_merge_conflict_once() {
+    let tmp = tempdir();
+    let repo = init_repo(&tmp);
+    write_file(&repo, "conflict-a.txt", "base a\n");
+    write_file(&repo, "conflict-b.txt", "base b\n");
+    write_file(&repo, "conflict-c.txt", "base c\n");
+    write_file(&repo, "delete-conflict.txt", "base delete\n");
+    write_file(&repo, "binary-conflict.bin", "base\0binary");
+    write_file(&repo, "normal.txt", "base normal\n");
+    write_file(&repo, "both-areas.txt", "base both areas\n");
+    commit_all(&repo, "base");
+
+    let main_ref = repo.head().unwrap().name().unwrap().to_owned();
+    let base = repo.head().unwrap().peel_to_commit().unwrap();
+
+    repo.branch("side", &base, false).unwrap();
+    repo.set_head("refs/heads/side").unwrap();
+    repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+        .unwrap();
+    write_file(&repo, "conflict-a.txt", "side a\n");
+    write_file(&repo, "conflict-b.txt", "side b\n");
+    write_file(&repo, "conflict-c.txt", "side c\n");
+    std::fs::remove_file(repo.workdir().unwrap().join("delete-conflict.txt")).unwrap();
+    write_file(&repo, "binary-conflict.bin", "side\0binary");
+    commit_all(&repo, "side changes");
+
+    repo.set_head(&main_ref).unwrap();
+    repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+        .unwrap();
+    write_file(&repo, "conflict-a.txt", "main a\n");
+    write_file(&repo, "conflict-b.txt", "main b\n");
+    write_file(&repo, "conflict-c.txt", "main c\n");
+    write_file(&repo, "delete-conflict.txt", "main delete\n");
+    write_file(&repo, "binary-conflict.bin", "main\0binary");
+    commit_all(&repo, "main changes");
+
+    let side = repo
+        .find_annotated_commit(repo.refname_to_id("refs/heads/side").unwrap())
+        .unwrap();
+    repo.merge(&[&side], None, None).unwrap();
+    write_file(&repo, "normal.txt", "ordinary unstaged change\n");
+    write_file(&repo, "both-areas.txt", "staged change\n");
+    let mut index = repo.index().unwrap();
+    index.add_path(std::path::Path::new("both-areas.txt")).unwrap();
+    index.write().unwrap();
+    write_file(&repo, "both-areas.txt", "additional unstaged change\n");
+
+    let status = git::read_status(&repo).unwrap();
+    let conflicts: Vec<_> = status
+        .unstaged
+        .iter()
+        .filter(|file| file.status == crate::model::FileStatus::Conflicted)
+        .collect();
+
+    assert_eq!(conflicts.len(), 5, "冲突文件各应出现一次");
+    assert_eq!(conflicts.iter().map(|file| file.conflict_count).sum::<u32>(), 5);
+    assert!(conflicts.iter().all(|file| file.conflict_count >= 1));
+    for path in ["conflict-a.txt", "conflict-b.txt", "conflict-c.txt"] {
+        assert_eq!(
+            status
+                .unstaged
+                .iter()
+                .filter(|file| file.path == path)
+                .count(),
+            1,
+            "冲突路径 {path} 在未暂存区应只出现一次"
+        );
+        assert_eq!(
+            conflicts.iter().filter(|file| file.path == path).count(),
+            1,
+            "冲突路径 {path} 应归类为 conflicted"
+        );
+        assert!(
+            !status.staged.iter().any(|file| file.path == path)
+                && !status.untracked.iter().any(|file| file.path == path),
+            "冲突路径 {path} 不应出现在其他分组"
+        );
+
+        let pair = git::read_workdir_file_pair(
+            &repo,
+            path,
+            crate::model::StageArea::Unstaged,
+        )
+        .unwrap();
+        assert_eq!(pair.status, crate::model::FileStatus::Conflicted);
+        assert!(pair.old_content.starts_with("main "));
+        assert!(pair.new_content.starts_with("side "));
+        assert!(!pair.hunks.is_empty(), "冲突双方的差异应可预览");
+        assert_eq!(pair.conflict_blocks.len(), 1);
+        assert!(pair.conflict_working_content.is_some());
+    }
+    assert!(
+        status
+            .unstaged
+            .iter()
+            .any(|file| file.path == "normal.txt" && file.status == crate::model::FileStatus::Modified),
+        "普通未暂存修改仍应保留"
+    );
+    assert!(
+        status.staged.iter().any(|file| file.path == "both-areas.txt")
+            && status
+                .unstaged
+                .iter()
+                .any(|file| file.path == "both-areas.txt"),
+        "同一非冲突文件的已暂存和未暂存改动仍应分别保留"
+    );
+
+    let merge_data = git::read_conflict_merge_data(&repo, "conflict-a.txt").unwrap();
+    assert_eq!(merge_data.base_content.as_deref(), Some("base a\n"));
+    assert_eq!(merge_data.ours_content.as_deref(), Some("main a\n"));
+    assert_eq!(merge_data.theirs_content.as_deref(), Some("side a\n"));
+    assert!(merge_data
+        .initial_result
+        .as_deref()
+        .is_some_and(|text| text.contains("<<<<<<<")));
+    assert_eq!(merge_data.conflict_blocks.len(), 1);
+    assert_eq!(merge_data.conflict_blocks[0].current_content, "main a\n");
+    let unresolved_apply = crate::model::ConflictMergeApply {
+        path: "conflict-a.txt".into(),
+        version_token: merge_data.version_token.clone(),
+        worktree_token: merge_data.worktree_token.clone(),
+        result_content: merge_data.initial_result.clone(),
+        result_bytes_base64: None,
+    };
+    assert!(git::apply_conflict_merge_result(&repo, unresolved_apply).is_err());
+    assert!(git::stage_file(&repo, "conflict-a.txt").is_err());
+    assert!(git::stage_paths(&repo, &["conflict-a.txt".into(), "normal.txt".into()]).is_err());
+    assert!(git::stage_all(&repo).is_err());
+    let stale_result = crate::model::ConflictMergeApply {
+        path: "conflict-a.txt".into(),
+        version_token: merge_data.version_token,
+        worktree_token: "stale-worktree".into(),
+        result_content: Some("should not overwrite".into()),
+        result_bytes_base64: None,
+    };
+    assert!(git::apply_conflict_merge_result(&repo, stale_result).is_err());
+    assert!(std::fs::read_to_string(repo.workdir().unwrap().join("conflict-a.txt"))
+        .unwrap()
+        .contains("<<<<<<<"));
+
+    let conflict_b_path = repo.workdir().unwrap().join("conflict-b.txt");
+    let valid_markers = std::fs::read_to_string(&conflict_b_path).unwrap();
+    let malformed_markers = "<<<<<<< HEAD\ncurrent without separator\n>>>>>>> topic\n";
+    std::fs::write(&conflict_b_path, malformed_markers).unwrap();
+    assert!(git::resolve_conflict(
+        &repo,
+        "conflict-b.txt",
+        None,
+        None,
+        crate::model::ConflictResolution::Current,
+    )
+    .is_err());
+    assert_eq!(
+        std::fs::read_to_string(&conflict_b_path).unwrap(),
+        malformed_markers,
+        "不完整标记不能触发文件写入"
+    );
+    std::fs::write(&conflict_b_path, valid_markers).unwrap();
+
+    let pair_a = git::read_workdir_file_pair(
+        &repo,
+        "conflict-a.txt",
+        crate::model::StageArea::Unstaged,
+    )
+    .unwrap();
+    let block_a = &pair_a.conflict_blocks[0];
+    git::resolve_conflict(
+        &repo,
+        "conflict-a.txt",
+        Some(block_a.index),
+        Some(block_a.start_line),
+        crate::model::ConflictResolution::Current,
+    )
+    .unwrap();
+    assert_eq!(
+        std::fs::read_to_string(repo.workdir().unwrap().join("conflict-a.txt"))
+            .unwrap()
+            .replace("\r\n", "\n"),
+        "main a\n"
+    );
+    assert!(git::resolve_conflict(
+        &repo,
+        "conflict-a.txt",
+        Some(block_a.index),
+        Some(block_a.start_line),
+        crate::model::ConflictResolution::Incoming,
+    )
+    .is_err());
+    assert_eq!(
+        std::fs::read_to_string(repo.workdir().unwrap().join("conflict-a.txt"))
+            .unwrap()
+            .replace("\r\n", "\n"),
+        "main a\n",
+        "过期的冲突块请求不能覆盖文件"
+    );
+
+    let pair_b = git::read_workdir_file_pair(
+        &repo,
+        "conflict-b.txt",
+        crate::model::StageArea::Unstaged,
+    )
+    .unwrap();
+    let block_b = &pair_b.conflict_blocks[0];
+    git::resolve_conflict(
+        &repo,
+        "conflict-b.txt",
+        Some(block_b.index),
+        Some(block_b.start_line),
+        crate::model::ConflictResolution::Incoming,
+    )
+    .unwrap();
+    assert_eq!(
+        std::fs::read_to_string(repo.workdir().unwrap().join("conflict-b.txt"))
+            .unwrap()
+            .replace("\r\n", "\n"),
+        "side b\n"
+    );
+
+    let pair_c = git::read_workdir_file_pair(
+        &repo,
+        "conflict-c.txt",
+        crate::model::StageArea::Unstaged,
+    )
+    .unwrap();
+    let block_c = &pair_c.conflict_blocks[0];
+    git::resolve_conflict(
+        &repo,
+        "conflict-c.txt",
+        Some(block_c.index),
+        Some(block_c.start_line),
+        crate::model::ConflictResolution::Both,
+    )
+    .unwrap();
+    assert_eq!(
+        std::fs::read_to_string(repo.workdir().unwrap().join("conflict-c.txt"))
+            .unwrap()
+            .replace("\r\n", "\n"),
+        "main c\nside c\n"
+    );
+    assert_eq!(
+        git::read_status(&repo)
+            .unwrap()
+            .unstaged
+            .iter()
+            .filter(|file| file.status == crate::model::FileStatus::Conflicted)
+            .count(),
+        5,
+        "处理冲突块后仍需用户手动暂存"
+    );
+
+    git::stage_file(&repo, "conflict-a.txt").unwrap();
+    let after_stage = git::read_status(&repo).unwrap();
+    assert_eq!(
+        after_stage
+            .unstaged
+            .iter()
+            .filter(|file| file.status == crate::model::FileStatus::Conflicted)
+            .count(),
+        4
+    );
+    assert!(
+        !after_stage
+            .unstaged
+            .iter()
+            .any(|file| file.path == "conflict-a.txt" && file.status == crate::model::FileStatus::Conflicted),
+        "手动暂存后该文件应退出冲突分组"
+    );
+
+    let binary_merge = git::read_conflict_merge_data(&repo, "binary-conflict.bin").unwrap();
+    assert!(binary_merge.binary);
+    assert!(binary_merge.ours_content.is_none());
+    assert!(binary_merge.theirs_content.is_none());
+    assert!(binary_merge.theirs_bytes_base64.is_some());
+    git::apply_conflict_merge_result(
+        &repo,
+        crate::model::ConflictMergeApply {
+            path: binary_merge.path,
+            version_token: binary_merge.version_token,
+            worktree_token: binary_merge.worktree_token,
+            result_content: None,
+            result_bytes_base64: binary_merge.theirs_bytes_base64,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        std::fs::read(repo.workdir().unwrap().join("binary-conflict.bin")).unwrap(),
+        b"side\0binary"
+    );
+    git::stage_file(&repo, "binary-conflict.bin").unwrap();
+
+    let delete_merge = git::read_conflict_merge_data(&repo, "delete-conflict.txt").unwrap();
+    assert!(delete_merge.ours_exists);
+    assert!(!delete_merge.theirs_exists);
+    assert!(delete_merge.initial_result.is_some());
+    git::apply_conflict_merge_result(
+        &repo,
+        crate::model::ConflictMergeApply {
+            path: delete_merge.path,
+            version_token: delete_merge.version_token,
+            worktree_token: delete_merge.worktree_token,
+            result_content: None,
+            result_bytes_base64: None,
+        },
+    )
+    .unwrap();
+    assert!(!repo.workdir().unwrap().join("delete-conflict.txt").exists());
+    git::stage_file(&repo, "delete-conflict.txt").unwrap();
+    git::stage_file(&repo, "conflict-b.txt").unwrap();
+    git::stage_file(&repo, "conflict-c.txt").unwrap();
+    assert!(
+        git::read_status(&repo)
+            .unwrap()
+            .unstaged
+            .iter()
+            .all(|file| file.status != crate::model::FileStatus::Conflicted),
+        "文本、二进制及删除冲突手动暂存后都应解除"
+    );
+}
+
+#[test]
+fn conflict_merge_data_and_apply_keep_manual_staging_flow() {
+    let tmp = tempdir();
+    let repo = init_repo(&tmp);
+    write_file(&repo, "merge.txt", "base\n");
+    commit_all(&repo, "base");
+
+    let main_ref = repo.head().unwrap().name().unwrap().to_owned();
+    let base = repo.head().unwrap().peel_to_commit().unwrap();
+    repo.branch("incoming", &base, false).unwrap();
+    repo.set_head("refs/heads/incoming").unwrap();
+    repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+        .unwrap();
+    write_file(&repo, "merge.txt", "incoming\n");
+    commit_all(&repo, "incoming");
+
+    repo.set_head(&main_ref).unwrap();
+    repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+        .unwrap();
+    write_file(&repo, "merge.txt", "local\n");
+    commit_all(&repo, "local");
+    let incoming = repo
+        .find_annotated_commit(repo.refname_to_id("refs/heads/incoming").unwrap())
+        .unwrap();
+    repo.merge(&[&incoming], None, None).unwrap();
+
+    let data = git::read_conflict_merge_data(&repo, "merge.txt").unwrap();
+    assert_eq!(data.base_content.as_deref(), Some("base\n"));
+    assert_eq!(data.ours_content.as_deref(), Some("local\n"));
+    assert_eq!(data.theirs_content.as_deref(), Some("incoming\n"));
+    assert!(data
+        .initial_result
+        .as_deref()
+        .is_some_and(|text| text.contains("<<<<<<<")));
+
+    let resolved_content = "local and incoming\n".to_string();
+    git::apply_conflict_merge_result(
+        &repo,
+        crate::model::ConflictMergeApply {
+            path: data.path.clone(),
+            version_token: data.version_token.clone(),
+            worktree_token: data.worktree_token.clone(),
+            result_content: Some(resolved_content.clone()),
+            result_bytes_base64: None,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        std::fs::read_to_string(repo.workdir().unwrap().join("merge.txt"))
+            .unwrap()
+            .replace("\r\n", "\n"),
+        resolved_content
+    );
+    assert!(git::read_status(&repo)
+        .unwrap()
+        .unstaged
+        .iter()
+        .any(|file| file.path == "merge.txt" && file.status == crate::model::FileStatus::Conflicted));
+
+    let updated = git::read_conflict_merge_data(&repo, "merge.txt").unwrap();
+    let changed_worktree = crate::model::ConflictMergeApply {
+        path: updated.path.clone(),
+        version_token: updated.version_token.clone(),
+        worktree_token: "stale".into(),
+        result_content: Some("must not overwrite".into()),
+        result_bytes_base64: None,
+    };
+    assert!(git::apply_conflict_merge_result(&repo, changed_worktree).is_err());
+    assert_eq!(
+        std::fs::read_to_string(repo.workdir().unwrap().join("merge.txt"))
+            .unwrap()
+            .replace("\r\n", "\n"),
+        resolved_content
+    );
+
+    git::stage_file(&repo, "merge.txt").unwrap();
+    assert!(git::read_status(&repo)
+        .unwrap()
+        .unstaged
+        .iter()
+        .all(|file| !(file.path == "merge.txt" && file.status == crate::model::FileStatus::Conflicted)));
+}
+
+#[test]
+fn conflict_merge_data_automerge_disjoint_edits() {
+    let tmp = tempdir();
+    let repo = init_repo(&tmp);
+    write_file(
+        &repo,
+        "disjoint.txt",
+        "conflict base\nmiddle one\nmiddle two\nlast base\n",
+    );
+    commit_all(&repo, "base");
+
+    let main_ref = repo.head().unwrap().name().unwrap().to_owned();
+    let base = repo.head().unwrap().peel_to_commit().unwrap();
+    repo.branch("incoming", &base, false).unwrap();
+    repo.set_head("refs/heads/incoming").unwrap();
+    repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+        .unwrap();
+    write_file(
+        &repo,
+        "disjoint.txt",
+        "incoming conflict\nmiddle one\nmiddle two\nincoming last\n",
+    );
+    commit_all(&repo, "incoming disjoint edit");
+
+    repo.set_head(&main_ref).unwrap();
+    repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+        .unwrap();
+    write_file(
+        &repo,
+        "disjoint.txt",
+        "local conflict\nmiddle one\nmiddle two\nlast base\n",
+    );
+    commit_all(&repo, "local disjoint edit");
+    let incoming = repo
+        .find_annotated_commit(repo.refname_to_id("refs/heads/incoming").unwrap())
+        .unwrap();
+    repo.merge(&[&incoming], None, None).unwrap();
+
+    let data = git::read_conflict_merge_data(&repo, "disjoint.txt").unwrap();
+    let merged = data.initial_result.unwrap();
+    assert!(merged.contains("<<<<<<<"), "真正冲突的行仍需手动编辑");
+    assert!(merged.contains("incoming last"), "可自动合并的传入改动应保留");
+}
+
+#[test]
 fn parses_single_hunk_with_line_numbers() {
     let tmp = tempdir();
     let repo = init_repo(&tmp);

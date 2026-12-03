@@ -19,13 +19,20 @@ import type {
   FileSearchResult,
   ContentSearchOptions,
   ContentSearchResult,
+  ConflictResolution,
   ScriptGroup,
   ScriptItem,
   ScriptRunSession,
   UpdateInfo,
   UpdateProgress,
 } from "./types";
-import type { CommitDetail, CommitPage, FilePair } from "./historyTypes";
+import type {
+  CommitDetail,
+  CommitPage,
+  ConflictMergeApply,
+  ConflictMergeData,
+  FilePair,
+} from "./historyTypes";
 
 export class GitHunkError extends Error {}
 
@@ -45,6 +52,22 @@ export const api = {
     call<FileDiff>("repo_diff_file", { path, area }),
   workdirFilePair: (path: string, area: StageArea) =>
     call<FilePair>("repo_workdir_file_pair", { path, area }),
+  resolveConflict: (
+    path: string,
+    blockIndex: number | null,
+    expectedStartLine: number | null,
+    resolution: ConflictResolution,
+  ) =>
+    call<void>("repo_resolve_conflict", {
+      path,
+      blockIndex,
+      expectedStartLine,
+      resolution,
+    }),
+  conflictMergeData: (path: string) =>
+    call<ConflictMergeData>("repo_conflict_merge_data", { path }),
+  applyConflictMerge: (input: ConflictMergeApply) =>
+    call<void>("repo_conflict_merge_apply", { input }),
 
   stageFile: (path: string) => call<void>("repo_stage_file", { path }),
   unstageFile: (path: string) => call<void>("repo_unstage_file", { path }),

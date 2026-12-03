@@ -653,6 +653,7 @@ pub fn read_commit_detail(repo: &Repository, oid: &str) -> AppResult<CommitDetai
             additions: add,
             deletions: del,
             binary,
+            conflict_count: 0,
         });
     }
 
@@ -775,6 +776,8 @@ pub fn read_file_pair(
         deletions: diff.deletions,
         old_content,
         new_content,
+        conflict_blocks: Vec::new(),
+        conflict_working_content: None,
     })
 }
 

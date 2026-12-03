@@ -77,7 +77,7 @@ export const StashPanel = memo(function StashPanel({
 
   return (
     <div className="flex flex-col h-full min-h-0 bg-[#181818]">
-      <div className="flex items-center justify-between px-3 h-[35px] border-b border-[#2b2b2b] shrink-0">
+      <div className="flex items-center justify-between px-3 h-[35px] shrink-0">
         <div className="flex items-center gap-2">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-[#cccccc]">
             Stash 储藏
@@ -110,7 +110,7 @@ export const StashPanel = memo(function StashPanel({
         </div>
       </div>
 
-      <div className="px-2.5 py-1.5 border-b border-[#2b2b2b] bg-[#181818] shrink-0">
+      <div className="px-2.5 py-1.5 bg-[#181818] shrink-0">
         <div className="flex items-center bg-[#313131] border border-[#3c3c3c] focus-within:border-[#0078d4] rounded-[2px] px-2 h-[26px]">
           <input
             type="text"
@@ -132,7 +132,7 @@ export const StashPanel = memo(function StashPanel({
       </div>
 
       <form
-        className="px-2.5 py-2.5 border-b border-[#2b2b2b] bg-[#202020] flex flex-col gap-2 shrink-0"
+        className="px-2.5 py-2.5 bg-[#202020] flex flex-col gap-2 shrink-0"
         onSubmit={handleSave}
       >
         <div className="text-[11px] font-semibold text-[#9d9d9d]">储藏未提交变更</div>
@@ -191,7 +191,7 @@ export const StashPanel = memo(function StashPanel({
             return (
               <div
                 key={s.oid || s.index}
-                className={`px-3 py-2 border-b border-[#2b2b2b]/60 cursor-pointer select-none transition-colors ${
+                className={`px-3 py-2 cursor-pointer select-none transition-colors ${
                   isSelected
                     ? "bg-[#04395e] text-white"
                     : "text-[#cccccc] hover:bg-[#2a2d2e]"

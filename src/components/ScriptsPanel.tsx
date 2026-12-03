@@ -117,7 +117,7 @@ export const ScriptsPanel = React.memo(function ScriptsPanel({
   return (
     <div className="flex h-full min-h-0 flex-col bg-[#181818]">
       {/* 头部标题 + 纯图标工具栏 */}
-      <div className="flex min-h-[35px] shrink-0 items-center justify-between border-b border-[#2b2b2b] px-3 py-2">
+      <div className="flex min-h-[35px] shrink-0 items-center justify-between px-3 py-2">
         <div className="flex items-center gap-2 overflow-hidden">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-[#cccccc]">
             项目脚本
@@ -152,7 +152,7 @@ export const ScriptsPanel = React.memo(function ScriptsPanel({
       </div>
 
       {/* 过滤框 */}
-      <div className="shrink-0 border-b border-[#2b2b2b] bg-[#181818] px-2.5 py-1.5">
+      <div className="shrink-0 bg-[#181818] px-2.5 py-1.5">
         <div className="relative flex h-[26px] items-center rounded-[2px] border border-[#3c3c3c] bg-[#313131] px-2 focus-within:border-[#0078d4]">
           <Search size={12} className="shrink-0 text-[#868686]" />
           <input
@@ -204,7 +204,7 @@ export const ScriptsPanel = React.memo(function ScriptsPanel({
               const badge = ECOSYSTEM_BADGE[group.ecosystem] ?? ECOSYSTEM_BADGE.make;
 
               return (
-                <div key={group.key} className="select-none border-b border-[#2b2b2b]/60 last:border-b-0">
+                <div key={group.key} className="select-none">
                   {/* 分组头 */}
                   <div
                     className="group flex h-[28px] cursor-pointer items-center gap-1.5 px-2 text-[11.5px] text-[#cccccc] hover:bg-[#2a2d2e]"

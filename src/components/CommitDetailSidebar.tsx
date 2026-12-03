@@ -33,7 +33,7 @@ export const CommitDetailSidebar = React.memo(function CommitDetailSidebar({
 }: Props) {
   return (
     <div className="flex flex-col h-full min-h-0 bg-[#181818]">
-      <div className="flex items-center justify-between px-3 h-[35px] border-b border-[#2b2b2b] shrink-0">
+      <div className="flex items-center justify-between px-3 h-[35px] shrink-0">
         <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#cccccc]">
           <GitCommitHorizontal size={14} className="text-[#9d9d9d]" />
           <span>提交详情</span>
@@ -59,7 +59,7 @@ export const CommitDetailSidebar = React.memo(function CommitDetailSidebar({
         <div className="py-7 px-4 text-center text-[#868686] text-[12px]">正在加载提交详情…</div>
       ) : detail ? (
         <>
-          <div className="px-3 py-2.5 border-b border-[#2b2b2b] bg-[#202020] shrink-0">
+          <div className="px-3 py-2.5 bg-[#202020] shrink-0">
             <div className="text-[12.5px] font-semibold text-white leading-snug mb-1.5 break-words" title={detail.message}>
               {detail.summary || "(无提交信息)"}
             </div>

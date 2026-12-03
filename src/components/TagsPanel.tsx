@@ -123,7 +123,7 @@ export const TagsPanel = memo(function TagsPanel({
     return (
       <div
         key={tag.name}
-        className="group px-3 py-2 border-b border-[#2b2b2b]/60 hover:bg-[#2a2d2e] transition-colors select-none"
+        className="group px-3 py-2 hover:bg-[#2a2d2e] transition-colors select-none"
       >
         <div className="flex items-center gap-1.5 min-w-0">
           <span className="text-[#e2c08d] shrink-0">
@@ -207,7 +207,7 @@ export const TagsPanel = memo(function TagsPanel({
 
   return (
     <div className="flex flex-col h-full min-h-0 bg-[#181818]">
-      <div className="flex items-center justify-between px-3 h-[35px] border-b border-[#2b2b2b] shrink-0">
+      <div className="flex items-center justify-between px-3 h-[35px] shrink-0">
         <div className="flex items-center gap-2">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-[#cccccc]">
             标签管理
@@ -238,7 +238,7 @@ export const TagsPanel = memo(function TagsPanel({
         </div>
       </div>
 
-      <div className="px-2.5 py-1.5 border-b border-[#2b2b2b] bg-[#181818] shrink-0">
+      <div className="px-2.5 py-1.5 bg-[#181818] shrink-0">
         <div className="flex items-center bg-[#313131] border border-[#3c3c3c] focus-within:border-[#0078d4] rounded-[2px] px-2 h-[26px]">
           <input
             type="text"
@@ -274,7 +274,7 @@ export const TagsPanel = memo(function TagsPanel({
               return (
                 <div key={group.prefix}>
                   <div
-                    className="flex items-center gap-1.5 px-2.5 py-1.5 text-[12px] text-[#cccccc] bg-[#202020] border-b border-[#2b2b2b] cursor-pointer select-none hover:bg-[#2a2d2e]"
+                    className="flex items-center gap-1.5 px-2.5 py-1.5 text-[12px] text-[#cccccc] bg-[#202020] cursor-pointer select-none hover:bg-[#2a2d2e]"
                     onClick={() => toggleGroup(group.prefix)}
                   >
                     <span className="text-[#9d9d9d] shrink-0">

@@ -134,7 +134,7 @@ export const RepositoriesPanel = memo(function RepositoriesPanel({
 
   return (
     <div className="flex flex-col h-full min-h-0 bg-[#252526]">
-      <div className="flex items-center justify-between px-3 h-[36px] border-b border-[#3c3c3c] shrink-0">
+      <div className="flex items-center justify-between px-3 h-[36px] shrink-0">
         <div className="flex items-center gap-2">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-[#cccccc]">
             仓库与分组
@@ -159,7 +159,7 @@ export const RepositoriesPanel = memo(function RepositoriesPanel({
         </div>
       </div>
 
-      <div className="px-2.5 py-1.5 border-b border-[#3c3c3c] shrink-0">
+      <div className="px-2.5 py-1.5 shrink-0">
         <div className="flex items-center bg-[#313131] border border-[#3c3c3c] focus-within:border-[#0078d4] rounded-[2px] px-2 h-[26px]">
           <input
             type="text"
@@ -203,7 +203,7 @@ export const RepositoriesPanel = memo(function RepositoriesPanel({
           const hasMissingWorktrees = missingWorktrees.length > 0;
 
           return (
-            <div key={groupName} className="border-b border-[#2b2b2b]">
+            <div key={groupName}>
               <div
                 className="group flex items-center gap-1.5 px-2.5 py-1.5 bg-[#202020] hover:bg-[#2a2d2e] cursor-pointer select-none text-[12px]"
                 onClick={() => toggleGroup(groupName)}
@@ -238,7 +238,7 @@ export const RepositoriesPanel = memo(function RepositoriesPanel({
                 <div>
                   {hasMissingWorktrees && (
                     <div
-                      className="mx-2 my-1.5 p-2 rounded-[4px] bg-[#1f1f1f] border border-[#3c3c3c] flex flex-col gap-1.5"
+                      className="mx-2 my-1.5 p-2 rounded-[4px] bg-[#1f1f1f] flex flex-col gap-1.5"
                       onClick={(e) => e.stopPropagation()}
                     >
                       <div className="flex items-center gap-1.5 text-[11.5px] text-[#9d9d9d]">

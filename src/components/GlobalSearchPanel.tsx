@@ -441,7 +441,7 @@ export const GlobalSearchPanel = React.memo(function GlobalSearchPanel({
       onKeyDown={handleKeyDownTree}
     >
       {/* 头部标题 + 纯图标工具栏 */}
-      <div className="flex min-h-[35px] shrink-0 items-center justify-between border-b border-[#2b2b2b] px-3 py-2">
+      <div className="flex min-h-[35px] shrink-0 items-center justify-between px-3 py-2">
         <span className="text-[11px] font-semibold uppercase tracking-wider text-[#cccccc]">
           全局搜索
         </span>
@@ -469,7 +469,7 @@ export const GlobalSearchPanel = React.memo(function GlobalSearchPanel({
       </div>
 
       {/* 主搜索输入区（VS Code 内嵌 Aa / ab / .* 模式切换） */}
-      <div className="shrink-0 border-b border-[#2b2b2b] bg-[#181818] px-2.5 py-2">
+      <div className="shrink-0 bg-[#181818] px-2.5 py-2">
         <div className="flex h-[28px] items-center rounded-[2px] border border-[#3c3c3c] bg-[#313131] pl-2 pr-1 focus-within:border-[#0078d4]">
           <Search size={12} className="mr-1.5 shrink-0 text-[#868686]" />
           <input
@@ -646,7 +646,7 @@ export const GlobalSearchPanel = React.memo(function GlobalSearchPanel({
 
       {/* 结果统计栏 */}
       {result && !errorMsg && (
-        <div className="flex shrink-0 items-center justify-between border-b border-[#2b2b2b] bg-[#181818] px-3 py-1 text-[11px] text-[#868686]">
+        <div className="flex shrink-0 items-center justify-between bg-[#181818] px-3 py-1 text-[11px] text-[#868686]">
           <span>
             {visibleFiles.length > 0
               ? `在 ${visibleFiles.length} 个文件中找到 ${visibleMatchCount} 个结果`

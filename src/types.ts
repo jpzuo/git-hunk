@@ -11,6 +11,8 @@ export type FileStatus =
 
 export type StageArea = "staged" | "unstaged" | "untracked";
 
+export type ConflictResolution = "current" | "incoming" | "both";
+
 export interface ChangedFile {
   path: string;
   old_path: string | null;
@@ -19,6 +21,7 @@ export interface ChangedFile {
   additions: number;
   deletions: number;
   binary: boolean;
+  conflict_count: number;
 }
 
 export interface RepoStatus {

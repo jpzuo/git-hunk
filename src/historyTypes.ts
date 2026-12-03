@@ -70,4 +70,40 @@ export interface FilePair {
   hunks: Hunk[];
   additions: number;
   deletions: number;
+  conflict_blocks: ConflictBlock[];
+  conflict_working_content: string | null;
+}
+
+export interface ConflictBlock {
+  index: number;
+  start_line: number;
+  end_line: number;
+  current_content: string;
+  incoming_content: string;
+  base_content: string | null;
+}
+
+export interface ConflictMergeData {
+  path: string;
+  base_content: string | null;
+  ours_content: string | null;
+  theirs_content: string | null;
+  ours_exists: boolean;
+  theirs_exists: boolean;
+  ours_bytes_base64: string | null;
+  theirs_bytes_base64: string | null;
+  initial_result: string | null;
+  conflict_blocks: ConflictBlock[];
+  worktree_exists: boolean;
+  version_token: string;
+  worktree_token: string;
+  binary: boolean;
+}
+
+export interface ConflictMergeApply {
+  path: string;
+  version_token: string;
+  worktree_token: string;
+  result_content: string | null;
+  result_bytes_base64: string | null;
 }

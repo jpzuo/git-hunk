@@ -61,7 +61,7 @@ export function StashReviewPage({
 
   return (
     <div className="flex flex-col flex-1 min-h-0 bg-[#1f1f1f]">
-      <header className="flex items-center justify-between gap-4 px-4 py-2.5 bg-[#181818] border-b border-[#2b2b2b] shrink-0 flex-wrap">
+      <header className="flex items-center justify-between gap-4 px-4 py-2.5 bg-[#181818] shrink-0 flex-wrap">
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="px-2 py-0.5 rounded-[3px] bg-[#252526] text-[#cccccc] border border-[#3c3c3c] font-mono text-[11.5px] font-semibold shrink-0">

@@ -3,8 +3,8 @@
  */
 
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { EditorTab, Hunk, HunkLine, StageArea } from "../types";
-import type { FilePair } from "../historyTypes";
+import type { ConflictResolution, EditorTab, Hunk, HunkLine, StageArea } from "../types";
+import type { ConflictBlock, FilePair } from "../historyTypes";
 import { detectLanguage, highlightLines, type LineTokens } from "../highlighter";
 import { CodeLine, type CodeHighlightRange } from "./CodeLine";
 import { EditorBreadcrumbs } from "./EditorBreadcrumbs";
@@ -89,6 +89,220 @@ function hunkLinesToRows(lines: HunkLine[]): Row[] {
   return rows;
 }
 
+export function ConflictEditor({
+  pair,
+  onResolve,
+}: {
+  pair: FilePair;
+  onResolve?: (
+    blockIndex: number | null,
+    expectedStartLine: number | null,
+    resolution: ConflictResolution,
+  ) => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const language = useMemo(() => detectLanguage(pair.path), [pair.path]);
+  const [highlighted, setHighlighted] = useState<Map<string, LineTokens[]> | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const content = pair.conflict_working_content;
+    if (!content || pair.binary || pair.truncated || !language) {
+      setHighlighted(null);
+      return;
+    }
+
+    const sources: Array<[string, string]> = [["working", content]];
+    for (const block of pair.conflict_blocks) {
+      sources.push([`${block.index}:current`, block.current_content]);
+      sources.push([`${block.index}:incoming`, block.incoming_content]);
+      if (block.base_content !== null) {
+        sources.push([`${block.index}:base`, block.base_content]);
+      }
+    }
+
+    void Promise.all(
+      sources.map(async ([key, text]) => [key, await highlightLines(text, language)] as const),
+    ).then((results) => {
+      if (cancelled) return;
+      const tokens = new Map<string, LineTokens[]>();
+      for (const [key, value] of results) {
+        if (value) tokens.set(key, value);
+      }
+      setHighlighted(tokens);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [pair, language]);
+
+  const resolve = async (
+    block: ConflictBlock | null,
+    resolution: ConflictResolution,
+  ) => {
+    if (!onResolve || busy) return;
+    setBusy(true);
+    try {
+      await onResolve(block?.index ?? null, block?.start_line ?? null, resolution);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const action = (
+    label: string,
+    block: ConflictBlock | null,
+    resolution: ConflictResolution,
+  ) => (
+    <button
+      key={`${block?.index ?? "file"}-${resolution}`}
+      type="button"
+      disabled={!onResolve || busy}
+      className="px-1.5 py-0.5 rounded-sm text-[#4daafc] text-[11px] hover:bg-[#2a2d2e] disabled:text-[#6e7681] disabled:cursor-default"
+      onClick={() => void resolve(block, resolution)}
+    >
+      {label}
+    </button>
+  );
+
+  const renderConflictBlock = (block: ConflictBlock) => (
+    <React.Fragment key={`${block.index}-${block.start_line}`}>
+      <div className="flex items-center gap-0.5 min-h-[26px] pl-[58px] border-y border-[#333333] bg-[#181818] font-sans">
+        <span className="mr-1 text-[10px] text-[#858585]">冲突</span>
+        {action("接受当前更改", block, "current")}
+        <span className="text-[#555555]">·</span>
+        {action("接受传入更改", block, "incoming")}
+        <span className="text-[#555555]">·</span>
+        {action("接受双方更改", block, "both")}
+      </div>
+      <div className="grid grid-cols-2 border-l-2 border-[#4daafc]/55 bg-[#252526]">
+        {([
+          ["current", "当前分支（Current）", block.current_content],
+          ["incoming", "合并分支（Incoming）", block.incoming_content],
+        ] as const).map(([side, label, text]) => {
+          const sideLines = splitLines(text);
+          const sideTokens = highlighted?.get(`${block.index}:${side}`);
+          return (
+            <div key={side} className={`min-w-0 ${side === "current" ? "border-r border-[#3c3c3c]" : ""}`}>
+              <div className="min-h-[22px] bg-[#2a2d2e] px-2 py-0.5 font-sans text-[10px] text-[#9d9d9d]">
+                {label}
+              </div>
+              {(sideLines.length ? sideLines : [""]).map((line, index) => (
+                <div key={`${side}-${index}`} className="flex min-h-[20px] bg-[#2a2d2e]/65">
+                  <span className="w-[42px] shrink-0 pr-2 text-right text-[11px] text-[#6e7681] select-none">
+                    {text ? block.start_line + 1 + index : ""}
+                  </span>
+                  <span className="min-w-0 whitespace-pre px-2 text-[#cccccc]">
+                    <CodeLine tokens={sideTokens?.[index] ?? null} fallback={line} />
+                  </span>
+                </div>
+              ))}
+            </div>
+          );
+        })}
+      </div>
+      {block.base_content !== null && (
+        <details className="border-l-2 border-[#4daafc]/55 border-y border-[#333333] px-[58px] py-1 font-sans text-[10px] text-[#858585]">
+          <summary className="cursor-pointer">查看共同祖先版本</summary>
+          <pre className="m-0 whitespace-pre-wrap py-1 font-mono text-[11px] text-[#cccccc]">
+            {splitLines(block.base_content).map((line, index) => (
+              <React.Fragment key={index}>
+                <CodeLine
+                  tokens={highlighted?.get(`${block.index}:base`)?.[index] ?? null}
+                  fallback={line}
+                />
+                {index < splitLines(block.base_content!).length - 1 ? "\n" : ""}
+              </React.Fragment>
+            ))}
+          </pre>
+        </details>
+      )}
+    </React.Fragment>
+  );
+
+  const content = pair.conflict_working_content;
+  if (content === null) {
+    return (
+      <div className="flex flex-wrap items-center gap-1 border-b border-[#2b2b2b] px-3 py-2 font-sans text-[11px] text-[#9d9d9d]">
+        <span className="mr-2">
+          {pair.truncated ? "文件过大，请打开文件手动解决" : "无法显示此冲突文件"}
+        </span>
+        {!pair.truncated && (
+          <>
+            {action(pair.old_exists ? "接受当前版本" : "保留删除", null, "current")}
+            {action(pair.new_exists ? "接受传入版本" : "保留删除", null, "incoming")}
+          </>
+        )}
+      </div>
+    );
+  }
+
+  const lines = splitLines(content);
+  if (pair.conflict_blocks.length === 0) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col">
+        <div className="shrink-0 border-b border-[#2b2b2b] px-3 py-1 font-sans text-[11px] text-[#9d9d9d]">
+          冲突标记已处理，检查结果后暂存文件以完成合并
+        </div>
+        <div className="flex-1 overflow-auto py-2 font-mono text-[12px] leading-5">
+          {lines.map((line, index) => (
+            <div key={index} className="flex min-h-[20px]">
+              <span className="w-[54px] shrink-0 pr-3 text-right text-[11px] text-[#6e7681] select-none">
+                {index + 1}
+              </span>
+              <span className="whitespace-pre px-2 text-[#cccccc]">
+                <CodeLine tokens={highlighted?.get("working")?.[index] ?? null} fallback={line} />
+              </span>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  let lineCursor = 0;
+  const sections: React.ReactNode[] = [];
+  for (const block of pair.conflict_blocks) {
+    const markerStart = Math.max(0, block.start_line - 1);
+    for (; lineCursor < markerStart && lineCursor < lines.length; lineCursor++) {
+      sections.push(
+        <div key={`line-${lineCursor}`} className="flex min-h-[20px]">
+          <span className="w-[54px] shrink-0 pr-3 text-right text-[11px] text-[#6e7681] select-none">
+            {lineCursor + 1}
+          </span>
+          <span className="whitespace-pre px-2 text-[#cccccc]">
+            <CodeLine tokens={highlighted?.get("working")?.[lineCursor] ?? null} fallback={lines[lineCursor] || " "} />
+          </span>
+        </div>,
+      );
+    }
+    sections.push(renderConflictBlock(block));
+    lineCursor = Math.max(lineCursor, block.end_line);
+  }
+  for (; lineCursor < lines.length; lineCursor++) {
+    sections.push(
+      <div key={`line-${lineCursor}`} className="flex min-h-[20px]">
+        <span className="w-[54px] shrink-0 pr-3 text-right text-[11px] text-[#6e7681] select-none">
+          {lineCursor + 1}
+        </span>
+        <span className="whitespace-pre px-2 text-[#cccccc]">
+          <CodeLine tokens={highlighted?.get("working")?.[lineCursor] ?? null} fallback={lines[lineCursor] || " "} />
+        </span>
+      </div>,
+    );
+  }
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden font-mono text-[12px] leading-5">
+      <div className="shrink-0 border-b border-[#2b2b2b] px-3 py-1 font-sans text-[11px] text-[#9d9d9d]">
+        选择冲突处理方式；处理完后暂存文件以完成合并
+      </div>
+      <div className="flex-1 overflow-auto py-2">{sections}</div>
+    </div>
+  );
+}
+
 export function buildRows(
   oldContent: string,
   newContent: string,
@@ -149,6 +363,12 @@ interface Props {
   onUnstageHunk?: (hunkIndex: number) => void;
   onDiscardHunk?: (hunkIndex: number) => void;
   onStageFile?: () => void;
+  onResolveConflict?: (
+    blockIndex: number | null,
+    expectedStartLine: number | null,
+    resolution: ConflictResolution,
+  ) => Promise<void>;
+  onOpenConflictWorkspace?: () => void;
   onUnstageFile?: () => void;
   onDiscardFile?: () => void;
   onPrevFile?: () => void;
@@ -170,6 +390,7 @@ export const SideBySideDiff = React.memo(function SideBySideDiff({
   onUnstageHunk,
   onDiscardHunk,
   onStageFile,
+  onOpenConflictWorkspace,
   onUnstageFile,
   onDiscardFile,
   onPrevFile,
@@ -195,10 +416,11 @@ export const SideBySideDiff = React.memo(function SideBySideDiff({
 
   const displayPair = pair ?? cachedPair;
 
-  const canStageHunk = area === "unstaged" && !!onStageHunk;
+  const isConflict = displayPair?.status === "conflicted";
+  const canStageHunk = !isConflict && area === "unstaged" && !!onStageHunk;
   const canUnstageHunk = area === "staged" && !!onUnstageHunk;
   const canDiscardHunk =
-    area === "unstaged" && !!onDiscardHunk && displayPair?.status !== "untracked";
+    !isConflict && area === "unstaged" && !!onDiscardHunk && displayPair?.status !== "untracked";
   const hasHunkActions = canStageHunk || canUnstageHunk || canDiscardHunk;
 
   const rows = useMemo(() => {
@@ -714,6 +936,25 @@ export const SideBySideDiff = React.memo(function SideBySideDiff({
         <div className="flex flex-col items-center justify-center flex-1 text-[#868686] text-[13px] gap-1">
           <p className="m-0 text-[#cccccc]">在左侧选择一个变更文件</p>
           <p className="m-0 text-[12px] text-[#868686]">右侧会显示该文件的修改前后对比</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (isConflict) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col bg-[#1f1f1f]">
+        {topBar}
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 text-[#9d9d9d]">
+          <span className="font-mono text-[12px]">{displayPair.path}</span>
+          <span className="text-[12px]">此文件需要在三方合并工作区中解决</span>
+          <button
+            type="button"
+            className="rounded border border-[#454545] bg-[#252526] px-3 py-1.5 font-sans text-[12px] text-[#cccccc] hover:bg-[#333333]"
+            onClick={onOpenConflictWorkspace}
+          >
+            打开合并工作区…
+          </button>
         </div>
       </div>
     );

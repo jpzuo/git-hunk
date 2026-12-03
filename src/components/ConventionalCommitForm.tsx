@@ -106,6 +106,7 @@ interface Props {
   onStageAllAndCommit?: (message: string) => void;
   ahead?: number;
   behind?: number;
+  onPush?: () => void;
   onSync?: () => void;
   syncLoading?: boolean;
 }
@@ -122,8 +123,9 @@ export const ConventionalCommitForm = React.memo(function ConventionalCommitForm
   onCommitAndPush,
   onAmend: _onAmend,
   onStageAllAndCommit: _onStageAllAndCommit,
-  ahead: _ahead = 0,
+  ahead = 0,
   behind: _behind = 0,
+  onPush,
   onSync: _onSync,
   syncLoading: _syncLoading = false,
 }: Props) {
@@ -170,7 +172,7 @@ export const ConventionalCommitForm = React.memo(function ConventionalCommitForm
   };
 
   return (
-    <div className="px-2.5 py-2 border-b border-[#2b2b2b] bg-[#181818] flex flex-col gap-1.5 shrink-0">
+    <div className="px-2.5 py-2 bg-[#181818] flex flex-col gap-1.5 shrink-0">
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center gap-1.5">
           <select
@@ -278,10 +280,15 @@ export const ConventionalCommitForm = React.memo(function ConventionalCommitForm
         <button
           type="button"
           className="w-full h-[28px] inline-flex items-center justify-center gap-1.5 rounded-[2px] bg-[#0078d4] hover:bg-[#026ec1] disabled:bg-[#0078d4]/45 disabled:text-white/50 disabled:cursor-default text-white text-[12px] font-medium border-none cursor-pointer transition-colors"
-          disabled={!isMessageValid || hasConflicts || stagedCount === 0}
-          onClick={() => handleExecuteCommit("commit")}
+          disabled={stagedCount === 0 ? ahead === 0 : hasConflicts || !isMessageValid}
+          onClick={() => {
+            if (stagedCount === 0 && ahead > 0) onPush?.();
+            else handleExecuteCommit("commit");
+          }}
           title={
-            hasConflicts
+            stagedCount === 0 && ahead > 0
+              ? `推送本地领先的 ${ahead} 个提交到远程仓库`
+              : hasConflicts
               ? "存在未解决的冲突文件，无法提交"
               : stagedCount === 0
               ? "暂存区为空，请先暂存文件后再提交"
@@ -291,7 +298,7 @@ export const ConventionalCommitForm = React.memo(function ConventionalCommitForm
           }
         >
           <Check size={14} strokeWidth={2} />
-          <span>{stagedCount > 0 ? `提交 (${stagedCount})` : "提交"}</span>
+          <span>{stagedCount > 0 ? `提交 (${stagedCount})` : ahead > 0 ? `推送 (${ahead})` : "提交"}</span>
         </button>
       </div>
     </div>

@@ -14,9 +14,9 @@ import {
   ArrowDown,
   ArrowUp,
   Trash2,
-  AlertTriangle,
   ChevronRight,
   ChevronDown,
+  GitMerge,
 } from "lucide-react";
 import type { ChangedFile, FileStatus, RepoStatus, StageArea } from "../types";
 import { buildFileTree, type TreeNode } from "./FileTree";
@@ -29,6 +29,7 @@ interface Props {
   loading: boolean;
   selectedPath: string | null;
   onSelect: (path: string, area: StageArea) => void;
+  onResolveConflicts: (path?: string) => void;
   onStageFile: (path: string) => void;
   onUnstageFile: (path: string) => void;
   onDiscardFile: (path: string, area: StageArea) => void;
@@ -74,7 +75,7 @@ const STATUS_COLOR: Record<FileStatus, string> = {
   modified: "text-[#e2c08d]",
   deleted: "text-[#c74e39]",
   renamed: "text-[#73c991]",
-  conflicted: "text-[#e46767]",
+  conflicted: "text-[#d7ba7d]",
   type_change: "text-[#e2c08d]",
 };
 
@@ -137,10 +138,6 @@ const FileRow = React.memo(function FileRow({
         onClick={(e) => e.stopPropagation()}
       >
         {actions}
-      </span>
-      <span className="inline-flex items-center gap-1 font-mono text-[10.5px] shrink-0">
-        {file.additions > 0 && <span className="text-[#73c991]">+{file.additions}</span>}
-        {file.deletions > 0 && <span className="text-[#c74e39]">-{file.deletions}</span>}
       </span>
       <span
         className={`w-3.5 text-center font-mono text-[11px] font-semibold shrink-0 ${
@@ -281,10 +278,6 @@ const FileTreeSection = React.memo(function FileTreeSection({
         >
           {renderFileActions(file)}
         </span>
-        <span className="inline-flex items-center gap-1 font-mono text-[10.5px] shrink-0">
-          {file.additions > 0 && <span className="text-[#73c991]">+{file.additions}</span>}
-          {file.deletions > 0 && <span className="text-[#c74e39]">-{file.deletions}</span>}
-        </span>
         <span
           className={`w-3.5 text-center font-mono text-[11px] font-semibold shrink-0 ${
             isSelected ? "text-white" : STATUS_COLOR[file.status]
@@ -308,20 +301,18 @@ function Group({
   count,
   children,
   action,
-  isConflict,
 }: {
   title: string;
   count: number;
   children: React.ReactNode;
   action?: React.ReactNode;
-  isConflict?: boolean;
 }) {
   const [open, setOpen] = useState(true);
   return (
-    <section className="flex flex-col border-b border-[#2b2b2b]/60">
+    <section className="flex flex-col">
       <header
         className={`group flex items-center gap-1.5 px-2 h-[24px] text-[11px] font-semibold uppercase tracking-wide cursor-pointer select-none hover:bg-[#2a2d2e] ${
-          isConflict ? "text-[#e46767]" : "text-[#cccccc]"
+        "text-[#cccccc]"
         }`}
         onClick={() => setOpen((o) => !o)}
       >
@@ -406,8 +397,9 @@ export const SourceControlPanel = React.memo(function SourceControlPanel(props: 
     );
   }
 
-  const totalChanges =
-    status.staged.length + status.unstaged.length + status.untracked.length;
+  const totalChanges = new Set(
+    [...status.staged, ...status.unstaged, ...status.untracked].map((file) => file.path),
+  ).size;
 
   const renderChangeFileActions = (f: ChangedFile) => {
     if (f.status === "untracked") {
@@ -424,7 +416,7 @@ export const SourceControlPanel = React.memo(function SourceControlPanel(props: 
             variant="danger"
             align="right"
             tooltip="删除未跟踪文件"
-            icon={<Trash2 size={12} strokeWidth={1.75} />}
+            icon={<Undo2 size={12} strokeWidth={1.75} />}
             onClick={() => {
               setConfirmDialog({
                 title: "删除未跟踪文件？",
@@ -498,7 +490,7 @@ export const SourceControlPanel = React.memo(function SourceControlPanel(props: 
   return (
     <div className="flex flex-col h-full min-h-0 bg-[#181818] relative">
       {/* 顶栏 */}
-      <div className="flex items-center justify-between px-3 h-[35px] border-b border-[#2b2b2b] shrink-0">
+      <div className="flex items-center justify-between px-3 h-[35px] shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-[#cccccc]">
             源代码管理
@@ -618,20 +610,6 @@ export const SourceControlPanel = React.memo(function SourceControlPanel(props: 
         </div>
       </div>
 
-      {conflictedFiles.length > 0 && (
-        <div className="flex items-start gap-2 px-3 py-2 bg-[#f14c4c]/12 border-b border-[#f14c4c]/30 text-[11.5px]">
-          <AlertTriangle size={15} strokeWidth={2} className="text-[#f14c4c] shrink-0 mt-0.5" />
-          <div className="flex flex-col gap-0.5">
-            <span className="font-semibold text-[#f14c4c]">
-              存在 {conflictedFiles.length} 个未解决的冲突文件
-            </span>
-            <span className="text-[#cccccc]/80 text-[11px]">
-              请先在下方解决冲突并暂存（或放弃修改），再执行切换分支或提交。
-            </span>
-          </div>
-        </div>
-      )}
-
       <ConventionalCommitForm
         branch={status.branch}
         stagedCount={status.staged.length}
@@ -642,35 +620,30 @@ export const SourceControlPanel = React.memo(function SourceControlPanel(props: 
         onAmend={props.onAmend}
         ahead={status.ahead}
         behind={status.behind}
+        onPush={props.onPush}
         onSync={props.onSync ? () => void props.onSync!() : undefined}
         syncLoading={props.syncLoading}
       />
+
+      {conflictedFiles.length > 0 && (
+        <div className="px-3 py-1.5 text-[11px] text-[#858585]">
+          {conflictedFiles.length} 个冲突文件，{conflictedFiles.reduce((total, file) => total + file.conflict_count, 0)} 个冲突
+        </div>
+      )}
 
       <div className="flex-1 overflow-y-auto min-h-0">
         {conflictedFiles.length > 0 && (
           <Group
             title="未解决的冲突"
             count={conflictedFiles.length}
-            isConflict
             action={
-              <IconButton
-                size="xs"
-                variant="danger"
-                align="right"
-                tooltip="放弃所有冲突文件的修改并还原至 HEAD"
-                icon={<Undo2 size={12} strokeWidth={1.85} />}
-                onClick={() => {
-                  setConfirmDialog({
-                    title: "放弃所有冲突更改？",
-                    description: `确定要放弃 ${conflictedFiles.length} 个冲突文件的修改并还原至 HEAD 吗？`,
-                    onConfirm: async () => {
-                      for (const f of conflictedFiles) {
-                        props.onDiscardFile(f.path, "unstaged");
-                      }
-                    },
-                  });
-                }}
-              />
+              <button
+                type="button"
+                className="mr-1 rounded-sm px-1.5 py-0.5 text-[10px] text-[#4daafc] opacity-100 hover:bg-[#2a2d2e]"
+                onClick={() => props.onResolveConflicts()}
+              >
+                解决冲突…
+              </button>
             }
           >
             {viewMode === "tree" ? (
@@ -678,15 +651,15 @@ export const SourceControlPanel = React.memo(function SourceControlPanel(props: 
                 files={conflictedFiles}
                 area="unstaged"
                 selectedPath={selectedPath}
-                onSelect={(p) => props.onSelect(p, "unstaged")}
+                onSelect={(p) => props.onResolveConflicts(p)}
                 onContextMenu={handleContextMenu}
                 renderFileActions={(f) => (
                   <>
                     <IconButton
                       size="xs"
-                      tooltip="标记冲突已解决 (暂存)"
-                      icon={<Plus size={12} strokeWidth={2} />}
-                      onClick={() => props.onStageFile(f.path)}
+                      tooltip="在合并工作区中打开"
+                      icon={<GitMerge size={12} strokeWidth={2} />}
+                      onClick={() => props.onResolveConflicts(f.path)}
                     />
                     <IconButton
                       size="xs"
@@ -706,15 +679,15 @@ export const SourceControlPanel = React.memo(function SourceControlPanel(props: 
                   file={f}
                   area="unstaged"
                   selected={selectedPath === f.path}
-                  onSelect={() => props.onSelect(f.path, "unstaged")}
+                  onSelect={() => props.onResolveConflicts(f.path)}
                   onContextMenu={handleContextMenu}
                   actions={
                     <>
                       <IconButton
                         size="xs"
-                        tooltip="标记冲突已解决 (暂存)"
-                        icon={<Plus size={12} strokeWidth={2} />}
-                        onClick={() => props.onStageFile(f.path)}
+                        tooltip="在合并工作区中打开"
+                        icon={<GitMerge size={12} strokeWidth={2} />}
+                        onClick={() => props.onResolveConflicts(f.path)}
                       />
                       <IconButton
                         size="xs"
@@ -873,7 +846,7 @@ export const SourceControlPanel = React.memo(function SourceControlPanel(props: 
       </div>
 
       {loading && (
-        <div className="px-3 py-1 bg-[#181818] border-t border-[#2b2b2b] text-[11px] text-[#9d9d9d] shrink-0">
+        <div className="px-3 py-1 bg-[#181818] text-[11px] text-[#9d9d9d] shrink-0">
           刷新中…
         </div>
       )}

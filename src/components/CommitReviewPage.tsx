@@ -39,7 +39,7 @@ export function CommitReviewPage({
 }: Props) {
   return (
     <div className="flex flex-col h-full min-h-0 bg-[#1f1f1f]">
-      <header className="flex items-center gap-3.5 px-3.5 py-2.5 bg-[#181818] border-b border-[#2b2b2b] shrink-0">
+      <header className="flex items-center gap-3.5 px-3.5 py-2.5 bg-[#181818] shrink-0">
         <IconButton
           tooltip="返回提交图 (Esc)"
           variant="surface"

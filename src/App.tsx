@@ -8,7 +8,7 @@
  * - 提交图在上、选中提交的详情与 diff 在下，形成「历史 → 变更 → 内容」的阅读动线
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import {
   FolderGit2,
@@ -81,7 +81,17 @@ import type {
   TagInfo,
   WorkspaceSummary,
 } from "./types";
-import type { CommitDetail, FilePair, GraphCommit } from "./historyTypes";
+import type {
+  CommitDetail,
+  ConflictMergeApply,
+  ConflictMergeData,
+  FilePair,
+  GraphCommit,
+} from "./historyTypes";
+
+const ConflictWorkspace = lazy(() =>
+  import("./components/ConflictWorkspace").then((module) => ({ default: module.ConflictWorkspace })),
+);
 
 const RECENT_REPO_KEY = "git-hunk.recent-repo";
 const RECENT_WORKSPACES_KEY = "git-hunk.open-workspaces";
@@ -262,6 +272,11 @@ export default function App() {
     path: string;
     area: StageArea;
   } | null>(null);
+  const [conflictWorkspaceOpen, setConflictWorkspaceOpen] = useState(false);
+  const [conflictWorkspacePath, setConflictWorkspacePath] = useState<string | undefined>();
+  const [conflictMergeData, setConflictMergeData] = useState<ConflictMergeData[]>([]);
+  const [conflictMergeLoading, setConflictMergeLoading] = useState(false);
+  const [conflictMergeError, setConflictMergeError] = useState<string | null>(null);
 
   // ---------------- 文件目录预览 & 全局搜索 ----------------
   const [selectedPreviewFile, setSelectedPreviewFile] = useState<string | null>(null);
@@ -2408,6 +2423,37 @@ export default function App() {
   const onStageFile = withStaging(async (path: string) => {
     await api.stageFile(path);
   });
+  const loadConflictWorkspace = useCallback(async (initialPath?: string) => {
+    const files = status?.unstaged.filter((file) => file.status === "conflicted") ?? [];
+    setConflictWorkspacePath(initialPath);
+    setConflictWorkspaceOpen(true);
+    if (!files.length) {
+      setConflictMergeData([]);
+      setConflictMergeError(null);
+      setConflictMergeLoading(false);
+      return;
+    }
+    setConflictMergeLoading(true);
+    setConflictMergeError(null);
+    try {
+      const data = await Promise.all(files.map((file) => api.conflictMergeData(file.path)));
+      setConflictMergeData(data);
+    } catch (error) {
+      setConflictMergeError(String(error));
+    } finally {
+      setConflictMergeLoading(false);
+    }
+  }, [status]);
+  const openConflictWorkspace = useCallback(async (path?: string) => {
+    await loadConflictWorkspace(path);
+  }, [loadConflictWorkspace]);
+  const applyConflictMerge = useCallback(
+    async (input: ConflictMergeApply) => {
+      await api.applyConflictMerge(input);
+      await refreshStatus(true);
+    },
+    [refreshStatus],
+  );
   const onUnstageFile = withStaging(async (path: string) => {
     await api.unstageFile(path);
   });
@@ -2662,7 +2708,7 @@ export default function App() {
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#1f1f1f] text-[#cccccc]">
       <header
-        className="flex h-[35px] shrink-0 select-none items-center border-b border-[#2b2b2b] bg-[#181818] pl-2"
+        className="flex h-[35px] shrink-0 select-none items-center bg-[#181818] pl-2"
         data-tauri-drag-region
         onMouseDown={(e) => {
           if (e.target === e.currentTarget) {
@@ -2778,7 +2824,7 @@ export default function App() {
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {/* 左栏：图标功能导航（悬浮展示文字提示） */}
-        <nav className="z-20 flex w-[48px] shrink-0 select-none flex-col items-center border-r border-[#2b2b2b] bg-[#181818] py-1">
+        <nav className="z-20 flex w-[48px] shrink-0 select-none flex-col items-center bg-[#181818] py-1">
           {NAV_ITEMS.map((item) => {
             const isActive = nav === item.id;
             const changesCount = status
@@ -2862,7 +2908,7 @@ export default function App() {
 
         {/* 侧栏面板 */}
         {status && nav === "history" && (
-          <aside className="flex min-h-0 w-[320px] shrink-0 flex-col overflow-hidden border-r border-[#2b2b2b] bg-[#181818]">
+          <aside className="flex min-h-0 w-[320px] shrink-0 flex-col overflow-hidden bg-[#181818]">
             <CommitDetailSidebar
               detail={detail}
               loading={detailLoading}
@@ -2887,7 +2933,7 @@ export default function App() {
           </aside>
         )}
         {nav === "changes" && (
-          <aside className="flex min-h-0 w-[320px] shrink-0 flex-col overflow-hidden border-r border-[#2b2b2b] bg-[#181818]">
+          <aside className="flex min-h-0 w-[320px] shrink-0 flex-col overflow-hidden bg-[#181818]">
             <SourceControlPanel
               status={status}
               loading={loading}
@@ -2904,9 +2950,14 @@ export default function App() {
                       ...status.untracked,
                     ].find((item) => item.path === p)
                   : undefined;
-                openWorkdirDiffTab(p, a, f?.status);
+                if (f?.status === "conflicted") {
+                  void openConflictWorkspace(p);
+                } else {
+                  openWorkdirDiffTab(p, a, f?.status);
+                }
               }}
               onStageFile={(p) => void onStageFile(p)}
+              onResolveConflicts={() => void openConflictWorkspace()}
               onUnstageFile={(p) => void onUnstageFile(p)}
               onDiscardFile={(p, a) => void onDiscardFile(p, a)}
               onStagePaths={async (paths) => {
@@ -2971,7 +3022,7 @@ export default function App() {
           </aside>
         )}
         {status && nav === "files" && (
-          <aside className="flex min-h-0 w-[320px] shrink-0 flex-col overflow-hidden border-r border-[#2b2b2b] bg-[#181818]">
+          <aside className="flex min-h-0 w-[320px] shrink-0 flex-col overflow-hidden bg-[#181818]">
             <FileExplorerPanel
               workdir={repoPath}
               status={status}
@@ -3000,7 +3051,7 @@ export default function App() {
           </aside>
         )}
         {nav === "search" && (
-          <aside className="flex min-h-0 w-[320px] shrink-0 flex-col overflow-hidden border-r border-[#2b2b2b] bg-[#181818]">
+          <aside className="flex min-h-0 w-[320px] shrink-0 flex-col overflow-hidden bg-[#181818]">
             <GlobalSearchPanel
               workdir={repoPath}
               searchState={globalSearchState}
@@ -3029,7 +3080,7 @@ export default function App() {
           </aside>
         )}
         {nav === "stash" && (
-          <aside className="flex min-h-0 w-[320px] shrink-0 flex-col overflow-hidden border-r border-[#2b2b2b] bg-[#181818]">
+          <aside className="flex min-h-0 w-[320px] shrink-0 flex-col overflow-hidden bg-[#181818]">
             <StashPanel
               stashes={stashes}
               selectedStashOid={selectedStash?.oid ?? null}
@@ -3050,7 +3101,7 @@ export default function App() {
           </aside>
         )}
         {nav === "scripts" && (
-          <aside className="flex min-h-0 w-[320px] shrink-0 flex-col overflow-hidden border-r border-[#2b2b2b] bg-[#181818]">
+          <aside className="flex min-h-0 w-[320px] shrink-0 flex-col overflow-hidden bg-[#181818]">
             <ScriptsPanel
               workdir={repoPath}
               groups={scriptGroups}
@@ -3225,6 +3276,7 @@ export default function App() {
                         ? () => void onStageFile(activeTab.path)
                         : undefined
                     }
+                    onOpenConflictWorkspace={() => void openConflictWorkspace()}
                     onUnstageFile={
                       (activeTab.workdirArea || selectedArea) === "staged"
                         ? () => void onUnstageFile(activeTab.path)
@@ -4130,6 +4182,20 @@ export default function App() {
           onInstall={updater.install}
           onSkip={updater.skip}
         />
+      )}
+
+      {conflictWorkspaceOpen && (
+        <Suspense fallback={<div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/65 text-[13px] text-[#cccccc]">正在打开冲突工作区…</div>}>
+          <ConflictWorkspace
+            files={conflictMergeData}
+            initialPath={conflictWorkspacePath}
+            loading={conflictMergeLoading}
+            error={conflictMergeError}
+            onApply={applyConflictMerge}
+            onReload={loadConflictWorkspace}
+            onClose={() => setConflictWorkspaceOpen(false)}
+          />
+        </Suspense>
       )}
 
       {toast && (
