@@ -4,13 +4,15 @@ git-hunk 使用 [Tauri v2 Updater](https://v2.tauri.app/plugin/updater/) 实现�
 
 ## 发布策略
 
-- **推 `main` 自动发版**：CI 读取 `src-tauri/tauri.conf.json` 的 `version`，若远端尚无对应的 `vX.Y.Z` 标签，则**自动创建标签并发布正式 Release**；若标签已存在且 Release 已发布，则**跳过（幂等）**，重推 main 不会重复发版。
-- **改版本号即发版**：要让新版本发布，只需把三处版本号一起改大再推 main。
-- 也可直接推送 `v*` 标签（`git tag v0.3.0 && git push origin v0.3.0`），或以 `workflow_dispatch` 手动触发。
+- **仅推 `main` 自动正式发版**：功能分支推送和 PR 不触发流水线，也不生成安装包；原有测试在 main 发版前执行。
+- **自动递增版本**：配置中的 `X.Y.Z` 尚未使用且高于已有正式标签时直接采用；否则在最高正式版本上递增补丁号。例如已有 `v0.2.0`，main 再提交新代码即发布 `v0.2.1`，无需手动改版本号。
+- **应用版本与标签一致**：CI 同步 `package.json`、`tauri.conf.json`、`Cargo.toml` 和 `Cargo.lock`，创建以源提交为父节点的版本提交并只推送 tag，不回写 main，也不移动已有 tag。下载 tag 对应源码时版本号即为实际发布版本。
+- **重复运行可恢复**：相同源提交复用原 tag；已完整发布则明确跳过，未完成的草稿或缺包 Release 会继续构建补齐，不再仅凭 `latest.json` 存在就判定成功。
+- 也可直接推送 `v*` 标签（该标签提交中的应用版本必须匹配），或在 Actions 中选择 `main` 手动运行；功能分支手动运行也不执行任务。
 - 更新源为 GitHub 的「latest」Release：
   `https://github.com/jpzuo/git-hunk/releases/latest/download/latest.json`
 - 应用内部版本号必须是**纯 SemVer**（如 `0.2.0`，不能带 `v`）；`v` 只出现在标签与 Release 名上。
-- 标签版本**必须**与 `src-tauri/tauri.conf.json` 的 `version` 完全一致，否则 `latest.json` 会指向错误版本，导致更新失效或死循环。CI 的 `guard` 作业会在发布前强制校验。
+- 标签版本**必须**与 `src-tauri/tauri.conf.json` 的 `version` 完全一致，否则 `latest.json` 会指向错误版本，导致更新失效或死循环。CI 的 `guard` 和发版脚本会在发布前强制校验。
 
 ## 一次性配置（仓库维护者）
 
@@ -36,7 +38,7 @@ pnpm tauri signer generate -w ~/.tauri/git-hunk.key
 }
 ```
 
-> 当前仓库里是占位符 `REPLACE_WITH_YOUR_UPDATER_PUBLIC_KEY`，`scripts/verify-updater-config.mjs` 会拒绝占位符，务必替换。
+> 仓库已配置更新公钥；GitHub Secret 中的私钥必须与该公钥匹配。更换密钥时需同步调整配置，校验脚本会拒绝空值或占位符。
 
 ### 3. 配置 GitHub Secrets
 
@@ -58,19 +60,17 @@ gh release delete latest --cleanup-tag
 
 ## 发版流程
 
-**推荐（自动打标）**：只改版本号，推 main 即可。
+**推荐（自动打标）**：将改动合并并推送 main 即可。
 
 ```bash
-# 1. 同步版本号（三处必须一致）：package.json / src-tauri/Cargo.toml / src-tauri/tauri.conf.json
-#    例如都改为 0.3.0
-# 2. 本地校验（建议）
-node scripts/verify-updater-config.mjs v0.3.0
-# 3. 提交并推送 main
-git add -A && git commit -m "chore: release v0.3.0"
 git push origin main
 ```
 
-CI 会自动：`guard` 校验 → `prepare` 发现 `v0.3.0` 不存在则创建并推送该标签 → 三平台构建 → `tauri-action` 创建 Release、上传安装包与 `.sig`、合并生成 `latest.json` → `verify` 断言 `latest.json` 含 Windows/Linux 条目。若版本未变重推 main，`prepare` 判定已发布而跳过，不重复发版。
+需要指定更高的主版本或次版本时，先同步 `package.json` / `src-tauri/Cargo.toml` / `src-tauri/Cargo.lock` / `src-tauri/tauri.conf.json` 的版本再提交。
+
+CI 会自动：`test` 执行现有测试 → `guard` 校验配置与签名密钥 → `prepare` 选取版本、创建不可变 tag 和草稿 Release → 三平台 `package` 上传安装包及 `.sig`，同时保存 Actions Artifacts → `publish` 检查 Windows NSIS、Linux AppImage/deb、macOS dmg，统一生成并重新读取对应 tag 的 `latest.json`、核对版本和签名 → 公开 Release。
+
+各平台不再并发修改 `latest.json`；整个发版流程不会被下一次推送中途取消。任一平台构建失败，新 Release 保持草稿，已有正式版本继续作为更新源。重新运行失败的工作流即可补齐；为旧版本补包或发布预发行标签时不会抢占更高正式版本的 latest。
 
 **备选（手动打标签）**：
 

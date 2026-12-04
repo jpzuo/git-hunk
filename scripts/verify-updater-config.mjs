@@ -142,8 +142,8 @@ function checkWorkflow() {
     }
   }
 
-  if (yml.includes("uploadUpdaterJson")) ok("启用了 latest.json 生成");
-  else bad("工作流未启用 uploadUpdaterJson");
+  if (yml.includes("node scripts/github-release.mjs publish")) ok("最终发布作业统一生成并校验 latest.json");
+  else bad("工作流缺少 latest.json 生成与完整性校验作业");
 }
 
 function checkSigningSecret() {
