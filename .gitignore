@@ -37,3 +37,7 @@ dist-ssr
 *.exe
 *.msi
 *.pdb
+
+# Browser test artifacts
+/test-results/
+/playwright-report/

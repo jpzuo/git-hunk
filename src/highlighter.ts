@@ -296,8 +296,8 @@ const tokenCache = new Map<string, LineTokens[]>();
 const MAX_CACHE_ENTRIES = 100;
 
 function cacheKey(lang: string, content: string): string {
-  // 用长度 + 前 200 字符 + 后 200 字符做轻量指纹，避免把整份内容当 key
-  return `${lang}:${content.length}:${content.slice(0, 200)}:${content.slice(-200)}`;
+  // 编辑时中间字符可能发生等长替换，必须包含完整文本以免复用过期 token。
+  return `${lang}:${content}`;
 }
 
 function putCache(key: string, value: LineTokens[]): void {

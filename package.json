@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "verify:updater": "node scripts/verify-updater-config.mjs",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "test:merge-ui": "playwright test --config playwright.merge.config.ts"
   },
   "dependencies": {
     "@codemirror/lang-css": "^6.3.1",
@@ -23,7 +24,9 @@
     "@codemirror/lang-sql": "^6.10.0",
     "@codemirror/lang-xml": "^6.1.0",
     "@codemirror/lang-yaml": "^6.1.3",
+    "@codemirror/merge": "^6.13.0",
     "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.2",
     "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-dialog": "^2",
     "@tauri-apps/plugin-opener": "^2",
@@ -35,6 +38,7 @@
     "react-dom": "^19.1.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "@tailwindcss/vite": "^4.3.5",
     "@tauri-apps/cli": "^2",
     "@types/marked": "^6.0.0",
