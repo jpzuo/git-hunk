@@ -38,6 +38,13 @@ import type {
 
 export class GitHunkError extends Error {}
 
+export interface FetchOptions {
+  /** 为 true 时抓取全部远端，否则使用指定远端或 Git 默认远端。 */
+  all?: boolean;
+  /** 是否清理已从远端删除的跟踪引用。 */
+  prune?: boolean;
+}
+
 const session = new WorkspaceSession();
 let transitions: Promise<unknown> = Promise.resolve();
 let transitionSequence = 0;
@@ -201,8 +208,12 @@ export function createApi(workspace: string | null) {
 
     // ---------------- 远程 ----------------
     remotes: () => call<RemoteInfo[]>("repo_remotes"),
-    fetch: (remote?: string) =>
-      call<SyncResult>("repo_fetch", { remote: remote ?? null }),
+    fetch: (remote?: string, options: FetchOptions = {}) =>
+      call<SyncResult>("repo_fetch", {
+        remote: remote ?? null,
+        all: options.all ?? false,
+        prune: options.prune ?? false,
+      }),
     pull: (remote?: string, branch?: string, rebase = false) =>
       call<SyncResult>("repo_pull", {
         remote: remote ?? null,

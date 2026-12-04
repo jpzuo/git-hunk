@@ -2202,7 +2202,7 @@ export default function App() {
   const onFetch = withReload(async (remote?: string) => {
     setSyncLoading(true);
     try {
-      const res = await api.fetch(remote);
+      const res = await api.fetch(remote, { all: remote === undefined, prune: false });
       showToast("info", res.stdout.trim() || "Fetch 完成");
     } finally {
       if (api.isCurrent()) setSyncLoading(false);

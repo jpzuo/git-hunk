@@ -701,9 +701,16 @@ pub async fn repo_fetch(
     workspace: String,
     app: tauri::AppHandle,
     remote: Option<String>,
+    all: Option<bool>,
+    prune: Option<bool>,
 ) -> AppResult<crate::model::SyncResult> {
     run_with_repo_write(app, workspace, move |repo| {
-        crate::operations::fetch(repo, remote.as_deref())
+        crate::operations::fetch(
+            repo,
+            remote.as_deref(),
+            all.unwrap_or(false),
+            prune.unwrap_or(false),
+        )
     })
     .await
 }

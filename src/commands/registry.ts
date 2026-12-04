@@ -61,6 +61,8 @@ export interface CommandContext {
 export interface Command {
   /** 唯一标识，例如 `git.stageAll`。 */
   id: string;
+  /** 兼容旧调用的命令 ID；只展示主命令，旧 ID 仍可搜索和执行。 */
+  aliases?: string[];
   /** 命令面板中显示的名称。 */
   title: string;
   /** 分组，用于命令面板分类展示（例如 "Git"、"View"、"Terminal"）。 */
@@ -95,7 +97,7 @@ export class CommandRegistry {
   }
 
   get(id: string): Command | undefined {
-    return this.commands.get(id);
+    return this.commands.get(id) ?? this.all().find((cmd) => cmd.aliases?.includes(id));
   }
 
   all(): Command[] {
@@ -103,12 +105,12 @@ export class CommandRegistry {
   }
 
   async execute(id: string, ctx: CommandContext): Promise<void> {
-    const cmd = this.commands.get(id);
+    const cmd = this.get(id);
     if (!cmd) throw new Error(`unknown command: ${id}`);
     if (cmd.enabled && !cmd.enabled(ctx)) {
       throw new Error(`command not available in current context: ${id}`);
     }
-    if (await confirmGitCommand(id, cmd.title, ctx.repoPath)) await cmd.run(ctx);
+    if (await confirmGitCommand(cmd.id, cmd.title, ctx.repoPath)) await cmd.run(ctx);
   }
 
   /** 订阅变更，供 UI 重新渲染。返回取消订阅函数。 */
@@ -166,7 +168,7 @@ export function matchCommands(
   const results: CommandMatch[] = [];
   for (const cmd of commands) {
     if (cmd.enabled && !cmd.enabled(ctx)) continue;
-    const haystacks = [cmd.title, cmd.category, ...(cmd.keywords ?? [])];
+    const haystacks = [cmd.title, cmd.category, cmd.id, ...(cmd.aliases ?? []), ...(cmd.keywords ?? [])];
     let best = 0;
     for (const h of haystacks) {
       best = Math.max(best, fuzzyScore(cleanQuery, h));

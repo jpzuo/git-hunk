@@ -152,6 +152,44 @@ test("the command palette commits the visible message and clears it after succes
   await expect(input).toHaveValue("");
 });
 
+for (const { id, title, command, options } of [
+  { id: "git.fetch", title: "Git: Fetch (提取默认远端，不修剪)",
+    command: "repo_fetch", options: { remote: null, all: false, prune: false } },
+  { id: "git.fetchPrune", title: "Git: Fetch (Prune) (提取默认远端并修剪)",
+    command: "repo_fetch", options: { remote: null, all: false, prune: true } },
+  { id: "git.fetchAll", title: "Git: Fetch From All Remotes (从所有远端提取，不修剪)",
+    command: "repo_fetch", options: { remote: null, all: true, prune: false } },
+  { id: "git.stash", title: "Git: Stash (储藏已跟踪文件)",
+    command: "repo_stash_save", options: { includeUntracked: false, keepIndex: false } },
+  { id: "git.stashIncludeUntracked", title: "Git: Stash (Include Untracked) (储藏包含未跟踪文件)",
+    command: "repo_stash_save", options: { includeUntracked: true, keepIndex: false } },
+  { id: "git.stashKeepIndex", title: "Git: Stash (Keep Index) (储藏已跟踪文件并保留暂存区)",
+    command: "repo_stash_save", options: { includeUntracked: false, keepIndex: true } },
+]) {
+  test(`the palette executes ${id} with its displayed scope`, async ({ page }) => {
+    await openChanges(page, "?changed&multiple");
+    await page.keyboard.press("Control+Shift+P");
+    await page.getByPlaceholder("输入命令名，或直接描述你想做什么…").fill(id);
+    await page.getByText(title, { exact: true }).click();
+    await expect.poll(async () => (await calls(page, command)).length).toBe(1);
+    expect((await calls(page, command))[0].args).toMatchObject({
+      workspace: "/fixture/repo", ...options,
+    });
+  });
+}
+
+test("an old commit ID finds one primary command without staging other changes", async ({ page }) => {
+  await openChanges(page, "?staged&changed");
+  await page.getByPlaceholder("消息 (Ctrl+Enter 提交)").fill("only staged");
+  await page.keyboard.press("Control+Shift+P");
+  await page.getByPlaceholder("输入命令名，或直接描述你想做什么…").fill("git.commitStaged");
+  const primary = page.getByText("Git: Commit Staged (提交已暂存)", { exact: true });
+  await expect(primary).toHaveCount(1);
+  await primary.click();
+  await expect.poll(async () => (await calls(page, "repo_commit")).length).toBe(1);
+  expect(await calls(page, "repo_stage_paths")).toHaveLength(0);
+});
+
 test("failed publication remains retryable, while unborn and detached branches cannot publish", async ({
   page,
 }) => {

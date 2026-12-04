@@ -59,6 +59,197 @@ impl Fixture {
 }
 
 #[test]
+fn fetch_distinguishes_default_remote_all_remotes_and_pruning() {
+    let local = Fixture::new();
+    let initial = local.commit("file.txt", "initial\n");
+    let (_origin_dir, _origin) = local.remote("origin");
+    let (_upstream_dir, _upstream) = local.remote("upstream");
+    ops::publish_branch(&local.repo, Some("origin")).unwrap();
+    local.run(&["push", "upstream", "main"]);
+    let advanced = local.commit("file.txt", "advanced\n");
+    local.run(&["push", "origin", "main"]);
+    local.run(&["push", "upstream", "main"]);
+
+    // Make tracking refs stale; obsolete branches no longer exist in either remote.
+    let initial_oid = git2::Oid::from_str(&initial).unwrap();
+    for remote in ["origin", "upstream"] {
+        for branch in ["main", "obsolete"] {
+            local
+                .repo
+                .reference(
+                    &format!("refs/remotes/{remote}/{branch}"),
+                    initial_oid,
+                    true,
+                    "stale fixture",
+                )
+                .unwrap();
+        }
+    }
+    {
+        let mut config = local.repo.config().unwrap();
+        // Default remote follows the current branch, rather than always choosing origin.
+        config.set_str("branch.main.remote", "upstream").unwrap();
+        config
+            .set_str("branch.main.merge", "refs/heads/main")
+            .unwrap();
+        config.set_bool("fetch.all", true).unwrap();
+        config.set_bool("fetch.prune", true).unwrap();
+        config.set_bool("remote.upstream.prune", true).unwrap();
+    }
+    let target = |name: &str| {
+        local
+            .repo
+            .find_reference(name)
+            .unwrap()
+            .target()
+            .unwrap()
+            .to_string()
+    };
+    ops::fetch(&local.repo, None, false, false).unwrap();
+    assert_eq!(target("refs/remotes/upstream/main"), advanced);
+    assert_eq!(target("refs/remotes/origin/main"), initial);
+    assert!(
+        local
+            .repo
+            .find_reference("refs/remotes/upstream/obsolete")
+            .is_ok()
+    );
+
+    ops::fetch(&local.repo, None, false, true).unwrap();
+    assert!(
+        local
+            .repo
+            .find_reference("refs/remotes/upstream/obsolete")
+            .is_err()
+    );
+    assert!(
+        local
+            .repo
+            .find_reference("refs/remotes/origin/obsolete")
+            .is_ok()
+    );
+    assert_eq!(target("refs/remotes/origin/main"), initial);
+
+    ops::fetch(&local.repo, None, true, false).unwrap();
+    assert_eq!(target("refs/remotes/origin/main"), advanced);
+    assert!(
+        local
+            .repo
+            .find_reference("refs/remotes/origin/obsolete")
+            .is_ok()
+    );
+
+    ops::fetch(&local.repo, None, true, true).unwrap();
+    assert!(
+        local
+            .repo
+            .find_reference("refs/remotes/origin/obsolete")
+            .is_err()
+    );
+}
+
+#[test]
+fn fetch_accepts_an_explicit_remote_and_rejects_conflicting_scope() {
+    let local = Fixture::new();
+    let oid = local.commit("file.txt", "initial\n");
+    let (_origin_dir, _origin) = local.remote("origin");
+    let (_upstream_dir, _upstream) = local.remote("upstream");
+    local.run(&["push", "origin", "main"]);
+    local.run(&["push", "upstream", "main"]);
+    local
+        .repo
+        .find_reference("refs/remotes/origin/main")
+        .unwrap()
+        .delete()
+        .unwrap();
+    local
+        .repo
+        .find_reference("refs/remotes/upstream/main")
+        .unwrap()
+        .delete()
+        .unwrap();
+    let error = ops::fetch(&local.repo, Some("upstream"), true, false).unwrap_err();
+    assert!(error.to_string().contains("不能同时指定"));
+    assert!(
+        local
+            .repo
+            .find_reference("refs/remotes/upstream/main")
+            .is_err()
+    );
+    ops::fetch(&local.repo, Some("upstream"), false, false).unwrap();
+    assert_eq!(
+        local
+            .repo
+            .find_reference("refs/remotes/upstream/main")
+            .unwrap()
+            .target()
+            .unwrap()
+            .to_string(),
+        oid
+    );
+    assert!(
+        local
+            .repo
+            .find_reference("refs/remotes/origin/main")
+            .is_err()
+    );
+}
+
+#[test]
+fn stash_options_preserve_untracked_files_and_index_as_requested() {
+    for (include_untracked, keep_index) in [(false, false), (true, false), (false, true)] {
+        let local = Fixture::new();
+        local.commit("staged.txt", "base\n");
+        local.commit("unstaged.txt", "base\n");
+        local.write("staged.txt", "staged change\n");
+        git::stage_file(&local.repo, "staged.txt").unwrap();
+        local.write("unstaged.txt", "unstaged change\n");
+        local.write("new.txt", "untracked\n");
+        ops::stash_save(
+            &local.repo,
+            Some("scope test"),
+            include_untracked,
+            keep_index,
+        )
+        .unwrap();
+        let status = git::read_status(&local.repo).unwrap();
+        assert!(status.unstaged.is_empty());
+        assert_eq!(status.staged.len(), usize::from(keep_index));
+        assert_eq!(local.path().join("new.txt").exists(), !include_untracked);
+        assert_eq!(
+            fs::read_to_string(local.path().join("unstaged.txt")).unwrap(),
+            "base\n"
+        );
+        assert_eq!(
+            fs::read_to_string(local.path().join("staged.txt")).unwrap(),
+            if keep_index {
+                "staged change\n"
+            } else {
+                "base\n"
+            }
+        );
+        let stash = local
+            .repo
+            .find_reference("refs/stash")
+            .unwrap()
+            .peel_to_commit()
+            .unwrap();
+        let tree = stash.tree().unwrap();
+        let entry = tree.get_path(Path::new("unstaged.txt")).unwrap();
+        assert_eq!(
+            local.repo.find_blob(entry.id()).unwrap().content(),
+            b"unstaged change\n"
+        );
+        if include_untracked {
+            let untracked = stash.parent(2).unwrap().tree().unwrap();
+            assert!(untracked.get_path(Path::new("new.txt")).is_ok());
+        } else {
+            assert_eq!(stash.parent_count(), 2);
+        }
+    }
+}
+
+#[test]
 fn publishes_a_local_branch_with_zero_ahead_and_sets_upstream() {
     let local = Fixture::new();
     let first = local.commit("file.txt", "initial\n");

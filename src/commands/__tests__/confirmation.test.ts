@@ -50,4 +50,20 @@ describe("destructive command confirmation", () => {
     expect(confirm.mock.lastCall?.[0]).toContain("tracked.ts");
     expect(confirm.mock.lastCall?.[0]).toContain("new.ts");
   });
+
+  it("requires confirmation for an alias of a destructive command", async () => {
+    confirm.mockResolvedValueOnce(false);
+    const run = vi.fn();
+    const registry = new CommandRegistry();
+    registry.register({
+      id: "git.commitAmend",
+      aliases: ["legacy.amend"],
+      title: "Amend",
+      category: "Git",
+      run,
+    });
+    await registry.execute("legacy.amend", { repoPath: "/repo" } as CommandContext);
+    expect(confirm).toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
+  });
 });

@@ -312,14 +312,27 @@ pub fn list_remotes(repo: &Repository) -> AppResult<Vec<RemoteInfo>> {
     Ok(result)
 }
 
-/// Fetch 远程更新
-pub fn fetch(repo: &Repository, remote: Option<&str>) -> AppResult<SyncResult> {
-    let workdir = repo.workdir().ok_or(AppError::NoRepo)?;
-    if let Some(r) = remote {
-        run_git_cli_network(workdir, &["fetch", r])
-    } else {
-        run_git_cli_network(workdir, &["fetch", "--all", "--prune"])
+/// Fetch 的远端范围与 prune 行为由调用方显式指定。
+pub fn fetch(
+    repo: &Repository,
+    remote: Option<&str>,
+    all: bool,
+    prune: bool,
+) -> AppResult<SyncResult> {
+    if all && remote.is_some() {
+        return Err(AppError::State("抓取全部远端时不能同时指定单个远端".into()));
     }
+    let workdir = repo.workdir().ok_or(AppError::NoRepo)?;
+    // 显式关闭未选择的选项，防止 fetch.all / fetch.prune 配置改变命令语义。
+    let mut args = vec![
+        "fetch",
+        if all { "--all" } else { "--no-all" },
+        if prune { "--prune" } else { "--no-prune" },
+    ];
+    if let Some(r) = remote {
+        args.extend(["--", r]);
+    }
+    run_git_cli_network(workdir, &args)
 }
 
 /// Pull 远程更新并合并 (可选 rebase)

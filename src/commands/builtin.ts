@@ -1,6 +1,6 @@
 /**
- * 内置命令定义 —— 100% 对齐 VS Code Git 命令规范，并在英文指令后附带精准中文翻译。
- * 按类别分组，统一通过 registry 注册，支持中英文双语搜索及智能别名匹配。
+ * 内置命令定义：按实际操作范围命名，支持中英文搜索。
+ * 相同操作只展示一个主命令，旧 ID 通过 aliases 兼容。
  */
 
 import { createApi } from "../api";
@@ -33,13 +33,14 @@ export function buildCommands(): Command[] {
       run: async ctx => { const api = createApi(ctx.repoPath); await api.abortOperation(); await ctx.refresh(); await ctx.reloadHistory(); },
     },
     // -------------------------------------------------------------------------
-    // 1. Git: 提交 (Commit) —— 完全对齐 VS Code
+    // 1. Git: 提交 (Commit)
     // -------------------------------------------------------------------------
     {
       id: "git.commit",
-      title: "Git: Commit (提交)",
+      aliases: ["git.commitStaged"],
+      title: "Git: Commit Staged (提交已暂存)",
       category: "Git",
-      keywords: ["commit", "ci", "提交", "提交已暂存", "commit staged"],
+      keywords: ["commit", "ci", "提交", "提交已暂存", "commit staged", "提交暂存", "提交暂存区", "Git: Commit (提交)"],
       keybindingHint: "Ctrl+Enter",
       enabled: requireRepo,
       run: async (ctx) => {
@@ -59,32 +60,11 @@ export function buildCommands(): Command[] {
       },
     },
     {
-      id: "git.commitStaged",
-      title: "Git: Commit Staged (提交已暂存)",
-      category: "Git",
-      keywords: ["commit staged", "提交暂存", "提交暂存区"],
-      enabled: requireRepo,
-      run: async (ctx) => {
-        const api = createApi(ctx.repoPath);
-        const msg = ctx.getCommitMessage().trim();
-        if (!msg) {
-          ctx.showView("changes");
-          ctx.focusCommitInput?.();
-          ctx.showToast?.("info", "请输入提交信息");
-          return;
-        }
-        await api.commit(msg);
-        ctx.setCommitMessage("");
-        await ctx.refresh();
-        await ctx.reloadHistory();
-        ctx.showToast?.("info", "已提交已暂存的更改");
-      },
-    },
-    {
       id: "git.commitAmend",
-      title: "Git: Commit (Amend) (修改上一次提交)",
+      aliases: ["git.commitStagedAmend"],
+      title: "Git: Commit Staged (Amend) (使用暂存内容修改上次提交)",
       category: "Git",
-      keywords: ["amend", "commit amend", "修改上一次提交", "重写提交"],
+      keywords: ["amend", "commit amend", "修改上一次提交", "重写提交", "commit staged amend", "修改已暂存提交", "暂存amend"],
       enabled: requireRepo,
       run: async (ctx) => {
         const api = createApi(ctx.repoPath);
@@ -103,30 +83,8 @@ export function buildCommands(): Command[] {
       },
     },
     {
-      id: "git.commitStagedAmend",
-      title: "Git: Commit Staged (Amend) (修改已暂存提交)",
-      category: "Git",
-      keywords: ["commit staged amend", "修改已暂存提交", "暂存amend"],
-      enabled: requireRepo,
-      run: async (ctx) => {
-        const api = createApi(ctx.repoPath);
-        const msg = ctx.getCommitMessage().trim();
-        if (!msg) {
-          ctx.showView("changes");
-          ctx.focusCommitInput?.();
-          ctx.showToast?.("info", "请输入修改后的提交信息");
-          return;
-        }
-        await api.amend(msg);
-        ctx.setCommitMessage("");
-        await ctx.refresh();
-        await ctx.reloadHistory();
-        ctx.showToast?.("info", "已修改已暂存的提交 (Amend)");
-      },
-    },
-    {
       id: "git.commitAll",
-      title: "Git: Commit All (全部提交)",
+      title: "Git: Commit All (暂存全部更改并提交)",
       category: "Git",
       keywords: ["commit all", "全部提交", "暂存并提交", "提交所有"],
       enabled: requireChanges,
@@ -150,7 +108,7 @@ export function buildCommands(): Command[] {
     },
     {
       id: "git.commitAllAmend",
-      title: "Git: Commit All (Amend) (全部修改提交)",
+      title: "Git: Commit All (Amend) (暂存全部更改并修改上次提交)",
       category: "Git",
       keywords: ["commit all amend", "全部修改提交", "全部amend"],
       enabled: requireRepo,
@@ -332,50 +290,6 @@ export function buildCommands(): Command[] {
     },
 
     // -------------------------------------------------------------------------
-    // 3. Git: 分支 (Branch) —— 完全对齐 VS Code
-    // -------------------------------------------------------------------------
-    {
-      id: "git.checkout",
-      title: "Git: Checkout to... (检出到...)",
-      category: "Git",
-      keywords: ["checkout", "switch", "检出到", "切换分支", "分支切换"],
-      enabled: requireRepo,
-      run: (ctx) => {
-        ctx.openBranchQuickPick?.();
-      },
-    },
-    {
-      id: "git.branch",
-      title: "Git: Create Branch... (创建分支...)",
-      category: "Git",
-      keywords: ["create branch", "new branch", "新建分支", "创建分支"],
-      enabled: requireRepo,
-      run: (ctx) => {
-        ctx.openBranchQuickPick?.();
-      },
-    },
-    {
-      id: "git.deleteBranch",
-      title: "Git: Delete Branch... (删除分支...)",
-      category: "Git",
-      keywords: ["delete branch", "删除分支", "移除分支"],
-      enabled: requireRepo,
-      run: (ctx) => {
-        ctx.openBranchQuickPick?.();
-      },
-    },
-    {
-      id: "git.renameBranch",
-      title: "Git: Rename Branch... (重命名分支...)",
-      category: "Git",
-      keywords: ["rename branch", "重命名分支", "修改分支名"],
-      enabled: requireRepo,
-      run: (ctx) => {
-        ctx.openBranchQuickPick?.();
-      },
-    },
-
-    // -------------------------------------------------------------------------
     // 4. Git: 远端网络同步 (Pull / Push / Fetch)
     // -------------------------------------------------------------------------
     {
@@ -424,10 +338,11 @@ export function buildCommands(): Command[] {
     },
     {
       id: "git.pushForce",
-      title: "Git: Push (Force) (强制推送)",
+      title: "Git: Push (Force with Lease) (强制推送，检查远端版本)",
       category: "Git",
       keywords: [
         "push force",
+        "Git: Push (Force)",
         "强制推送",
         "force with lease",
         "git push -f",
@@ -455,61 +370,61 @@ export function buildCommands(): Command[] {
     },
     {
       id: "git.fetch",
-      title: "Git: Fetch (提取)",
+      title: "Git: Fetch (提取默认远端，不修剪)",
       category: "Git",
       keywords: ["fetch", "提取", "提取远端", "拉取元数据"],
       enabled: requireRepo,
       run: async (ctx) => {
         const api = createApi(ctx.repoPath);
-        await api.fetch();
+        await api.fetch(undefined, { all: false, prune: false });
         await ctx.reloadHistory();
         await ctx.refresh();
-        ctx.showToast?.("info", "已获取远端最新状态 (Fetch)");
+        ctx.showToast?.("info", "已提取默认远端（不修剪）");
       },
     },
     {
       id: "git.fetchPrune",
-      title: "Git: Fetch (Prune) (提取并修剪)",
+      title: "Git: Fetch (Prune) (提取默认远端并修剪)",
       category: "Git",
       keywords: ["fetch prune", "提取并修剪", "清理远端失效分支", "fetch --prune"],
       enabled: requireRepo,
       run: async (ctx) => {
         const api = createApi(ctx.repoPath);
-        await api.fetch();
+        await api.fetch(undefined, { all: false, prune: true });
         await ctx.reloadHistory();
         await ctx.refresh();
-        ctx.showToast?.("info", "已提取并修剪远程分支 (Fetch --prune)");
+        ctx.showToast?.("info", "已提取默认远端并修剪失效跟踪引用");
       },
     },
     {
       id: "git.fetchAll",
-      title: "Git: Fetch From All Remotes (从所有远端提取)",
+      title: "Git: Fetch From All Remotes (从所有远端提取，不修剪)",
       category: "Git",
       keywords: ["fetch all", "从所有远端提取", "获取所有远端"],
       enabled: requireRepo,
       run: async (ctx) => {
         const api = createApi(ctx.repoPath);
-        await api.fetch();
+        await api.fetch(undefined, { all: true, prune: false });
         await ctx.reloadHistory();
         await ctx.refresh();
-        ctx.showToast?.("info", "已从所有远程仓库获取更新");
+        ctx.showToast?.("info", "已从所有远端提取更新（不修剪）");
       },
     },
 
     // -------------------------------------------------------------------------
-    // 5. Git: Stash 储藏 —— 完全对齐 VS Code
+    // 5. Git: Stash 储藏
     // -------------------------------------------------------------------------
     {
       id: "git.stash",
-      title: "Git: Stash (储藏)",
+      title: "Git: Stash (储藏已跟踪文件)",
       category: "Git",
       keywords: ["stash", "储藏", "保存工作区", "git stash"],
       enabled: requireChanges,
       run: async (ctx) => {
         const api = createApi(ctx.repoPath);
-        await api.stashSave("stashed from command palette", true, false);
+        await api.stashSave("stashed from command palette", false, false);
         await ctx.refresh();
-        ctx.showToast?.("info", "已储藏工作区变更 (Stash)");
+        ctx.showToast?.("info", "已储藏已跟踪文件的变更（不含未跟踪文件）");
       },
     },
     {
@@ -532,35 +447,23 @@ export function buildCommands(): Command[] {
     },
     {
       id: "git.stashKeepIndex",
-      title: "Git: Stash (Keep Index) (储藏但保留暂存区)",
+      title: "Git: Stash (Keep Index) (储藏已跟踪文件并保留暂存区)",
       category: "Git",
       keywords: ["stash keep index", "储藏保留暂存", "保留暂存区", "keep-index"],
       enabled: requireChanges,
       run: async (ctx) => {
         const api = createApi(ctx.repoPath);
-        await api.stashSave("stashed from command palette", true, true);
+        await api.stashSave("stashed from command palette", false, true);
         await ctx.refresh();
-        ctx.showToast?.("info", "已储藏工作区变更并保留暂存区 (Keep Index)");
+        ctx.showToast?.("info", "已储藏已跟踪文件的变更并保留暂存区（不含未跟踪文件）");
       },
     },
     {
       id: "git.stashPop",
+      aliases: ["git.stashPopLatest"],
       title: "Git: Stash Pop (弹出最新储藏)",
       category: "Git",
-      keywords: ["stash pop", "弹出储藏", "恢复储藏", "应用并丢弃储藏"],
-      enabled: requireRepo,
-      run: async (ctx) => {
-        const api = createApi(ctx.repoPath);
-        await api.stashPop(0);
-        await ctx.refresh();
-        ctx.showToast?.("info", "已弹出最新的储藏记录 (Pop)");
-      },
-    },
-    {
-      id: "git.stashPopLatest",
-      title: "Git: Stash Pop Latest (弹出最新储藏)",
-      category: "Git",
-      keywords: ["stash pop latest", "弹出最新储藏", "恢复最新"],
+      keywords: ["stash pop", "弹出储藏", "恢复储藏", "应用并丢弃储藏", "stash pop latest", "弹出最新储藏", "恢复最新"],
       enabled: requireRepo,
       run: async (ctx) => {
         const api = createApi(ctx.repoPath);
@@ -607,7 +510,7 @@ export function buildCommands(): Command[] {
     },
 
     // -------------------------------------------------------------------------
-    // 6. Git: 标签 (Tag) —— 完全对齐 VS Code
+    // 6. Git: 标签 (Tag)
     // -------------------------------------------------------------------------
     {
       id: "git.createTag",
@@ -621,16 +524,6 @@ export function buildCommands(): Command[] {
         } else {
           ctx.openTagManager?.();
         }
-      },
-    },
-    {
-      id: "git.deleteTag",
-      title: "Git: Delete Tag... (删除标签...)",
-      category: "Git",
-      keywords: ["delete tag", "删除标签", "移除标签"],
-      enabled: requireRepo,
-      run: (ctx) => {
-        ctx.openTagManager?.();
       },
     },
 
@@ -713,9 +606,16 @@ export function buildCommands(): Command[] {
     },
     {
       id: "git.viewBranches",
-      title: "Git: Manage Branches (打开分支切换与管理)",
+      aliases: ["git.checkout", "git.branch", "git.deleteBranch", "git.renameBranch"],
+      title: "Git: Manage Branches... (切换、创建、重命名或删除分支…)",
       category: "Git",
-      keywords: ["branches", "分支管理", "分支列表", "切换分支"],
+      keywords: [
+        "branches", "分支管理", "分支列表", "切换分支",
+        "checkout", "switch", "检出到", "分支切换", "Git: Checkout to",
+        "create branch", "new branch", "新建分支", "创建分支", "Git: Create Branch",
+        "delete branch", "删除分支", "移除分支", "Git: Delete Branch",
+        "rename branch", "重命名分支", "修改分支名", "Git: Rename Branch",
+      ],
       enabled: requireRepo,
       run: (ctx) => {
         ctx.openBranchQuickPick?.();
@@ -723,9 +623,10 @@ export function buildCommands(): Command[] {
     },
     {
       id: "git.viewTags",
-      title: "Git: Manage Tags (打开标签管理)",
+      aliases: ["git.deleteTag"],
+      title: "Git: Manage Tags... (查看、检出、删除或推送标签…)",
       category: "Git",
-      keywords: ["tags", "标签管理", "标签列表"],
+      keywords: ["tags", "标签管理", "标签列表", "delete tag", "删除标签", "移除标签", "Git: Delete Tag"],
       enabled: requireRepo,
       run: (ctx) => {
         ctx.openTagManager?.();
@@ -830,19 +731,14 @@ export function buildCommands(): Command[] {
     // 应用与更新
     // -------------------------------------------------------------------------
     {
-      id: "app.checkUpdates",
-      title: "App: Check for Updates (检查更新)",
-      category: "App",
-      keywords: ["update", "upgrade", "version", "检查更新", "更新", "升级", "版本"],
-      run: (ctx) => {
-        ctx.openUpdaterDialog?.();
-      },
-    },
-    {
       id: "app.showAbout",
-      title: "App: About git-hunk (关于 git-hunk)",
+      aliases: ["app.checkUpdates"],
+      title: "App: About & Updates... (关于与检查更新…)",
       category: "App",
-      keywords: ["about", "version", "关于", "版本", "信息"],
+      keywords: [
+        "about", "version", "关于", "版本", "信息", "关于 git-hunk",
+        "update", "upgrade", "检查更新", "更新", "升级", "App: Check for Updates", "App: About git-hunk",
+      ],
       run: (ctx) => {
         ctx.openUpdaterDialog?.();
       },

@@ -1,0 +1,61 @@
+# 命令行为清单
+
+更新日期：2026-12-04。对应 [命令面板计划 CP-01](./COMMAND_PALETTE_PLAN.md)。当前为 54 个主命令、9 个兼容 ID；面板只展示主命令，兼容 ID 与旧关键词仍可搜索和执行。兼容 ID 执行时使用主命令的可用性检查与危险操作确认。
+
+| 主命令 ID | 实际动作与范围 | 兼容 ID / 说明 |
+| --- | --- | --- |
+| `git.commit` | 使用提交草稿提交当前暂存区，不自动暂存其他文件 | `git.commitStaged`；展示“提交已暂存” |
+| `git.commitAmend` | 使用暂存内容和草稿修改上次提交，不自动暂存其他文件 | `git.commitStagedAmend`；保留确认 |
+| `git.commitAll` | 暂存全部未暂存及未跟踪文件，再提交 | 已暂存内容也参与提交 |
+| `git.commitAllAmend` | 暂存全部未暂存及未跟踪文件，再修改上次提交 | 保留确认 |
+| `git.undoCommit` | 撤销最后一次提交并保留更改 | 不等于丢弃文件；保留确认 |
+| `git.stageAll` | 暂存未暂存及未跟踪文件 | 不执行提交 |
+| `git.stageAllTracked` | 仅暂存已跟踪文件的未暂存更改 | 不包含未跟踪文件 |
+| `git.stageAllUntracked` | 仅暂存未跟踪文件 | 不包含已跟踪文件的修改 |
+| `git.unstageAll` | 取消暂存全部文件 | 不丢弃工作区内容 |
+| `git.cleanAll` | 放弃已暂存、未暂存更改并清理未跟踪文件 | 保留范围确认 |
+| `git.cleanUntracked` | 仅清理未跟踪文件 | 保留范围确认 |
+| `git.fetch` | 从 Git 默认远端提取；显式不修剪 | `all=false, prune=false` |
+| `git.fetchPrune` | 从 Git 默认远端提取并修剪该远端失效的跟踪引用 | `all=false, prune=true` |
+| `git.fetchAll` | 从全部远端提取；显式不修剪 | `all=true, prune=false` |
+| `git.pull` | 从默认目标拉取，整合方式遵循 Git 配置 | 未强制指定 rebase |
+| `git.pullRebase` | 使用 rebase 策略从默认目标拉取 | 显式指定 rebase |
+| `git.push` | 推送当前分支；需要发布时进入发布流程 | 不自动提交 |
+| `git.pushForce` | 使用 `--force-with-lease` 推送 | 标题明确远端版本检查；保留确认 |
+| `git.publishBranch` | 发布当前分支并设置上游 | 复用已有远端选择流程 |
+| `git.pushTags` | 推送全部本地标签 | 与管理器中推送单个标签区分 |
+| `git.stash` | 储藏已跟踪文件的更改，不保留暂存区，不包含未跟踪文件 | `includeUntracked=false, keepIndex=false` |
+| `git.stashIncludeUntracked` | 储藏已跟踪和未跟踪文件，不保留暂存区 | `includeUntracked=true, keepIndex=false` |
+| `git.stashKeepIndex` | 储藏已跟踪文件的更改，保留暂存区，不包含未跟踪文件 | `includeUntracked=false, keepIndex=true`；暂存内容仍记录在 Stash 中 |
+| `git.stashPop` | 应用最新 Stash，成功后移除记录 | `git.stashPopLatest` |
+| `git.stashApplyLatest` | 应用最新 Stash，保留记录 | 与 Pop 区分 |
+| `git.stashDropAll` | 清空全部 Stash | 保留确认 |
+| `git.stashView` | 打开 Stash 列表 | 不直接修改 Stash |
+| `git.viewBranches` | 打开分支管理器，用户在其中切换、创建、重命名或删除分支 | `git.checkout`、`git.branch`、`git.renameBranch`、`git.deleteBranch`；旧入口实际都打开同一管理器，合并展示 |
+| `git.createTag` | 打开创建标签对话框 | 可指定名称、目标和标签选项 |
+| `git.viewTags` | 打开标签管理器，用户在其中查看、检出、删除或推送标签 | `git.deleteTag`；原删除入口未直接执行删除，合并展示 |
+| `git.cancelOperation` | 请求取消正在执行的 Git 任务 | 与中止 Git 操作状态区分 |
+| `git.continueOperation` | 继续当前 merge/rebase/cherry-pick 等操作 | 上下文启用条件在 CP-03/CP-18 完善 |
+| `git.abortOperation` | 根据当前 Git 状态中止操作 | 保留确认 |
+| `git.mergeAbort`、`git.rebaseAbort`、`git.cherryPickAbort` | 分别调用对应操作的中止实现 | 保留为针对特定状态的动作，各自有确认 |
+| `git.revealInSideBar` | 切换到变更视图 | 不执行 Git 写操作 |
+| `git.viewHistory` | 切换到提交历史视图 | 不修改分支或提交 |
+| `git.viewFiles` | 切换到文件目录视图 | 不修改文件 |
+| `view.searchFiles` | 打开全局内容搜索并聚焦输入框 | 与文件内查找区分 |
+| `view.findInFile` | 请求活动文件或 Diff 的查找功能 | 具体作用域在 CP-11 完善 |
+| `view.scripts` | 打开脚本视图 | 指定脚本的直接运行命令在 CP-17 接入 |
+| `git.refresh` | 刷新仓库状态和提交历史 | 不执行网络同步 |
+| `git.openDiff` | 打开当前列表中首个变更的 Diff | 文件及 staged/unstaged 区域选择在 CP-13 完善 |
+| `workspace.open` | 打开本地仓库目录选择器 | 不执行初始化或克隆 |
+| `workspace.close` | 关闭当前工作区 | 与快捷键按焦点关闭标签页的行为区分，CP-11 统一绑定 |
+| `workspace.next`、`workspace.prev` | 切换至下一个或上一个已打开工作区 | 不打开新仓库 |
+| `workspace.catalog` | 打开仓库与项目分组管理中心 | 不自动导入仓库 |
+| `workspace.closeOthers` | 关闭其他工作区 | 保留当前工作区 |
+| `app.showAbout` | 打开关于与更新对话框，用户可在其中手动检查更新 | `app.checkUpdates`；原入口均只打开同一弹窗，合并后标题明确该行为 |
+| `view.zoomIn`、`view.zoomOut`、`view.zoomReset` | 放大、缩小或重置界面缩放 | 不影响文件内容 |
+
+默认远端由系统 Git 根据当前分支上游等配置选择，不固定写死为 `origin`。Fetch 显式传入 `--no-all` / `--all` 和 `--no-prune` / `--prune`，防止用户的 `fetch.all`、`fetch.prune` 或远端 prune 配置改变面板所声明的选项；`all=true` 与指定单远端互斥。API 同时支持全部远端并修剪的组合，但不会将该行为隐含在普通 Fetch 中。变更面板原有 Fetch All 按钮同步使用全部远端、不修剪。
+
+兼容 ID 仅是主命令的另一种标识，不保留重复业务实现。分支/标签的具体参数引导仍由 CP-04、CP-14、CP-15 实施；将来有独立的直接操作流程时，可注册原 ID 为独立命令，主 ID 优先于别名解析。
+
+验证覆盖：命令与 IPC 单测检查旧 ID、去重、搜索关键词、确认、Fetch/Stash 参数和提交范围；真实 Git 测试覆盖双远端、默认上游选择、失效引用修剪、配置覆盖，以及未跟踪文件与暂存区保留；浏览器回归覆盖面板到 IPC 的选项传递和旧提交 ID。

@@ -19,6 +19,19 @@ beforeEach(async () => {
 });
 
 describe("workspace-bound IPC", () => {
+  it.each([
+    [undefined, undefined, false, false],
+    [undefined, { prune: true }, false, true],
+    [undefined, { all: true }, true, false],
+    [undefined, { all: true, prune: true }, true, true],
+    ["upstream", { prune: true }, false, true],
+  ] as const)("passes fetch scope and prune options to IPC: %s %o", async (remote, options, all, prune) => {
+    await createApi("/repo/A").fetch(remote, options);
+    expect(invoke).toHaveBeenCalledExactlyOnceWith("repo_fetch", {
+      workspace: "/repo/A", remote: remote ?? null, all, prune,
+    });
+  });
+
   it("sends an explicit workspace with a relative file operation", async () => {
     await createApi("/repo/A").stageFile("same-name.ts");
     expect(invoke).toHaveBeenCalledWith("repo_stage_file", {
