@@ -3,12 +3,7 @@
  */
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import {
-  ChevronDown,
-  ChevronUp,
-  Check,
-  Loader2,
-} from "lucide-react";
+import { ChevronDown, ChevronUp, Check, Loader2 } from "lucide-react";
 
 export interface CommitTypeOption {
   value: string;
@@ -20,15 +15,50 @@ export interface CommitTypeOption {
 export const COMMIT_TYPES: CommitTypeOption[] = [
   { value: "feat", label: "Features", desc: "新功能", badgeColor: "#10b981" },
   { value: "fix", label: "Bug Fixes", desc: "Bug 修复", badgeColor: "#ef4444" },
-  { value: "docs", label: "Documentation", desc: "文档更新", badgeColor: "#3b82f6" },
-  { value: "style", label: "Styles", desc: "代码格式/样式", badgeColor: "#8b5cf6" },
-  { value: "refactor", label: "Code Refactoring", desc: "重构", badgeColor: "#f59e0b" },
-  { value: "perf", label: "Performance", desc: "性能优化", badgeColor: "#ec4899" },
+  {
+    value: "docs",
+    label: "Documentation",
+    desc: "文档更新",
+    badgeColor: "#3b82f6",
+  },
+  {
+    value: "style",
+    label: "Styles",
+    desc: "代码格式/样式",
+    badgeColor: "#8b5cf6",
+  },
+  {
+    value: "refactor",
+    label: "Code Refactoring",
+    desc: "重构",
+    badgeColor: "#f59e0b",
+  },
+  {
+    value: "perf",
+    label: "Performance",
+    desc: "性能优化",
+    badgeColor: "#ec4899",
+  },
   { value: "test", label: "Tests", desc: "测试用例", badgeColor: "#06b6d4" },
-  { value: "build", label: "Build System", desc: "构建系统/依赖", badgeColor: "#64748b" },
-  { value: "ci", label: "Continuous Integration", desc: "CI/CD 配置", badgeColor: "#6366f1" },
+  {
+    value: "build",
+    label: "Build System",
+    desc: "构建系统/依赖",
+    badgeColor: "#64748b",
+  },
+  {
+    value: "ci",
+    label: "Continuous Integration",
+    desc: "CI/CD 配置",
+    badgeColor: "#6366f1",
+  },
   { value: "chore", label: "Chores", desc: "杂项/维护", badgeColor: "#78716c" },
-  { value: "revert", label: "Reverts", desc: "回退提交", badgeColor: "#e11d48" },
+  {
+    value: "revert",
+    label: "Reverts",
+    desc: "回退提交",
+    badgeColor: "#e11d48",
+  },
 ];
 
 export function buildCommitMessage(
@@ -43,7 +73,9 @@ export function buildCommitMessage(
   if (!cleanSubject) return "";
 
   const cleanScope = scope.trim();
-  const header = cleanScope ? `${type}(${cleanScope}): ${cleanSubject}` : `${type}: ${cleanSubject}`;
+  const header = cleanScope
+    ? `${type}(${cleanScope}): ${cleanSubject}`
+    : `${type}: ${cleanSubject}`;
 
   const parts = [header];
   if (body.trim()) {
@@ -53,29 +85,47 @@ export function buildCommitMessage(
     parts.push("", `BREAKING CHANGE: ${breaking.trim()}`);
   }
   if (closes?.trim()) {
-    const issueText = closes.trim().startsWith("#") ? `Closes ${closes.trim()}` : `Closes #${closes.trim()}`;
+    const issueText = closes.trim().startsWith("#")
+      ? `Closes ${closes.trim()}`
+      : `Closes #${closes.trim()}`;
     parts.push("", issueText);
   }
 
   return parts.join("\n");
 }
 
-export function extractScopeFromBranch(branch: string | null | undefined): string {
+export function extractScopeFromBranch(
+  branch: string | null | undefined,
+): string {
   if (!branch) return "";
   const cleanBranch = branch.trim();
   if (!cleanBranch) return "";
 
-  const ticketMatch = cleanBranch.match(/(?:^|[^a-zA-Z0-9])([a-zA-Z]+[a-zA-Z0-9]*-\d+)(?:[^a-zA-Z0-9]|$)/);
+  const ticketMatch = cleanBranch.match(
+    /(?:^|[^a-zA-Z0-9])([a-zA-Z]+[a-zA-Z0-9]*-\d+)(?:[^a-zA-Z0-9]|$)/,
+  );
   if (ticketMatch && ticketMatch[1]) {
     return ticketMatch[1].toUpperCase();
   }
 
-  const ignored = new Set(["main", "master", "develop", "dev", "test", "staging", "prod", "production", "release", "head"]);
+  const ignored = new Set([
+    "main",
+    "master",
+    "develop",
+    "dev",
+    "test",
+    "staging",
+    "prod",
+    "production",
+    "release",
+    "head",
+  ]);
   if (ignored.has(cleanBranch.toLowerCase())) {
     return "";
   }
 
-  const prefixRegex = /^(?:feature|feat|fix|bugfix|hotfix|chore|refactor|perf|test|docs|release)[/_-]/i;
+  const prefixRegex =
+    /^(?:feature|feat|fix|bugfix|hotfix|chore|refactor|perf|test|docs|release)[/_-]/i;
   let remaining = cleanBranch.replace(prefixRegex, "");
   if (!remaining) return "";
 
@@ -96,13 +146,21 @@ export function extractScopeFromBranch(branch: string | null | undefined): strin
   return remaining;
 }
 
+export type CommitAction = (
+  message: string,
+) => void | boolean | Promise<void | boolean>;
+
 interface Props {
+  initialMessage?: string;
+  onMessageChange?: (message: string) => void;
   branch?: string | null;
   stagedCount: number;
+  needsPublish?: boolean;
+  canPublish?: boolean;
   totalChangesCount?: number;
   hasConflicts: boolean;
-  onCommit: (message: string) => void;
-  onCommitAndPush: (message: string) => void;
+  onCommit: CommitAction;
+  onCommitAndPush: CommitAction;
   onAmend?: (message: string) => void;
   onStageAllAndCommit?: (message: string) => void;
   ahead?: number;
@@ -115,204 +173,317 @@ interface Props {
 const inputCls =
   "w-full bg-[#313131] text-[#cccccc] placeholder-[#868686] border border-[#3c3c3c] focus:border-[#0078d4] outline-none rounded-[2px] px-2 py-1 text-[12px] transition-colors";
 
-export const ConventionalCommitForm = React.memo(function ConventionalCommitForm({
-  branch,
-  stagedCount,
-  totalChangesCount: _totalChangesCount = 0,
-  hasConflicts,
-  onCommit,
-  onCommitAndPush,
-  onAmend: _onAmend,
-  onStageAllAndCommit: _onStageAllAndCommit,
-  ahead = 0,
-  behind: _behind = 0,
-  onPush,
-  onSync: _onSync,
-  syncLoading: _syncLoading = false,
-}: Props) {
-  const [type, setType] = useState<string>("feat");
-  const [scope, setScope] = useState<string>(() => extractScopeFromBranch(branch));
-  const [subject, setSubject] = useState("");
-  const [body, setBody] = useState("");
-  const [breaking, setBreaking] = useState("");
-  const [closes, setCloses] = useState("");
+export const ConventionalCommitForm = React.memo(
+  function ConventionalCommitForm({
+    initialMessage = "",
+    onMessageChange,
+    branch,
+    stagedCount,
+    needsPublish = false,
+    canPublish = true,
+    totalChangesCount: _totalChangesCount = 0,
+    hasConflicts,
+    onCommit,
+    onCommitAndPush,
+    onAmend: _onAmend,
+    onStageAllAndCommit: _onStageAllAndCommit,
+    ahead = 0,
+    behind: _behind = 0,
+    onPush,
+    onSync: _onSync,
+    syncLoading = false,
+  }: Props) {
+    const initial = useRef(
+      initialMessage.match(
+        /^(\w+)(?:\(([^)]+)\))?:\s*([^\n]*)(?:\n+([\s\S]*))?$/,
+      ),
+    );
+    const [type, setType] = useState<string>(initial.current?.[1] ?? "feat");
+    const [scope, setScope] = useState<string>(
+      () => initial.current?.[2] ?? extractScopeFromBranch(branch),
+    );
+    const [subject, setSubject] = useState(
+      initial.current?.[3] ?? initialMessage.split("\n")[0],
+    );
+    const [body, setBody] = useState(initial.current?.[4] ?? "");
+    const [breaking, setBreaking] = useState("");
+    const [closes, setCloses] = useState("");
 
-  const prevBranchRef = useRef<string | null | undefined>(branch);
+    const prevBranchRef = useRef<string | null | undefined>(branch);
 
-  useEffect(() => {
-    if (prevBranchRef.current !== branch) {
-      prevBranchRef.current = branch;
-      const autoScope = extractScopeFromBranch(branch);
-      setScope(autoScope);
-    }
-  }, [branch]);
+    useEffect(() => {
+      if (prevBranchRef.current !== branch) {
+        prevBranchRef.current = branch;
+        const autoScope = extractScopeFromBranch(branch);
+        setScope(autoScope);
+      }
+    }, [branch]);
 
-  const [showMore, setShowMore] = useState(false);
-  const [pushLoading, setPushLoading] = useState(false);
+    const [showMore, setShowMore] = useState(false);
+    const [pushLoading, setPushLoading] = useState(false);
+    const [committing, setCommitting] = useState(false);
+    const [submissionError, setSubmissionError] = useState<string | null>(null);
+    const submitting = useRef(false);
 
-  const activeMessage = useMemo(() => {
-    return buildCommitMessage(type, scope, subject, body, breaking, closes);
-  }, [type, scope, subject, body, breaking, closes]);
+    const activeMessage = useMemo(() => {
+      return buildCommitMessage(type, scope, subject, body, breaking, closes);
+    }, [type, scope, subject, body, breaking, closes]);
 
-  const isMessageValid = Boolean(activeMessage.trim());
+    const isMessageValid = Boolean(activeMessage.trim());
+    const previousMessage = useRef(initialMessage);
+    useEffect(() => {
+      onMessageChange?.(activeMessage);
+    }, [activeMessage, onMessageChange]);
+    useEffect(() => {
+      // Palette commits clear the shared draft after success too.
+      if (!initialMessage && previousMessage.current) {
+        setSubject("");
+        setBody("");
+        setBreaking("");
+        setCloses("");
+      }
+      previousMessage.current = initialMessage;
+    }, [initialMessage]);
 
-  const handleExecuteCommit = (action: "commit" | "commitAndPush") => {
-    if (!isMessageValid) return;
-    if (hasConflicts) return;
-    if (stagedCount === 0) return;
+    const currentMessage = useRef(activeMessage);
+    currentMessage.current = activeMessage;
+    const handleExecuteCommit = async (action: "commit" | "commitAndPush") => {
+      if (
+        !isMessageValid ||
+        hasConflicts ||
+        stagedCount === 0 ||
+        submitting.current
+      )
+        return;
+      submitting.current = true;
+      setCommitting(true);
+      setSubmissionError(null);
+      const message = activeMessage;
+      try {
+        const result = await (action === "commit"
+          ? onCommit(message)
+          : onCommitAndPush(message));
+        if (result !== false && currentMessage.current === message) {
+          setSubject("");
+          setBody("");
+          setBreaking("");
+          setCloses("");
+        }
+      } catch (error) {
+        setSubmissionError(
+          error instanceof Error ? error.message : String(error),
+        );
+      } finally {
+        submitting.current = false;
+        setCommitting(false);
+      }
+    };
 
-    if (action === "commit") {
-      onCommit(activeMessage);
-    } else {
-      onCommitAndPush(activeMessage);
-    }
+    const handlePushOnly = async () => {
+      if (!onPush || pushLoading) return;
+      setPushLoading(true);
+      setSubmissionError(null);
+      try {
+        await onPush();
+      } catch (error) {
+        setSubmissionError(
+          error instanceof Error ? error.message : String(error),
+        );
+      } finally {
+        setPushLoading(false);
+      }
+    };
 
-    setSubject("");
-    setBody("");
-    setBreaking("");
-    setCloses("");
-  };
+    return (
+      <div className="px-2.5 py-2 bg-[#181818] flex flex-col gap-1.5 shrink-0">
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-center gap-1.5">
+            <select
+              disabled={committing}
+              className="flex-1 min-w-0 bg-[#313131] text-[#cccccc] border border-[#3c3c3c] focus:border-[#0078d4] outline-none rounded-[2px] px-1.5 py-1 text-[12px] cursor-pointer"
+              value={type}
+              onChange={(e) => setType(e.target.value)}
+              title="选择提交类型"
+            >
+              {COMMIT_TYPES.map((t) => (
+                <option
+                  key={t.value}
+                  value={t.value}
+                  className="bg-[#252526] text-[#cccccc]"
+                >
+                  {t.label} ({t.value})
+                </option>
+              ))}
+            </select>
 
-  const handlePushOnly = async () => {
-    if (!onPush || pushLoading) return;
-    setPushLoading(true);
-    try {
-      await onPush();
-    } finally {
-      setPushLoading(false);
-    }
-  };
-
-  return (
-    <div className="px-2.5 py-2 bg-[#181818] flex flex-col gap-1.5 shrink-0">
-      <div className="flex flex-col gap-1.5">
-        <div className="flex items-center gap-1.5">
-          <select
-            className="flex-1 min-w-0 bg-[#313131] text-[#cccccc] border border-[#3c3c3c] focus:border-[#0078d4] outline-none rounded-[2px] px-1.5 py-1 text-[12px] cursor-pointer"
-            value={type}
-            onChange={(e) => setType(e.target.value)}
-            title="选择提交类型"
-          >
-            {COMMIT_TYPES.map((t) => (
-              <option key={t.value} value={t.value} className="bg-[#252526] text-[#cccccc]">
-                {t.label} ({t.value})
-              </option>
-            ))}
-          </select>
+            <input
+              disabled={committing}
+              type="text"
+              className="w-[108px] shrink-0 bg-[#313131] text-[#cccccc] placeholder-[#868686] border border-[#3c3c3c] focus:border-[#0078d4] outline-none rounded-[2px] px-2 py-1 text-[12px]"
+              placeholder="模块 (选填)"
+              value={scope}
+              onChange={(e) => setScope(e.target.value)}
+            />
+          </div>
 
           <input
+            disabled={committing}
             type="text"
-            className="w-[108px] shrink-0 bg-[#313131] text-[#cccccc] placeholder-[#868686] border border-[#3c3c3c] focus:border-[#0078d4] outline-none rounded-[2px] px-2 py-1 text-[12px]"
-            placeholder="模块 (选填)"
-            value={scope}
-            onChange={(e) => setScope(e.target.value)}
+            className={`${inputCls} commit-input`}
+            placeholder="消息 (Ctrl+Enter 提交)"
+            value={subject}
+            onChange={(e) => setSubject(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+                e.preventDefault();
+                handleExecuteCommit("commit");
+              }
+            }}
           />
+
+          <div className="flex items-center">
+            <button
+              type="button"
+              className="inline-flex items-center gap-1 text-[11px] text-[#868686] hover:text-[#cccccc] hover:bg-[#2a2d2e] bg-transparent border-none px-1.5 py-0.5 -ml-1.5 rounded-[3px] cursor-pointer transition-colors"
+              onClick={() => setShowMore((v) => !v)}
+            >
+              {showMore ? (
+                <>
+                  <ChevronUp size={12} strokeWidth={2} />
+                  <span>收起更多</span>
+                </>
+              ) : (
+                <>
+                  <ChevronDown size={12} strokeWidth={2} />
+                  <span>更多 (详细说明 / 破坏性更新 / ISSUE)</span>
+                </>
+              )}
+            </button>
+          </div>
+
+          {showMore && (
+            <div className="flex flex-col gap-1.5 pt-0.5">
+              <textarea
+                disabled={committing}
+                className={`${inputCls} resize-y min-h-[54px]`}
+                placeholder="详细说明 (选填，分行描述变更细节)"
+                rows={3}
+                value={body}
+                onChange={(e) => setBody(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+                    e.preventDefault();
+                    handleExecuteCommit("commit");
+                  }
+                }}
+              />
+              <textarea
+                disabled={committing}
+                className={`${inputCls} resize-y min-h-[40px]`}
+                placeholder="破坏性更新 (选填，例如 BREAKING CHANGE 说明)"
+                rows={2}
+                value={breaking}
+                onChange={(e) => setBreaking(e.target.value)}
+              />
+              <input
+                disabled={committing}
+                type="text"
+                className={inputCls}
+                placeholder="关闭的 ISSUE (选填，例如 #123)"
+                value={closes}
+                onChange={(e) => setCloses(e.target.value)}
+              />
+            </div>
+          )}
+
+          {subject.trim() && (
+            <div
+              className="px-2 py-1 rounded-[2px] bg-[#252526] border border-[#2b2b2b] text-[11px] text-[#9d9d9d] truncate"
+              title="实时生成的 Commit 信息"
+            >
+              <span className="text-[#868686] mr-1.5">预览:</span>
+              <code className="font-mono text-[#73c991]">
+                {scope.trim()
+                  ? `${type}(${scope.trim()}): ${subject.trim()}`
+                  : `${type}: ${subject.trim()}`}
+              </code>
+            </div>
+          )}
         </div>
 
-        <input
-          type="text"
-          className={inputCls}
-          placeholder="消息 (Ctrl+Enter 提交)"
-          value={subject}
-          onChange={(e) => setSubject(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-              e.preventDefault();
-              handleExecuteCommit("commit");
-            }
-          }}
-        />
-
-        <div className="flex items-center">
+        {submissionError && (
+          <div role="alert" className="text-xs text-[#f48771]">
+            {submissionError}
+          </div>
+        )}
+        <div className="pt-0.5">
           <button
             type="button"
-            className="inline-flex items-center gap-1 text-[11px] text-[#868686] hover:text-[#cccccc] hover:bg-[#2a2d2e] bg-transparent border-none px-1.5 py-0.5 -ml-1.5 rounded-[3px] cursor-pointer transition-colors"
-            onClick={() => setShowMore((v) => !v)}
+            className="w-full h-[28px] inline-flex items-center justify-center gap-1.5 rounded-[2px] bg-[#0078d4] hover:bg-[#026ec1] disabled:bg-[#0078d4]/45 disabled:text-white/50 disabled:cursor-default text-white text-[12px] font-medium border-none cursor-pointer transition-colors"
+            disabled={
+              pushLoading ||
+              committing ||
+              syncLoading ||
+              (stagedCount === 0
+                ? (!needsPublish && ahead === 0) || !onPush || !canPublish
+                : hasConflicts || !isMessageValid)
+            }
+            onClick={() => {
+              if (stagedCount === 0 && (needsPublish || ahead > 0))
+                void handlePushOnly();
+              else void handleExecuteCommit("commit");
+            }}
+            title={
+              stagedCount === 0 && needsPublish
+                ? canPublish
+                  ? "发布当前本地分支到远程，并设置上游"
+                  : "请先创建第一个提交，再发布分支"
+                : stagedCount === 0 && ahead > 0
+                  ? pushLoading
+                    ? "正在推送本地提交…"
+                    : `推送本地领先的 ${ahead} 个提交到远程仓库`
+                  : hasConflicts
+                    ? "存在未解决的冲突文件，无法提交"
+                    : stagedCount === 0
+                      ? "暂存区为空，请先暂存文件后再提交"
+                      : !isMessageValid
+                        ? "请输入提交简述 (Ctrl+Enter 提交)"
+                        : "提交已暂存的变更 (Ctrl+Enter)"
+            }
           >
-            {showMore ? (
-              <>
-                <ChevronUp size={12} strokeWidth={2} />
-                <span>收起更多</span>
-              </>
+            {pushLoading ? (
+              <Loader2 size={14} strokeWidth={2} className="animate-spin" />
             ) : (
-              <>
-                <ChevronDown size={12} strokeWidth={2} />
-                <span>更多 (详细说明 / 破坏性更新 / ISSUE)</span>
-              </>
+              <Check size={14} strokeWidth={2} />
             )}
+            <span>
+              {committing
+                ? "提交中…"
+                : pushLoading
+                  ? needsPublish
+                    ? "发布中…"
+                    : "推送中…"
+                  : stagedCount > 0
+                    ? `提交 (${stagedCount})`
+                    : needsPublish
+                      ? "发布分支"
+                      : ahead > 0
+                        ? `推送 (${ahead})`
+                        : "提交"}
+            </span>
           </button>
+          {needsPublish && stagedCount > 0 && (
+            <button
+              type="button"
+              disabled={pushLoading || !canPublish || !onPush}
+              className="mt-1 w-full rounded border border-[#454545] px-2 py-1 text-xs text-[#cccccc] hover:bg-[#333333] disabled:opacity-40"
+              onClick={() => void handlePushOnly()}
+            >
+              {pushLoading ? "发布中…" : "发布分支"}
+            </button>
+          )}
         </div>
-
-        {showMore && (
-          <div className="flex flex-col gap-1.5 pt-0.5">
-            <textarea
-              className={`${inputCls} resize-y min-h-[54px]`}
-              placeholder="详细说明 (选填，分行描述变更细节)"
-              rows={3}
-              value={body}
-              onChange={(e) => setBody(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-                  e.preventDefault();
-                  handleExecuteCommit("commit");
-                }
-              }}
-            />
-            <textarea
-              className={`${inputCls} resize-y min-h-[40px]`}
-              placeholder="破坏性更新 (选填，例如 BREAKING CHANGE 说明)"
-              rows={2}
-              value={breaking}
-              onChange={(e) => setBreaking(e.target.value)}
-            />
-            <input
-              type="text"
-              className={inputCls}
-              placeholder="关闭的 ISSUE (选填，例如 #123)"
-              value={closes}
-              onChange={(e) => setCloses(e.target.value)}
-            />
-          </div>
-        )}
-
-        {subject.trim() && (
-          <div
-            className="px-2 py-1 rounded-[2px] bg-[#252526] border border-[#2b2b2b] text-[11px] text-[#9d9d9d] truncate"
-            title="实时生成的 Commit 信息"
-          >
-            <span className="text-[#868686] mr-1.5">预览:</span>
-            <code className="font-mono text-[#73c991]">
-              {scope.trim() ? `${type}(${scope.trim()}): ${subject.trim()}` : `${type}: ${subject.trim()}`}
-            </code>
-          </div>
-        )}
       </div>
-
-      <div className="pt-0.5">
-        <button
-          type="button"
-          className="w-full h-[28px] inline-flex items-center justify-center gap-1.5 rounded-[2px] bg-[#0078d4] hover:bg-[#026ec1] disabled:bg-[#0078d4]/45 disabled:text-white/50 disabled:cursor-default text-white text-[12px] font-medium border-none cursor-pointer transition-colors"
-          disabled={pushLoading || (stagedCount === 0 ? ahead === 0 || !onPush : hasConflicts || !isMessageValid)}
-          onClick={() => {
-            if (stagedCount === 0 && ahead > 0) void handlePushOnly();
-            else handleExecuteCommit("commit");
-          }}
-          title={
-            stagedCount === 0 && ahead > 0
-              ? pushLoading ? "正在推送本地提交…" : `推送本地领先的 ${ahead} 个提交到远程仓库`
-              : hasConflicts
-              ? "存在未解决的冲突文件，无法提交"
-              : stagedCount === 0
-              ? "暂存区为空，请先暂存文件后再提交"
-              : !isMessageValid
-              ? "请输入提交简述 (Ctrl+Enter 提交)"
-              : "提交已暂存的变更 (Ctrl+Enter)"
-          }
-        >
-          {pushLoading ? <Loader2 size={14} strokeWidth={2} className="animate-spin" /> : <Check size={14} strokeWidth={2} />}
-          <span>{pushLoading ? "推送中…" : stagedCount > 0 ? `提交 (${stagedCount})` : ahead > 0 ? `推送 (${ahead})` : "提交"}</span>
-        </button>
-      </div>
-    </div>
-  );
-});
+    );
+  },
+);

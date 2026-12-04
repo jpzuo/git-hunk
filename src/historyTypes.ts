@@ -58,6 +58,7 @@ export interface CommitDetail {
  * 两者共同支撑 VS Code 式全文对比。
  */
 export interface FilePair {
+  version_token?: string | null;
   path: string;
   old_path: string | null;
   status: FileStatus;

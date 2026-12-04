@@ -15,7 +15,7 @@ import {
   Copy,
   ExternalLink,
 } from "lucide-react";
-import { api } from "../api";
+import { createApi } from "../api";
 import { IconButton } from "./IconButton";
 import { FileTypeIcon } from "./FileIcon";
 import type { FileEntry, FileSearchResult, FileStatus, RepoStatus } from "../types";
@@ -210,6 +210,7 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
   onOpenFileExternal,
   onCopyPath,
 }: Props) {
+  const api = useMemo(() => createApi(workdir), [workdir]);
   const statusMap = useMemo(() => {
     const map = new Map<string, FileStatus>();
     if (!status) return map;
@@ -253,16 +254,16 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
     setRootLoading(true);
     try {
       const list = await api.readDir();
-      if (reqSeq !== rootLoadSeqRef.current) return;
+      if (!api.isCurrent() || reqSeq !== rootLoadSeqRef.current) return;
       setRootEntries(list);
     } catch (e) {
-      if (reqSeq !== rootLoadSeqRef.current) return;
+      if (!api.isCurrent() || reqSeq !== rootLoadSeqRef.current) return;
       console.error("加载根目录失败:", e);
       setRootEntries([]);
     } finally {
       if (reqSeq === rootLoadSeqRef.current) setRootLoading(false);
     }
-  }, [workdir]);
+  }, [api, workdir]);
 
   const loadDir = useCallback(async (dirPath: string) => {
     setLoadingMap((prev) => ({ ...prev, [dirPath]: true }));
@@ -276,7 +277,7 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
     } finally {
       setLoadingMap((prev) => ({ ...prev, [dirPath]: false }));
     }
-  }, []);
+  }, [api]);
 
   useEffect(() => {
     setChildrenMap({});
@@ -334,7 +335,7 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
     return () => {
       cancelled = true;
     };
-  }, [workdir, refreshSignal]);
+  }, [api, workdir, refreshSignal]);
   const isPendingDebounce =
     inputCharCount >= MIN_SEARCH_LENGTH && normalizedInput !== debouncedQuery;
 
@@ -379,7 +380,7 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
     return () => {
       cancelled = true;
     };
-  }, [workdir, debouncedQuery, searchNonce]);
+  }, [api, workdir, debouncedQuery, searchNonce]);
 
   const searchTree = useMemo(
     () => (isSearchMode ? buildSearchTree(searchResult?.matches ?? []) : null),

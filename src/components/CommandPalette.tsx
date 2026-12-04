@@ -1,6 +1,7 @@
 /** 命令面板：Ctrl+Shift+P 唤起，模糊匹配，键盘导航。 */
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { isCancelledAction } from "../utils/actionErrors";
 import {
   matchCommands,
   type CommandContext,
@@ -51,6 +52,7 @@ export function CommandPalette({ open, registry, ctx, onClose, onError }: Props)
     try {
       await registry.execute(id, ctx);
     } catch (e) {
+      if (isCancelledAction(e)) return;
       onError(e instanceof Error ? e.message : String(e));
     }
   };

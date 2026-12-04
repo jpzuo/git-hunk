@@ -25,6 +25,8 @@ import { FileContextMenu, type ContextMenuTarget } from "./FileContextMenu";
 import { IconButton } from "./IconButton";
 
 interface Props {
+  commitMessage?: string;
+  onCommitMessageChange?: (message: string) => void;
   status: RepoStatus | null;
   loading: boolean;
   selectedPath: string | null;
@@ -40,12 +42,15 @@ interface Props {
   onDiscardAllUnstaged: () => Promise<void>;
   onUnstageAll: () => Promise<void>;
   onCleanAllUntracked: () => Promise<void>;
-  onCommit: (message: string) => void;
-  onCommitAndPush: (message: string) => void;
+  onCommit: (message: string) => void | boolean | Promise<void | boolean>;
+  onCommitAndPush: (message: string) => void | boolean | Promise<void | boolean>;
   onAmend: (message: string) => void;
   onStageAllAndCommit?: (message: string) => void;
   onStageAll: () => void;
   onRefresh: () => void;
+  onCancelOperation?: () => void;
+  onContinueOperation?: () => void;
+  onAbortOperation?: () => void;
   onPull?: () => void;
   onPush?: () => void | Promise<void>;
   onFetch?: () => void;
@@ -611,6 +616,9 @@ export const SourceControlPanel = React.memo(function SourceControlPanel(props: 
       </div>
 
       <ConventionalCommitForm
+        key={status.workdir}
+        initialMessage={props.commitMessage}
+        onMessageChange={props.onCommitMessageChange}
         branch={status.branch}
         stagedCount={status.staged.length}
         totalChangesCount={allChangesFiles.length}
@@ -618,6 +626,8 @@ export const SourceControlPanel = React.memo(function SourceControlPanel(props: 
         onCommit={props.onCommit}
         onCommitAndPush={props.onCommitAndPush}
         onAmend={props.onAmend}
+        needsPublish={!status.detached && (status.needs_publish ?? status.upstream === null)}
+        canPublish={status.has_head !== false}
         ahead={status.ahead}
         behind={status.behind}
         onPush={props.onPush}
@@ -625,6 +635,14 @@ export const SourceControlPanel = React.memo(function SourceControlPanel(props: 
         syncLoading={props.syncLoading}
       />
 
+      {props.syncLoading && <div className="mx-3 mb-2 flex items-center justify-between text-xs text-[#9d9d9d]"><span>正在执行 Git 操作…</span><button type="button" className="text-[#4daafc]" onClick={props.onCancelOperation}>取消操作</button></div>}
+      {status.operation && <div className="mx-3 mb-2 rounded border border-[#d7ba7d]/40 p-2 text-xs text-[#d7ba7d]">
+        <div>正在进行 {status.operation}，解决冲突并暂存后继续。</div>
+        <div className="mt-2 flex gap-2">
+          <button type="button" disabled={loading || conflictedFiles.length > 0} onClick={props.onContinueOperation} className="rounded bg-[#0078d4] px-2 py-1 text-white disabled:opacity-40">继续操作</button>
+          <button type="button" disabled={loading} onClick={props.onAbortOperation} className="rounded bg-[#333333] px-2 py-1">中止操作</button>
+        </div>
+      </div>}
       {conflictedFiles.length > 0 && (
         <div className="px-3 py-1.5 text-[11px] text-[#858585]">
           {conflictedFiles.length} 个冲突文件，{conflictedFiles.reduce((total, file) => total + file.conflict_count, 0)} 个冲突

@@ -11,17 +11,14 @@
 use std::collections::HashSet;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
-use git2::{
-    Delta, Diff, DiffFormat, DiffOptions, IndexAddOption, Repository, StatusOptions,
-};
+use git2::{Delta, Diff, DiffFormat, DiffOptions, IndexAddOption, Repository, StatusOptions};
 
 use crate::error::{AppError, AppResult};
 use crate::model::{
     ChangedFile, CommitResult, ConflictBlock, ConflictMergeApply, ConflictMergeData,
-    ConflictResolution, FileDiff, FilePair, FileStatus, Hunk, HunkLine, HunkLineKind,
-    RepoStatus, StageArea,
+    ConflictResolution, FileDiff, FilePair, FileStatus, Hunk, HunkLine, HunkLineKind, RepoStatus,
+    StageArea,
 };
 
 // ---------------------------------------------------------------------------
@@ -230,9 +227,7 @@ fn parse_hunk_lines(body: &str, old_start: u32, new_start: u32) -> Vec<HunkLine>
 // ---------------------------------------------------------------------------
 
 fn head_tree(repo: &Repository) -> Option<git2::Tree<'_>> {
-    repo.head()
-        .ok()
-        .and_then(|h| h.peel_to_tree().ok())
+    repo.head().ok().and_then(|h| h.peel_to_tree().ok())
 }
 
 /// 取得**最新**的索引快照。
@@ -318,7 +313,9 @@ pub fn read_status(repo: &Repository) -> AppResult<RepoStatus> {
     // 已暂存：HEAD -> index
     let mut staged_opts = DiffOptions::new();
     staged_opts.include_typechange(true);
-    if let Ok(mut diff) = repo.diff_tree_to_index(tree.as_ref(), Some(&index), Some(&mut staged_opts)) {
+    if let Ok(mut diff) =
+        repo.diff_tree_to_index(tree.as_ref(), Some(&index), Some(&mut staged_opts))
+    {
         // rename 检测要在 Diff 上做；开启后重命名不会被拆成「删除 + 新增」
         let mut find = similar_opts();
         let _ = diff.find_similar(Some(&mut find));
@@ -397,7 +394,18 @@ pub fn read_status(repo: &Repository) -> AppResult<RepoStatus> {
     unstaged.sort_by(|a, b| a.path.cmp(&b.path));
     untracked.sort_by(|a, b| a.path.cmp(&b.path));
 
+    let upstream = repo
+        .head()
+        .ok()
+        .and_then(|head| head.shorthand().map(str::to_owned))
+        .and_then(|name| repo.find_branch(&name, git2::BranchType::Local).ok())
+        .and_then(|branch| branch.upstream().ok())
+        .and_then(|upstream| upstream.name().ok().flatten().map(str::to_owned));
     Ok(RepoStatus {
+        needs_publish: crate::operations::needs_publish(repo),
+        upstream,
+        has_head: repo.head().and_then(|head| head.peel_to_commit()).is_ok(),
+        operation: crate::operations::repository_operation(repo),
         workdir,
         branch,
         detached,
@@ -433,11 +441,7 @@ fn ahead_behind(repo: &Repository) -> (u32, u32) {
         .unwrap_or((0, 0))
 }
 
-fn collect_files(
-    diff: &Diff<'_>,
-    area: StageArea,
-    out: &mut Vec<ChangedFile>,
-) -> AppResult<()> {
+fn collect_files(diff: &Diff<'_>, area: StageArea, out: &mut Vec<ChangedFile>) -> AppResult<()> {
     let deltas = diff.deltas();
     let total = deltas.len();
     // 变更文件数量较多时跳过耗时的全文 Patch 逐行解析，秒级即刻返回
@@ -449,7 +453,11 @@ fn collect_files(
         };
         let mut entry = file;
 
-        if compute_line_stats && !entry.binary {
+        if compute_line_stats
+            && !entry.binary
+            && delta.old_file().size() <= crate::model::MAX_PREVIEW_BYTES as u64
+            && delta.new_file().size() <= crate::model::MAX_PREVIEW_BYTES as u64
+        {
             if let Ok(Some(patch)) = git2::Patch::from_diff(diff, idx) {
                 if let Ok((_, add, del)) = patch.line_stats() {
                     entry.additions = add as u32;
@@ -494,9 +502,7 @@ fn delta_to_changed_file(
         .path()
         .map(|p| p.to_string_lossy().replace('\\', "/"));
 
-    let path = new_path
-        .clone()
-        .or_else(|| old_path.clone())?;
+    let path = new_path.clone().or_else(|| old_path.clone())?;
 
     let binary = delta.new_file().is_binary() || delta.old_file().is_binary();
 
@@ -517,9 +523,22 @@ fn delta_to_changed_file(
 }
 
 fn conflict_block_count(repo: &Repository, path: &str) -> u32 {
-    let Some(workdir) = repo.workdir() else { return 1 };
-    let Ok(bytes) = std::fs::read(workdir.join(path)) else { return 1 };
-    let Ok(content) = std::str::from_utf8(&bytes) else { return 1 };
+    let Some(workdir) = repo.workdir() else {
+        return 1;
+    };
+    let file = workdir.join(path);
+    if file
+        .metadata()
+        .is_ok_and(|meta| meta.len() > crate::model::MAX_PREVIEW_BYTES as u64)
+    {
+        return 1;
+    }
+    let Ok(bytes) = std::fs::read(file) else {
+        return 1;
+    };
+    let Ok(content) = std::str::from_utf8(&bytes) else {
+        return 1;
+    };
     match parse_conflict_blocks(content) {
         Ok(blocks) => blocks.len().max(1) as u32,
         Err(_) => 1,
@@ -605,8 +624,106 @@ fn file_diff_raw(
     path: &str,
     area: StageArea,
 ) -> AppResult<(FileDiff, Option<RawFilePatch>)> {
+    use std::hash::{Hash, Hasher};
+    let (mut diff, raw) = file_diff_raw_unversioned(repo, path, area)?;
+    let mut hash = std::collections::hash_map::DefaultHasher::new();
+    repo.path().hash(&mut hash);
+    repo.head()
+        .ok()
+        .and_then(|head| head.target())
+        .hash(&mut hash);
+    serde_json::to_vec(&diff)
+        .map_err(|e| AppError::State(e.to_string()))?
+        .hash(&mut hash);
+    diff.version_token = Some(format!("{:016x}", hash.finish()));
+    Ok((diff, raw))
+}
+
+fn blob_is_oversized(repo: &Repository, oid: git2::Oid) -> bool {
+    repo.odb()
+        .and_then(|odb| odb.read_header(oid))
+        .map(|(size, _)| size > crate::model::MAX_PREVIEW_BYTES)
+        .unwrap_or(false)
+}
+
+fn truncated_diff(path: &str, area: StageArea, status: FileStatus) -> FileDiff {
+    FileDiff {
+        version_token: None,
+        path: path.to_string(),
+        old_path: None,
+        status,
+        area,
+        binary: false,
+        hunks: Vec::new(),
+        additions: 0,
+        deletions: 0,
+        truncated: true,
+    }
+}
+
+pub(crate) fn empty_pair(diff: FileDiff) -> FilePair {
+    FilePair {
+        version_token: diff.version_token,
+        old_exists: !matches!(diff.status, FileStatus::Added | FileStatus::Untracked),
+        new_exists: diff.status != FileStatus::Deleted,
+        path: diff.path,
+        old_path: diff.old_path,
+        status: diff.status,
+        old_content: String::new(),
+        new_content: String::new(),
+        binary: diff.binary,
+        truncated: true,
+        hunks: Vec::new(),
+        additions: 0,
+        deletions: 0,
+        conflict_blocks: Vec::new(),
+        conflict_working_content: None,
+    }
+}
+
+fn file_diff_raw_unversioned(
+    repo: &Repository,
+    path: &str,
+    area: StageArea,
+) -> AppResult<(FileDiff, Option<RawFilePatch>)> {
     let index = fresh_index(repo)?;
     let normalized = path.replace('\\', "/");
+
+    let relative = Path::new(&normalized);
+    if relative.as_os_str().is_empty()
+        || relative
+            .components()
+            .any(|part| !matches!(part, std::path::Component::Normal(_)))
+    {
+        return Err(AppError::InvalidPath(normalized));
+    }
+    let disk_big = !matches!(area, StageArea::Staged)
+        && repo
+            .workdir()
+            .and_then(|root| root.join(relative).metadata().ok())
+            .is_some_and(|meta| meta.len() > crate::model::MAX_PREVIEW_BYTES as u64);
+    let index_big = index
+        .get_path(relative, 0)
+        .is_some_and(|entry| blob_is_oversized(repo, entry.id));
+    let head_big = matches!(area, StageArea::Staged)
+        && head_tree(repo)
+            .and_then(|tree| tree.get_path(relative).ok())
+            .is_some_and(|entry| blob_is_oversized(repo, entry.id()));
+    if disk_big || index_big || head_big {
+        let status = repo
+            .status_file(relative)
+            .unwrap_or(git2::Status::WT_MODIFIED);
+        let kind = if matches!(area, StageArea::Untracked) {
+            FileStatus::Untracked
+        } else if status.intersects(git2::Status::WT_DELETED | git2::Status::INDEX_DELETED) {
+            FileStatus::Deleted
+        } else if status.contains(git2::Status::INDEX_NEW) {
+            FileStatus::Added
+        } else {
+            FileStatus::Modified
+        };
+        return Ok((truncated_diff(&normalized, area, kind), None));
+    }
 
     // 未跟踪文件：直接合成新增 hunk，不走 libgit2 的 diff
     if matches!(area, StageArea::Untracked) {
@@ -638,6 +755,7 @@ fn file_diff_raw(
             continue;
         };
         diff_meta = Some(FileDiff {
+            version_token: None,
             path: file.path,
             old_path: file.old_path,
             status: file.status,
@@ -654,6 +772,7 @@ fn file_diff_raw(
     let mut meta = match diff_meta {
         Some(m) => m,
         None => FileDiff {
+            version_token: None,
             path: normalized,
             old_path: None,
             status: FileStatus::Modified,
@@ -728,6 +847,9 @@ pub fn read_workdir_file_pair(
     }
 
     let (diff, _) = file_diff_raw(repo, path, area)?;
+    if diff.truncated {
+        return Ok(empty_pair(diff));
+    }
 
     let old_path_str = diff.old_path.as_deref().unwrap_or(&diff.path);
     let workdir = repo
@@ -794,8 +916,8 @@ pub fn read_workdir_file_pair(
         StageArea::Staged => new_index_blob.as_ref().map(|b| b.size()).unwrap_or(0),
     };
 
-    let too_big = old_size > crate::model::MAX_PREVIEW_BYTES
-        || new_size > crate::model::MAX_PREVIEW_BYTES;
+    let too_big =
+        old_size > crate::model::MAX_PREVIEW_BYTES || new_size > crate::model::MAX_PREVIEW_BYTES;
 
     let binary = diff.binary
         || old_blob.as_ref().map(|b| b.is_binary()).unwrap_or(false)
@@ -831,6 +953,7 @@ pub fn read_workdir_file_pair(
     };
 
     Ok(FilePair {
+        version_token: diff.version_token,
         path: diff.path,
         old_path: diff.old_path,
         status: diff.status,
@@ -853,6 +976,21 @@ pub fn read_workdir_file_pair(
 fn read_conflict_file_pair(repo: &Repository, path: &str) -> AppResult<Option<FilePair>> {
     let normalized = path.replace('\\', "/");
     let index = fresh_index(repo)?;
+    if [1, 2, 3].iter().any(|stage| {
+        index
+            .get_path(Path::new(&normalized), *stage)
+            .is_some_and(|entry| blob_is_oversized(repo, entry.id))
+    }) || repo
+        .workdir()
+        .and_then(|root| root.join(&normalized).metadata().ok())
+        .is_some_and(|meta| meta.len() > crate::model::MAX_PREVIEW_BYTES as u64)
+    {
+        return Ok(Some(empty_pair(truncated_diff(
+            &normalized,
+            StageArea::Unstaged,
+            FileStatus::Conflicted,
+        ))));
+    }
     let ours = index
         .get_path(Path::new(&normalized), 2)
         .and_then(|entry| repo.find_blob(entry.id).ok());
@@ -937,8 +1075,7 @@ fn read_conflict_file_pair(repo: &Repository, path: &str) -> AppResult<Option<Fi
                     .map(|(index, raw_hunk)| {
                         let (old_start, old_lines, new_start, new_lines, _) =
                             parse_hunk_header(&raw_hunk.header);
-                        let lines =
-                            parse_hunk_lines(&raw_hunk.body, old_start, new_start);
+                        let lines = parse_hunk_lines(&raw_hunk.body, old_start, new_start);
                         let additions = lines
                             .iter()
                             .filter(|line| line.kind == HunkLineKind::Addition)
@@ -979,6 +1116,7 @@ fn read_conflict_file_pair(repo: &Repository, path: &str) -> AppResult<Option<Fi
     };
 
     Ok(Some(FilePair {
+        version_token: None,
         path: normalized,
         old_path: None,
         status: FileStatus::Conflicted,
@@ -1021,11 +1159,7 @@ struct ConflictBlockBuilder {
 
 fn marker_line(line: &str, marker: char) -> bool {
     let count = line.chars().take_while(|&ch| ch == marker).count();
-    count >= 7
-        && line[count..]
-            .chars()
-            .next()
-            .is_none_or(char::is_whitespace)
+    count >= 7 && line[count..].chars().next().is_none_or(char::is_whitespace)
 }
 
 fn parse_conflict_blocks(content: &str) -> Result<Vec<ParsedConflictBlock>, String> {
@@ -1126,12 +1260,35 @@ pub fn read_conflict_merge_data(repo: &Repository, path: &str) -> AppResult<Conf
     let ours_entry = index.get_path(relative, 2);
     let theirs_entry = index.get_path(relative, 3);
     if base_entry.is_none() && ours_entry.is_none() && theirs_entry.is_none() {
-        return Err(AppError::State("file has no unresolved merge stages".into()));
+        return Err(AppError::State(
+            "file has no unresolved merge stages".into(),
+        ));
     }
 
-    let base_blob = base_entry.as_ref().and_then(|entry| repo.find_blob(entry.id).ok());
-    let ours_blob = ours_entry.as_ref().and_then(|entry| repo.find_blob(entry.id).ok());
-    let theirs_blob = theirs_entry.as_ref().and_then(|entry| repo.find_blob(entry.id).ok());
+    if [&base_entry, &ours_entry, &theirs_entry]
+        .iter()
+        .any(|entry| {
+            entry
+                .as_ref()
+                .is_some_and(|entry| blob_is_oversized(repo, entry.id))
+        })
+        || abs_path
+            .metadata()
+            .is_ok_and(|meta| meta.len() > crate::model::MAX_PREVIEW_BYTES as u64)
+    {
+        return Err(AppError::State(
+            "冲突文件超过预览上限，请使用外部编辑器解决后暂存".into(),
+        ));
+    }
+    let base_blob = base_entry
+        .as_ref()
+        .and_then(|entry| repo.find_blob(entry.id).ok());
+    let ours_blob = ours_entry
+        .as_ref()
+        .and_then(|entry| repo.find_blob(entry.id).ok());
+    let theirs_blob = theirs_entry
+        .as_ref()
+        .and_then(|entry| repo.find_blob(entry.id).ok());
     let disk = match std::fs::read(&abs_path) {
         Ok(bytes) => Some(bytes),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
@@ -1188,6 +1345,13 @@ pub fn read_conflict_merge_data(repo: &Repository, path: &str) -> AppResult<Conf
         disk.as_deref()
             .and_then(|bytes| String::from_utf8(bytes.to_vec()).ok())
     };
+    let initial_result = if binary || too_big {
+        initial_result
+    } else {
+        disk.as_ref()
+            .and_then(|bytes| String::from_utf8(bytes.clone()).ok())
+            .or(initial_result)
+    };
     let conflict_blocks = initial_result
         .as_deref()
         .and_then(|content| parse_conflict_blocks(content).ok())
@@ -1197,13 +1361,18 @@ pub fn read_conflict_merge_data(repo: &Repository, path: &str) -> AppResult<Conf
         .collect();
 
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    repo.path().hash(&mut hasher);
     normalized.hash(&mut hasher);
     base_entry.map(|entry| entry.id).hash(&mut hasher);
     ours_entry.as_ref().map(|entry| entry.id).hash(&mut hasher);
-    theirs_entry.as_ref().map(|entry| entry.id).hash(&mut hasher);
+    theirs_entry
+        .as_ref()
+        .map(|entry| entry.id)
+        .hash(&mut hasher);
     let version_token = format!("{:016x}", hasher.finish());
 
     let mut worktree_hasher = std::collections::hash_map::DefaultHasher::new();
+    repo.path().hash(&mut worktree_hasher);
     normalized.hash(&mut worktree_hasher);
     disk.hash(&mut worktree_hasher);
 
@@ -1249,7 +1418,9 @@ pub fn apply_conflict_merge_result(repo: &Repository, input: ConflictMergeApply)
     let ours = index.get_path(relative, 2);
     let theirs = index.get_path(relative, 3);
     if base.is_none() && ours.is_none() && theirs.is_none() {
-        return Err(AppError::State("file has no unresolved merge stages".into()));
+        return Err(AppError::State(
+            "file has no unresolved merge stages".into(),
+        ));
     }
     let abs_path = workdir.join(relative);
     let disk = match std::fs::read(&abs_path) {
@@ -1258,6 +1429,7 @@ pub fn apply_conflict_merge_result(repo: &Repository, input: ConflictMergeApply)
         Err(error) => return Err(error.into()),
     };
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    repo.path().hash(&mut hasher);
     input.path.hash(&mut hasher);
     base.map(|entry| entry.id).hash(&mut hasher);
     ours.map(|entry| entry.id).hash(&mut hasher);
@@ -1268,6 +1440,7 @@ pub fn apply_conflict_merge_result(repo: &Repository, input: ConflictMergeApply)
         ));
     }
     let mut worktree_hasher = std::collections::hash_map::DefaultHasher::new();
+    repo.path().hash(&mut worktree_hasher);
     input.path.hash(&mut worktree_hasher);
     disk.hash(&mut worktree_hasher);
     if format!("{:016x}", worktree_hasher.finish()) != input.worktree_token {
@@ -1277,7 +1450,9 @@ pub fn apply_conflict_merge_result(repo: &Repository, input: ConflictMergeApply)
     }
 
     if input.result_content.is_some() && input.result_bytes_base64.is_some() {
-        return Err(AppError::State("provide either text or binary merge content".into()));
+        return Err(AppError::State(
+            "provide either text or binary merge content".into(),
+        ));
     }
     if let Some(content) = input.result_content.as_deref() {
         match parse_conflict_blocks(content) {
@@ -1342,7 +1517,9 @@ pub fn resolve_conflict(
         .get_path(relative, 3)
         .and_then(|entry| repo.find_blob(entry.id).ok());
     if ours.is_none() && theirs.is_none() {
-        return Err(AppError::State("file has no unresolved merge stages".into()));
+        return Err(AppError::State(
+            "file has no unresolved merge stages".into(),
+        ));
     }
 
     if let (Some(block_index), Some(expected_line)) = (block_index, expected_start_line) {
@@ -1371,9 +1548,7 @@ pub fn resolve_conflict(
     } else {
         if let Ok(bytes) = std::fs::read(&abs_path) {
             if let Ok(content) = std::str::from_utf8(&bytes) {
-                let has_start_marker = content
-                    .lines()
-                    .any(|line| marker_line(line, '<'));
+                let has_start_marker = content.lines().any(|line| marker_line(line, '<'));
                 if has_start_marker {
                     parse_conflict_blocks(content).map_err(AppError::State)?;
                 }
@@ -1410,6 +1585,22 @@ pub fn read_tree_diff_file(
 ) -> AppResult<FileDiff> {
     let normalized = path.replace('\\', "/");
 
+    let old_entry = old_tree.and_then(|tree| tree.get_path(Path::new(&normalized)).ok());
+    let new_entry = new_tree.get_path(Path::new(&normalized)).ok();
+    if [&old_entry, &new_entry].iter().any(|entry| {
+        entry
+            .as_ref()
+            .is_some_and(|entry| blob_is_oversized(repo, entry.id()))
+    }) {
+        let status = if new_entry.is_none() {
+            FileStatus::Deleted
+        } else if old_entry.is_none() {
+            FileStatus::Added
+        } else {
+            FileStatus::Modified
+        };
+        return Ok(truncated_diff(&normalized, StageArea::Staged, status));
+    }
     let mut opts = DiffOptions::new();
     opts.pathspec(&normalized).include_typechange(true);
 
@@ -1429,6 +1620,7 @@ pub fn read_tree_diff_file(
 
     // 元信息
     let mut meta = FileDiff {
+        version_token: None,
         path: normalized.clone(),
         old_path: None,
         status: FileStatus::Modified,
@@ -1530,6 +1722,7 @@ fn synthesize_untracked_diff(
     let binary = bytes.iter().take(8000).any(|&b| b == 0);
     if binary {
         let meta = FileDiff {
+            version_token: None,
             path: normalized.to_string(),
             old_path: None,
             status: FileStatus::Untracked,
@@ -1596,6 +1789,7 @@ fn synthesize_untracked_diff(
     };
 
     let meta = FileDiff {
+        version_token: None,
         path: normalized.to_string(),
         old_path: None,
         status: FileStatus::Untracked,
@@ -1626,7 +1820,10 @@ fn ensure_no_unresolved_conflict_markers(
         .renames_index_to_workdir(true);
     let statuses = repo.statuses(Some(&mut options))?;
     let workdir = repo.workdir().ok_or(AppError::NoRepo)?;
-    for entry in statuses.iter().filter(|entry| entry.status().is_conflicted()) {
+    for entry in statuses
+        .iter()
+        .filter(|entry| entry.status().is_conflicted())
+    {
         let Some(path) = entry.path() else { continue };
         let normalized = path.replace('\\', "/");
         if let Some(requested) = requested_paths {
@@ -1637,14 +1834,18 @@ fn ensure_no_unresolved_conflict_markers(
                         .strip_prefix(&candidate)
                         .is_some_and(|rest| rest.starts_with('/'))
             });
-            if !included { continue; }
+            if !included {
+                continue;
+            }
         }
         let bytes = match std::fs::read(workdir.join(&normalized)) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
             Err(error) => return Err(error.into()),
         };
-        let Ok(content) = std::str::from_utf8(&bytes) else { continue };
+        let Ok(content) = std::str::from_utf8(&bytes) else {
+            continue;
+        };
         match parse_conflict_blocks(content) {
             Ok(blocks) if blocks.is_empty() => {}
             Ok(_) => {
@@ -1817,38 +2018,31 @@ pub fn add_to_gitignore(repo: &Repository, pattern: &str) -> AppResult<()> {
 // hunk 级操作
 // ---------------------------------------------------------------------------
 
-fn git_apply_patch(repo: &Repository, patch_text: &str, cached: bool, reverse: bool) -> AppResult<()> {
+fn git_apply_patch(
+    repo: &Repository,
+    patch_text: &str,
+    cached: bool,
+    reverse: bool,
+) -> AppResult<()> {
     let workdir = repo.workdir().ok_or(AppError::NoRepo)?;
-    let tmp = temp_patch_path();
-    std::fs::write(&tmp, patch_text.as_bytes())?;
+    use std::io::Write as _;
+    let mut tmp = tempfile::Builder::new()
+        .prefix("git-hunk-")
+        .suffix(".patch")
+        .tempfile()?;
+    tmp.write_all(patch_text.as_bytes())?;
+    tmp.flush()?;
 
-    let mut cmd = Command::new("git");
-    cmd.current_dir(workdir)
-        .arg("apply")
-        .arg("--whitespace=nowarn")
-        .arg("--recount");
-
+    let mut args = vec!["apply", "--whitespace=nowarn", "--recount"];
     if cached {
-        cmd.arg("--cached");
+        args.push("--cached");
     }
     if reverse {
-        cmd.arg("--reverse");
+        args.push("--reverse");
     }
-    cmd.arg(&tmp);
-
-    let output = cmd.output();
-
-    // 无论成功失败都清理临时文件
-    let _ = std::fs::remove_file(&tmp);
-
-    match output {
-        Ok(out) if out.status.success() => Ok(()),
-        Ok(out) => {
-            let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
-            Err(AppError::State(format!("git apply failed: {stderr}")))
-        }
-        Err(e) => Err(AppError::Io(e)),
-    }
+    let tmp_arg = tmp.path().to_string_lossy();
+    args.push(&tmp_arg);
+    crate::operations::run_git_cli(workdir, &args).map(|_| ())
 }
 
 fn temp_patch_path() -> PathBuf {
@@ -1859,6 +2053,29 @@ fn temp_patch_path() -> PathBuf {
         .unwrap_or(0);
     p.push(format!("git-hunk-{nanos}-{}.patch", std::process::id()));
     p
+}
+
+pub fn apply_hunk_checked(
+    repo: &Repository,
+    path: &str,
+    hunk_index: usize,
+    area: StageArea,
+    expected_version: &str,
+    reverse: bool,
+) -> AppResult<()> {
+    let (diff, raw) = file_diff_raw(repo, path, area)?;
+    if diff.version_token.as_deref() != Some(expected_version) {
+        return Err(AppError::State(
+            "文件或暂存区已变化，请刷新差异后重试".into(),
+        ));
+    }
+    let raw = raw.ok_or_else(|| AppError::State(format!("no diff for {path}")))?;
+    if raw.is_rename() {
+        return Err(AppError::State("重命名文件请使用整文件操作".into()));
+    }
+    let patch = raw.build(hunk_index)?;
+    let cached = matches!(area, StageArea::Staged) || !reverse;
+    git_apply_patch(repo, &patch, cached, reverse)
 }
 
 /// 暂存单个 hunk：把 index→workdir 的补丁中第 `hunk_index` 块应用到索引。
@@ -1909,63 +2126,42 @@ pub fn commit(repo: &Repository, message: &str) -> AppResult<CommitResult> {
         return Err(AppError::State("commit message must not be empty".into()));
     }
 
-    let mut index = fresh_index(repo)?;
-    let tree_oid = index.write_tree()?;
-    let tree = repo.find_tree(tree_oid)?;
-    let sig = repo.signature()?;
-
-    let parent_obj = repo.head().ok().and_then(|h| h.peel_to_commit().ok());
-    let parents: Vec<&git2::Commit<'_>> = parent_obj.iter().collect();
-
-    let oid = repo.commit(Some("HEAD"), &sig, &sig, message, &tree, &parents)?;
-    let commit = repo.find_commit(oid)?;
-    let short = commit
-        .as_object()
-        .short_id()
-        .map(|b| b.as_str().unwrap_or("").to_string())
-        .unwrap_or_else(|_| oid.to_string().chars().take(7).collect());
-
-    Ok(CommitResult {
-        oid: oid.to_string(),
-        short_oid: short,
-        summary: commit.summary().unwrap_or("").to_string(),
-    })
+    match repo.state() {
+        git2::RepositoryState::Clean | git2::RepositoryState::Merge => {}
+        _ => {
+            return Err(AppError::State(
+                "当前 Git 操作尚未完成，请使用继续或中止操作".into(),
+            ));
+        }
+    }
+    commit_via_cli(repo, message, false)
 }
 
-/// amend：用当前索引重写 HEAD 提交，保留原父提交。
 pub fn amend(repo: &Repository, message: &str) -> AppResult<CommitResult> {
+    if repo.state() != git2::RepositoryState::Clean {
+        return Err(AppError::State("存在进行中的 Git 操作，不能 amend".into()));
+    }
+    commit_via_cli(repo, message, true)
+}
+
+fn commit_via_cli(repo: &Repository, message: &str, amend: bool) -> AppResult<CommitResult> {
     if message.trim().is_empty() {
         return Err(AppError::State("commit message must not be empty".into()));
     }
-
-    let mut index = fresh_index(repo)?;
-    let tree_oid = index.write_tree()?;
-    let tree = repo.find_tree(tree_oid)?;
-    let sig = repo.signature()?;
-
-    let head_commit = repo.head()?.peel_to_commit()?;
-    // `parents()` 产出的是拥有所有权的 `Commit`，需要持有再用引用传入
-    let parent_commits: Vec<git2::Commit<'_>> = head_commit.parents().collect();
-    let parents: Vec<&git2::Commit<'_>> = parent_commits.iter().collect();
-
-    // 注意：amend 不能用 `commit(Some("HEAD"), ...)`，因为 libgit2 会校验
-    // 「当前 tip 必须是第一个父提交」，而 amend 时第一个父提交是祖父提交。
-    // 正确做法是先创建游离提交，再显式把 HEAD（或它指向的分支）移动过去。
-    let oid = repo.commit(None, &sig, &sig, message, &tree, &parents)?;
-    let head_ref = repo.head()?;
-    let refname = head_ref
-        .name()
-        .map(|s| s.to_string())
-        .unwrap_or_else(|| "HEAD".to_string());
-    drop(head_ref);
-    repo.reference(&refname, oid, true, "commit (amend)")?;
-    let commit = repo.find_commit(oid)?;
+    let workdir = repo.workdir().ok_or(AppError::NoRepo)?;
+    let mut args = vec!["commit", "-m", message];
+    if amend {
+        args.push("--amend");
+    }
+    crate::operations::run_git_cli(workdir, &args)?;
+    let commit = repo.head()?.peel_to_commit()?;
+    let oid = commit.id();
     let short = commit
         .as_object()
-        .short_id()
-        .map(|b| b.as_str().unwrap_or("").to_string())
-        .unwrap_or_else(|_| oid.to_string().chars().take(7).collect());
-
+        .short_id()?
+        .as_str()
+        .unwrap_or("")
+        .to_string();
     Ok(CommitResult {
         oid: oid.to_string(),
         short_oid: short,

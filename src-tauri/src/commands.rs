@@ -6,8 +6,8 @@ use tauri::Manager;
 use crate::error::{AppError, AppResult};
 use crate::git;
 use crate::model::{
-    CommitResult, ConflictMergeApply, ConflictMergeData, ConflictResolution, FileDiff,
-    FilePair, RepoStatus, StageArea,
+    CommitResult, ConflictMergeApply, ConflictMergeData, ConflictResolution, FileDiff, FilePair,
+    RepoStatus, StageArea,
 };
 use crate::state::AppState;
 
@@ -21,52 +21,87 @@ where
         .map_err(|e| AppError::State(format!("后台任务执行异常: {e}")))?
 }
 
-/// 快照仓库路径并立即释放状态锁，在工作线程打开独立 `Repository` 执行只读或 CLI 操作（零锁竞争）。
-async fn run_with_repo_unlocked<F, T>(app: tauri::AppHandle, f: F) -> AppResult<T>
+/// Resolve the caller's workspace before scheduling; never consult global active state.
+async fn run_with_repo_unlocked<F, T>(
+    app: tauri::AppHandle,
+    workspace: String,
+    f: F,
+) -> AppResult<T>
 where
     F: FnOnce(&git2::Repository) -> AppResult<T> + Send + 'static,
     T: Send + 'static,
 {
+    let path = app.state::<AppState>().workspace_path(&workspace)?;
     run_blocking(move || {
-        let repo_path = app.state::<AppState>().active_repo_path()?;
-        let repo = git2::Repository::open(&repo_path)?;
-        f(&repo)
+        app.state::<AppState>().workspace_path(&workspace)?;
+        f(&git2::Repository::open(path)?)
     })
     .await
 }
 
-async fn run_with_repo_mut_unlocked<F, T>(app: tauri::AppHandle, f: F) -> AppResult<T>
+async fn run_with_repo_write<F, T>(app: tauri::AppHandle, workspace: String, f: F) -> AppResult<T>
+where
+    F: FnOnce(&git2::Repository) -> AppResult<T> + Send + 'static,
+    T: Send + 'static,
+{
+    let path = app.state::<AppState>().workspace_path(&workspace)?;
+    let gate = app.state::<AppState>().workspace_gate(&workspace)?;
+    let generation = app
+        .state::<AppState>()
+        .search_generation(&workspace, "operation")?;
+    let expected = generation.load(Ordering::SeqCst);
+    run_blocking(move || {
+        let _write = gate
+            .lock()
+            .map_err(|_| AppError::State("repository lock poisoned".into()))?;
+        let _operation = crate::process::begin_operation(generation, expected)?;
+        app.state::<AppState>().workspace_path(&workspace)?;
+        f(&git2::Repository::open(path)?)
+    })
+    .await
+}
+
+async fn run_with_repo_mut_unlocked<F, T>(
+    app: tauri::AppHandle,
+    workspace: String,
+    f: F,
+) -> AppResult<T>
 where
     F: FnOnce(&mut git2::Repository) -> AppResult<T> + Send + 'static,
     T: Send + 'static,
 {
+    let path = app.state::<AppState>().workspace_path(&workspace)?;
+    let gate = app.state::<AppState>().workspace_gate(&workspace)?;
+    let generation = app
+        .state::<AppState>()
+        .search_generation(&workspace, "operation")?;
+    let expected = generation.load(Ordering::SeqCst);
     run_blocking(move || {
-        let repo_path = app.state::<AppState>().active_repo_path()?;
-        let mut repo = git2::Repository::open(&repo_path)?;
-        f(&mut repo)
+        let _write = gate
+            .lock()
+            .map_err(|_| AppError::State("repository lock poisoned".into()))?;
+        let _operation = crate::process::begin_operation(generation, expected)?;
+        app.state::<AppState>().workspace_path(&workspace)?;
+        f(&mut git2::Repository::open(path)?)
     })
     .await
 }
 
-/// 快照活跃工作区根目录并立即释放锁，在工作线程执行目录读取、搜索与脚本发现。
-async fn run_with_workdir<F, T>(app: tauri::AppHandle, f: F) -> AppResult<T>
+async fn run_with_workdir<F, T>(app: tauri::AppHandle, workspace: String, f: F) -> AppResult<T>
 where
     F: FnOnce(&std::path::Path) -> AppResult<T> + Send + 'static,
     T: Send + 'static,
 {
-    run_blocking(move || {
-        let workdir = app.state::<AppState>().active_workdir()?;
-        f(&workdir)
-    })
-    .await
+    let path = app.state::<AppState>().workspace_path(&workspace)?;
+    run_blocking(move || f(&path)).await
 }
 
-fn open_workspace_blocking(state: &AppState, path: String) -> AppResult<RepoStatus> {
+pub(crate) fn open_workspace_blocking(state: &AppState, path: String) -> AppResult<RepoStatus> {
     let repo = git::discover(&path)?;
-    let workdir = repo
-        .workdir()
-        .map(|p| p.to_string_lossy().replace('\\', "/"))
-        .ok_or(AppError::NoRepo)?;
+    let canonical = repo.workdir().ok_or(AppError::NoRepo)?.canonicalize()?;
+    let workdir = crate::catalog::normalize_path(&canonical.to_string_lossy());
+    // Reopen the canonical root so status, IPC and the workspace map use one ID.
+    let repo = git2::Repository::open(&workdir)?;
 
     let status = git::read_status(&repo)?;
     state.open_workspace(workdir, repo)?;
@@ -97,7 +132,7 @@ pub async fn workspace_switch(app: tauri::AppHandle, path: String) -> AppResult<
             return open_workspace_blocking(&state, path);
         }
         state.switch_workspace(&path)?;
-        let repo_path = state.active_repo_path()?;
+        let repo_path = state.workspace_path(&path)?;
         let repo = git2::Repository::open(&repo_path)?;
         git::read_status(&repo)
     })
@@ -105,16 +140,13 @@ pub async fn workspace_switch(app: tauri::AppHandle, path: String) -> AppResult<
 }
 
 #[tauri::command]
-pub async fn workspace_close(
-    app: tauri::AppHandle,
-    path: String,
-) -> AppResult<Option<RepoStatus>> {
+pub async fn workspace_close(app: tauri::AppHandle, path: String) -> AppResult<Option<RepoStatus>> {
     run_blocking(move || {
         let state = app.state::<AppState>();
         let next_active = state.close_workspace(&path)?;
         match next_active {
-            Some(_) => {
-                let repo_path = state.active_repo_path()?;
+            Some(next) => {
+                let repo_path = state.workspace_path(&next)?;
                 let repo = git2::Repository::open(&repo_path)?;
                 git::read_status(&repo).map(Some)
             }
@@ -129,8 +161,8 @@ pub async fn workspace_list(
     app: tauri::AppHandle,
 ) -> AppResult<Vec<crate::model::WorkspaceSummary>> {
     run_blocking(move || {
-        app.state::<AppState>()
-            .list_summaries(|path, original_name, alias, group, is_active, repo| {
+        app.state::<AppState>().list_summaries(
+            |path, original_name, alias, group, is_active, repo| {
                 let (branch, detached) = match repo.head() {
                     Ok(head) => {
                         let detached = repo.head_detached().unwrap_or(false);
@@ -164,7 +196,8 @@ pub async fn workspace_list(
                     is_active,
                     has_changes,
                 }
-            })
+            },
+        )
     })
     .await
 }
@@ -195,7 +228,11 @@ pub async fn catalog_repo_set_group(
     group: String,
     app: tauri::AppHandle,
 ) -> AppResult<()> {
-    run_blocking(move || app.state::<AppState>().set_catalog_repo_group(&path, &group)).await
+    run_blocking(move || {
+        app.state::<AppState>()
+            .set_catalog_repo_group(&path, &group)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -268,148 +305,238 @@ pub async fn repo_discover(path: String) -> AppResult<Option<String>> {
 
 /// 读取当前仓库状态。
 #[tauri::command]
-pub async fn repo_status(app: tauri::AppHandle) -> AppResult<RepoStatus> {
-    run_with_repo_unlocked(app, git::read_status).await
+pub async fn repo_status(workspace: String, app: tauri::AppHandle) -> AppResult<RepoStatus> {
+    run_with_repo_unlocked(app, workspace, git::read_status).await
 }
 
 /// 读取单文件 diff。
 #[tauri::command]
 pub async fn repo_diff_file(
+    workspace: String,
     app: tauri::AppHandle,
     path: String,
     area: StageArea,
 ) -> AppResult<FileDiff> {
-    run_with_repo_unlocked(app, move |repo| git::read_file_diff(repo, &path, area)).await
+    run_with_repo_unlocked(app, workspace, move |repo| {
+        git::read_file_diff(repo, &path, area)
+    })
+    .await
 }
 
 /// 读取工作区单文件前后完整内容（FilePair），供统一的 SideBySideDiff 渲染。
 #[tauri::command]
 pub async fn repo_workdir_file_pair(
+    workspace: String,
     app: tauri::AppHandle,
     path: String,
     area: StageArea,
 ) -> AppResult<FilePair> {
-    run_with_repo_unlocked(app, move |repo| git::read_workdir_file_pair(repo, &path, area)).await
+    run_with_repo_unlocked(app, workspace, move |repo| {
+        git::read_workdir_file_pair(repo, &path, area)
+    })
+    .await
 }
 
 #[tauri::command]
 pub async fn repo_resolve_conflict(
+    workspace: String,
     app: tauri::AppHandle,
     path: String,
     block_index: Option<usize>,
     expected_start_line: Option<u32>,
     resolution: ConflictResolution,
 ) -> AppResult<()> {
-    run_with_repo_unlocked(app, move |repo| {
-        git::resolve_conflict(
-            repo,
-            &path,
-            block_index,
-            expected_start_line,
-            resolution,
-        )
+    run_with_repo_write(app, workspace, move |repo| {
+        git::resolve_conflict(repo, &path, block_index, expected_start_line, resolution)
     })
     .await
 }
 
 #[tauri::command]
 pub async fn repo_conflict_merge_data(
+    workspace: String,
     app: tauri::AppHandle,
     path: String,
 ) -> AppResult<ConflictMergeData> {
-    run_with_repo_unlocked(app, move |repo| git::read_conflict_merge_data(repo, &path)).await
+    run_with_repo_unlocked(app, workspace, move |repo| {
+        git::read_conflict_merge_data(repo, &path)
+    })
+    .await
 }
 
 #[tauri::command]
 pub async fn repo_conflict_merge_apply(
+    workspace: String,
     app: tauri::AppHandle,
     input: ConflictMergeApply,
 ) -> AppResult<()> {
-    run_with_repo_unlocked(app, move |repo| git::apply_conflict_merge_result(repo, input)).await
+    run_with_repo_write(app, workspace, move |repo| {
+        git::apply_conflict_merge_result(repo, input)
+    })
+    .await
 }
 
 #[tauri::command]
-pub async fn repo_stage_file(app: tauri::AppHandle, path: String) -> AppResult<()> {
-    run_with_repo_unlocked(app, move |repo| git::stage_file(repo, &path)).await
+pub async fn repo_stage_file(
+    workspace: String,
+    app: tauri::AppHandle,
+    path: String,
+) -> AppResult<()> {
+    run_with_repo_write(app, workspace, move |repo| git::stage_file(repo, &path)).await
 }
 
 #[tauri::command]
-pub async fn repo_unstage_file(app: tauri::AppHandle, path: String) -> AppResult<()> {
-    run_with_repo_unlocked(app, move |repo| git::unstage_file(repo, &path)).await
+pub async fn repo_unstage_file(
+    workspace: String,
+    app: tauri::AppHandle,
+    path: String,
+) -> AppResult<()> {
+    run_with_repo_write(app, workspace, move |repo| git::unstage_file(repo, &path)).await
 }
 
 #[tauri::command]
 pub async fn repo_discard_file(
+    workspace: String,
     app: tauri::AppHandle,
     path: String,
     area: StageArea,
 ) -> AppResult<()> {
-    run_with_repo_unlocked(app, move |repo| git::discard_file(repo, &path, area)).await
+    run_with_repo_write(app, workspace, move |repo| {
+        git::discard_file(repo, &path, area)
+    })
+    .await
 }
 
 #[tauri::command]
-pub async fn repo_stage_paths(app: tauri::AppHandle, paths: Vec<String>) -> AppResult<()> {
-    run_with_repo_unlocked(app, move |repo| git::stage_paths(repo, &paths)).await
+pub async fn repo_stage_paths(
+    workspace: String,
+    app: tauri::AppHandle,
+    paths: Vec<String>,
+) -> AppResult<()> {
+    run_with_repo_write(app, workspace, move |repo| git::stage_paths(repo, &paths)).await
 }
 
 #[tauri::command]
-pub async fn repo_unstage_paths(app: tauri::AppHandle, paths: Vec<String>) -> AppResult<()> {
-    run_with_repo_unlocked(app, move |repo| git::unstage_paths(repo, &paths)).await
+pub async fn repo_unstage_paths(
+    workspace: String,
+    app: tauri::AppHandle,
+    paths: Vec<String>,
+) -> AppResult<()> {
+    run_with_repo_write(app, workspace, move |repo| git::unstage_paths(repo, &paths)).await
 }
 
 #[tauri::command]
-pub async fn repo_discard_paths(app: tauri::AppHandle, paths: Vec<String>) -> AppResult<()> {
-    run_with_repo_unlocked(app, move |repo| git::discard_paths(repo, &paths)).await
+pub async fn repo_discard_paths(
+    workspace: String,
+    app: tauri::AppHandle,
+    paths: Vec<String>,
+) -> AppResult<()> {
+    run_with_repo_write(app, workspace, move |repo| git::discard_paths(repo, &paths)).await
 }
 
 #[tauri::command]
 pub async fn repo_clean_untracked_paths(
+    workspace: String,
     app: tauri::AppHandle,
     paths: Vec<String>,
 ) -> AppResult<()> {
-    run_with_repo_unlocked(app, move |repo| git::clean_untracked_paths(repo, &paths)).await
+    run_with_repo_write(app, workspace, move |repo| {
+        git::clean_untracked_paths(repo, &paths)
+    })
+    .await
 }
 
 #[tauri::command]
-pub async fn repo_add_to_gitignore(app: tauri::AppHandle, pattern: String) -> AppResult<()> {
-    run_with_repo_unlocked(app, move |repo| git::add_to_gitignore(repo, &pattern)).await
+pub async fn repo_add_to_gitignore(
+    workspace: String,
+    app: tauri::AppHandle,
+    pattern: String,
+) -> AppResult<()> {
+    run_with_repo_write(app, workspace, move |repo| {
+        git::add_to_gitignore(repo, &pattern)
+    })
+    .await
 }
 
 #[tauri::command]
 pub async fn repo_stage_hunk(
+    workspace: String,
     app: tauri::AppHandle,
     path: String,
     hunk_index: usize,
+    expected_version: String,
 ) -> AppResult<()> {
-    run_with_repo_unlocked(app, move |repo| git::stage_hunk(repo, &path, hunk_index)).await
+    run_with_repo_write(app, workspace, move |repo| {
+        git::apply_hunk_checked(
+            repo,
+            &path,
+            hunk_index,
+            StageArea::Unstaged,
+            &expected_version,
+            false,
+        )
+    })
+    .await
 }
 
 #[tauri::command]
 pub async fn repo_unstage_hunk(
+    workspace: String,
     app: tauri::AppHandle,
     path: String,
     hunk_index: usize,
+    expected_version: String,
 ) -> AppResult<()> {
-    run_with_repo_unlocked(app, move |repo| git::unstage_hunk(repo, &path, hunk_index)).await
+    run_with_repo_write(app, workspace, move |repo| {
+        git::apply_hunk_checked(
+            repo,
+            &path,
+            hunk_index,
+            StageArea::Staged,
+            &expected_version,
+            true,
+        )
+    })
+    .await
 }
 
 #[tauri::command]
 pub async fn repo_discard_hunk(
+    workspace: String,
     app: tauri::AppHandle,
     path: String,
     hunk_index: usize,
+    expected_version: String,
 ) -> AppResult<()> {
-    run_with_repo_unlocked(app, move |repo| git::discard_hunk(repo, &path, hunk_index)).await
+    run_with_repo_write(app, workspace, move |repo| {
+        git::apply_hunk_checked(
+            repo,
+            &path,
+            hunk_index,
+            StageArea::Unstaged,
+            &expected_version,
+            true,
+        )
+    })
+    .await
 }
 
 #[tauri::command]
-pub async fn repo_commit(app: tauri::AppHandle, message: String) -> AppResult<CommitResult> {
-    run_with_repo_unlocked(app, move |repo| git::commit(repo, &message)).await
+pub async fn repo_commit(
+    workspace: String,
+    app: tauri::AppHandle,
+    message: String,
+) -> AppResult<CommitResult> {
+    run_with_repo_write(app, workspace, move |repo| git::commit(repo, &message)).await
 }
 
 #[tauri::command]
-pub async fn repo_amend(app: tauri::AppHandle, message: String) -> AppResult<CommitResult> {
-    run_with_repo_unlocked(app, move |repo| git::amend(repo, &message)).await
+pub async fn repo_amend(
+    workspace: String,
+    app: tauri::AppHandle,
+    message: String,
+) -> AppResult<CommitResult> {
+    run_with_repo_write(app, workspace, move |repo| git::amend(repo, &message)).await
 }
 
 // ---------------------------------------------------------------------------
@@ -419,6 +546,7 @@ pub async fn repo_amend(app: tauri::AppHandle, message: String) -> AppResult<Com
 /// 读取提交历史（分页 + 取消令牌）。`limit` 默认由前端传入，`branch` 可选指定分支范围，`query` 可选全历史过滤关键词。
 #[tauri::command]
 pub async fn repo_history(
+    workspace: String,
     app: tauri::AppHandle,
     limit: usize,
     skip: usize,
@@ -427,9 +555,9 @@ pub async fn repo_history(
 ) -> AppResult<crate::model::CommitPage> {
     run_blocking(move || {
         let state = app.state::<AppState>();
-        let token = state.next_history_search_token();
-        let repo_path = state.active_repo_path()?;
-        let gen_arc = state.history_search_gen.clone();
+        let gen_arc = state.search_generation(&workspace, "history")?;
+        let token = gen_arc.fetch_add(1, Ordering::SeqCst) + 1;
+        let repo_path = state.workspace_path(&workspace)?;
         let repo = git2::Repository::open(&repo_path)?;
         crate::history::read_history_cancellable(
             &repo,
@@ -444,28 +572,35 @@ pub async fn repo_history(
 }
 
 #[tauri::command]
-pub async fn repo_cancel_history_search(app: tauri::AppHandle) -> AppResult<()> {
-    app.state::<AppState>().cancel_history_search();
+pub async fn repo_cancel_history_search(workspace: String, app: tauri::AppHandle) -> AppResult<()> {
+    app.state::<AppState>()
+        .search_generation(&workspace, "history")?
+        .fetch_add(1, Ordering::SeqCst);
     Ok(())
 }
 
 /// 读取单个提交的详情。
 #[tauri::command]
 pub async fn repo_commit_detail(
+    workspace: String,
     app: tauri::AppHandle,
     oid: String,
 ) -> AppResult<crate::model::CommitDetail> {
-    run_with_repo_unlocked(app, move |repo| crate::history::read_commit_detail(repo, &oid)).await
+    run_with_repo_unlocked(app, workspace, move |repo| {
+        crate::history::read_commit_detail(repo, &oid)
+    })
+    .await
 }
 
 /// 读取某个提交中某个文件的 diff。
 #[tauri::command]
 pub async fn repo_commit_file_diff(
+    workspace: String,
     app: tauri::AppHandle,
     oid: String,
     path: String,
 ) -> AppResult<crate::model::FileDiff> {
-    run_with_repo_unlocked(app, move |repo| {
+    run_with_repo_unlocked(app, workspace, move |repo| {
         crate::history::read_commit_file_diff(repo, &oid, &path)
     })
     .await
@@ -474,11 +609,12 @@ pub async fn repo_commit_file_diff(
 /// 读取某个提交中某个文件的「修改前 / 修改后」完整内容（VS Code 式全文对比）。
 #[tauri::command]
 pub async fn repo_commit_file_pair(
+    workspace: String,
     app: tauri::AppHandle,
     oid: String,
     path: String,
 ) -> AppResult<crate::model::FilePair> {
-    run_with_repo_unlocked(app, move |repo| {
+    run_with_repo_unlocked(app, workspace, move |repo| {
         crate::history::read_file_pair(repo, &oid, &path)
     })
     .await
@@ -490,18 +626,20 @@ pub async fn repo_commit_file_pair(
 
 #[tauri::command]
 pub async fn repo_branches(
+    workspace: String,
     app: tauri::AppHandle,
 ) -> AppResult<Vec<crate::model::BranchInfo>> {
-    run_with_repo_unlocked(app, crate::operations::list_branches).await
+    run_with_repo_unlocked(app, workspace, crate::operations::list_branches).await
 }
 
 #[tauri::command]
 pub async fn repo_branch_create(
+    workspace: String,
     app: tauri::AppHandle,
     name: String,
     target_oid: Option<String>,
 ) -> AppResult<()> {
-    run_with_repo_unlocked(app, move |repo| {
+    run_with_repo_write(app, workspace, move |repo| {
         crate::operations::create_branch(repo, &name, target_oid.as_deref())
     })
     .await
@@ -509,10 +647,11 @@ pub async fn repo_branch_create(
 
 #[tauri::command]
 pub async fn repo_branch_checkout(
+    workspace: String,
     app: tauri::AppHandle,
     name: String,
 ) -> AppResult<crate::model::SyncResult> {
-    run_with_repo_unlocked(app, move |repo| {
+    run_with_repo_write(app, workspace, move |repo| {
         crate::operations::checkout_branch(repo, &name)
     })
     .await
@@ -520,12 +659,13 @@ pub async fn repo_branch_checkout(
 
 #[tauri::command]
 pub async fn repo_branch_delete(
+    workspace: String,
     app: tauri::AppHandle,
     name: String,
     force: bool,
     delete_remote: Option<bool>,
 ) -> AppResult<crate::model::SyncResult> {
-    run_with_repo_unlocked(app, move |repo| {
+    run_with_repo_write(app, workspace, move |repo| {
         crate::operations::delete_branch(repo, &name, force, delete_remote.unwrap_or(false))
     })
     .await
@@ -533,11 +673,12 @@ pub async fn repo_branch_delete(
 
 #[tauri::command]
 pub async fn repo_branch_rename(
+    workspace: String,
     app: tauri::AppHandle,
     old_name: String,
     new_name: String,
 ) -> AppResult<()> {
-    run_with_repo_unlocked(app, move |repo| {
+    run_with_repo_write(app, workspace, move |repo| {
         crate::operations::rename_branch(repo, &old_name, &new_name)
     })
     .await
@@ -549,17 +690,19 @@ pub async fn repo_branch_rename(
 
 #[tauri::command]
 pub async fn repo_remotes(
+    workspace: String,
     app: tauri::AppHandle,
 ) -> AppResult<Vec<crate::model::RemoteInfo>> {
-    run_with_repo_unlocked(app, crate::operations::list_remotes).await
+    run_with_repo_unlocked(app, workspace, crate::operations::list_remotes).await
 }
 
 #[tauri::command]
 pub async fn repo_fetch(
+    workspace: String,
     app: tauri::AppHandle,
     remote: Option<String>,
 ) -> AppResult<crate::model::SyncResult> {
-    run_with_repo_unlocked(app, move |repo| {
+    run_with_repo_write(app, workspace, move |repo| {
         crate::operations::fetch(repo, remote.as_deref())
     })
     .await
@@ -567,12 +710,13 @@ pub async fn repo_fetch(
 
 #[tauri::command]
 pub async fn repo_pull(
+    workspace: String,
     app: tauri::AppHandle,
     remote: Option<String>,
     branch: Option<String>,
     rebase: Option<bool>,
 ) -> AppResult<crate::model::SyncResult> {
-    run_with_repo_unlocked(app, move |repo| {
+    run_with_repo_write(app, workspace, move |repo| {
         crate::operations::pull(
             repo,
             remote.as_deref(),
@@ -585,74 +729,86 @@ pub async fn repo_pull(
 
 #[tauri::command]
 pub async fn repo_undo_commit(
+    workspace: String,
     app: tauri::AppHandle,
 ) -> AppResult<crate::model::SyncResult> {
-    run_with_repo_unlocked(app, crate::operations::undo_commit).await
+    run_with_repo_write(app, workspace, crate::operations::undo_commit).await
 }
 
 #[tauri::command]
-pub async fn repo_sync(app: tauri::AppHandle) -> AppResult<crate::model::SyncResult> {
-    run_with_repo_unlocked(app, crate::operations::sync).await
+pub async fn repo_sync(
+    workspace: String,
+    app: tauri::AppHandle,
+) -> AppResult<crate::model::SyncResult> {
+    run_with_repo_write(app, workspace, crate::operations::sync).await
 }
 
 #[tauri::command]
 pub async fn repo_discard_all_unstaged(
+    workspace: String,
     app: tauri::AppHandle,
 ) -> AppResult<crate::model::SyncResult> {
-    run_with_repo_unlocked(app, crate::operations::discard_all_unstaged).await
+    run_with_repo_write(app, workspace, crate::operations::discard_all_unstaged).await
 }
 
 #[tauri::command]
 pub async fn repo_unstage_all(
+    workspace: String,
     app: tauri::AppHandle,
 ) -> AppResult<crate::model::SyncResult> {
-    run_with_repo_unlocked(app, crate::operations::unstage_all).await
+    run_with_repo_write(app, workspace, crate::operations::unstage_all).await
 }
 
 #[tauri::command]
 pub async fn repo_discard_all_changes(
+    workspace: String,
     app: tauri::AppHandle,
 ) -> AppResult<crate::model::SyncResult> {
-    run_with_repo_unlocked(app, crate::operations::discard_all_changes).await
+    run_with_repo_write(app, workspace, crate::operations::discard_all_changes).await
 }
 
 #[tauri::command]
 pub async fn repo_clean_untracked(
+    workspace: String,
     app: tauri::AppHandle,
 ) -> AppResult<crate::model::SyncResult> {
-    run_with_repo_unlocked(app, crate::operations::clean_untracked).await
+    run_with_repo_write(app, workspace, crate::operations::clean_untracked).await
 }
 
 #[tauri::command]
 pub async fn repo_abort_merge(
+    workspace: String,
     app: tauri::AppHandle,
 ) -> AppResult<crate::model::SyncResult> {
-    run_with_repo_unlocked(app, crate::operations::abort_merge).await
+    run_with_repo_write(app, workspace, crate::operations::abort_merge).await
 }
 
 #[tauri::command]
 pub async fn repo_abort_rebase(
+    workspace: String,
     app: tauri::AppHandle,
 ) -> AppResult<crate::model::SyncResult> {
-    run_with_repo_unlocked(app, crate::operations::abort_rebase).await
+    run_with_repo_write(app, workspace, crate::operations::abort_rebase).await
 }
 
 #[tauri::command]
 pub async fn repo_abort_cherry_pick(
+    workspace: String,
     app: tauri::AppHandle,
 ) -> AppResult<crate::model::SyncResult> {
-    run_with_repo_unlocked(app, crate::operations::abort_cherry_pick).await
+    run_with_repo_write(app, workspace, crate::operations::abort_cherry_pick).await
 }
 
 #[tauri::command]
 pub async fn repo_push(
+    workspace: String,
     app: tauri::AppHandle,
     remote: Option<String>,
     branch: Option<String>,
     set_upstream: bool,
     force: bool,
 ) -> AppResult<crate::model::SyncResult> {
-    run_with_repo_unlocked(app, move |repo| {
+    run_with_repo_write(app, workspace, move |repo| {
         crate::operations::push(
             repo,
             remote.as_deref(),
@@ -670,19 +826,21 @@ pub async fn repo_push(
 
 #[tauri::command]
 pub async fn repo_stashes(
+    workspace: String,
     app: tauri::AppHandle,
 ) -> AppResult<Vec<crate::model::StashInfo>> {
-    run_with_repo_mut_unlocked(app, crate::operations::list_stashes).await
+    run_with_repo_mut_unlocked(app, workspace, crate::operations::list_stashes).await
 }
 
 #[tauri::command]
 pub async fn repo_stash_save(
+    workspace: String,
     app: tauri::AppHandle,
     message: Option<String>,
     include_untracked: bool,
     keep_index: Option<bool>,
 ) -> AppResult<crate::model::SyncResult> {
-    run_with_repo_unlocked(app, move |repo| {
+    run_with_repo_write(app, workspace, move |repo| {
         crate::operations::stash_save(
             repo,
             message.as_deref(),
@@ -695,42 +853,56 @@ pub async fn repo_stash_save(
 
 #[tauri::command]
 pub async fn repo_stash_pop(
+    workspace: String,
     app: tauri::AppHandle,
     index: usize,
 ) -> AppResult<crate::model::SyncResult> {
-    run_with_repo_unlocked(app, move |repo| crate::operations::stash_pop(repo, index)).await
+    run_with_repo_write(app, workspace, move |repo| {
+        crate::operations::stash_pop(repo, index)
+    })
+    .await
 }
 
 #[tauri::command]
 pub async fn repo_stash_apply(
+    workspace: String,
     app: tauri::AppHandle,
     index: usize,
 ) -> AppResult<crate::model::SyncResult> {
-    run_with_repo_unlocked(app, move |repo| crate::operations::stash_apply(repo, index)).await
+    run_with_repo_write(app, workspace, move |repo| {
+        crate::operations::stash_apply(repo, index)
+    })
+    .await
 }
 
 #[tauri::command]
 pub async fn repo_stash_drop(
+    workspace: String,
     app: tauri::AppHandle,
     index: usize,
 ) -> AppResult<crate::model::SyncResult> {
-    run_with_repo_unlocked(app, move |repo| crate::operations::stash_drop(repo, index)).await
+    run_with_repo_write(app, workspace, move |repo| {
+        crate::operations::stash_drop(repo, index)
+    })
+    .await
 }
 
 #[tauri::command]
 pub async fn repo_stash_clear(
+    workspace: String,
     app: tauri::AppHandle,
 ) -> AppResult<crate::model::SyncResult> {
-    run_with_repo_unlocked(app, crate::operations::stash_clear).await
+    run_with_repo_write(app, workspace, crate::operations::stash_clear).await
 }
 
 #[tauri::command]
 pub async fn repo_stash_branch(
+    workspace: String,
     app: tauri::AppHandle,
     branch_name: String,
     index: usize,
 ) -> AppResult<crate::model::SyncResult> {
-    run_with_repo_unlocked(app, move |repo| {
+    run_with_repo_write(app, workspace, move |repo| {
         crate::operations::stash_branch(repo, &branch_name, index)
     })
     .await
@@ -741,12 +913,16 @@ pub async fn repo_stash_branch(
 // ---------------------------------------------------------------------------
 
 #[tauri::command]
-pub async fn repo_tags(app: tauri::AppHandle) -> AppResult<Vec<crate::model::TagInfo>> {
-    run_with_repo_unlocked(app, crate::operations::list_tags).await
+pub async fn repo_tags(
+    workspace: String,
+    app: tauri::AppHandle,
+) -> AppResult<Vec<crate::model::TagInfo>> {
+    run_with_repo_unlocked(app, workspace, crate::operations::list_tags).await
 }
 
 #[tauri::command]
 pub async fn repo_tag_create(
+    workspace: String,
     app: tauri::AppHandle,
     name: String,
     target_oid: Option<String>,
@@ -754,7 +930,7 @@ pub async fn repo_tag_create(
     force: Option<bool>,
     push_remote: Option<bool>,
 ) -> AppResult<crate::model::SyncResult> {
-    run_with_repo_unlocked(app, move |repo| {
+    run_with_repo_write(app, workspace, move |repo| {
         crate::operations::create_tag(
             repo,
             &name,
@@ -769,12 +945,13 @@ pub async fn repo_tag_create(
 
 #[tauri::command]
 pub async fn repo_tag_delete(
+    workspace: String,
     app: tauri::AppHandle,
     name: String,
     delete_remote: Option<bool>,
     remote: Option<String>,
 ) -> AppResult<crate::model::SyncResult> {
-    run_with_repo_unlocked(app, move |repo| {
+    run_with_repo_write(app, workspace, move |repo| {
         crate::operations::delete_tag(
             repo,
             &name,
@@ -787,11 +964,12 @@ pub async fn repo_tag_delete(
 
 #[tauri::command]
 pub async fn repo_tag_push(
+    workspace: String,
     app: tauri::AppHandle,
     name: String,
     remote: Option<String>,
 ) -> AppResult<crate::model::SyncResult> {
-    run_with_repo_unlocked(app, move |repo| {
+    run_with_repo_write(app, workspace, move |repo| {
         crate::operations::push_tag(repo, &name, remote.as_deref())
     })
     .await
@@ -799,10 +977,11 @@ pub async fn repo_tag_push(
 
 #[tauri::command]
 pub async fn repo_tag_push_all(
+    workspace: String,
     app: tauri::AppHandle,
     remote: Option<String>,
 ) -> AppResult<crate::model::SyncResult> {
-    run_with_repo_unlocked(app, move |repo| {
+    run_with_repo_write(app, workspace, move |repo| {
         crate::operations::push_all_tags(repo, remote.as_deref())
     })
     .await
@@ -810,10 +989,14 @@ pub async fn repo_tag_push_all(
 
 #[tauri::command]
 pub async fn repo_tag_checkout(
+    workspace: String,
     app: tauri::AppHandle,
     name: String,
 ) -> AppResult<crate::model::SyncResult> {
-    run_with_repo_unlocked(app, move |repo| crate::operations::checkout_tag(repo, &name)).await
+    run_with_repo_write(app, workspace, move |repo| {
+        crate::operations::checkout_tag(repo, &name)
+    })
+    .await
 }
 
 // ---------------------------------------------------------------------------
@@ -904,7 +1087,9 @@ pub async fn system_reveal_in_explorer(path: String) -> AppResult<()> {
         }
         #[cfg(target_os = "macos")]
         {
-            let _ = std::process::Command::new("open").args(["-R", &path]).spawn();
+            let _ = std::process::Command::new("open")
+                .args(["-R", &path])
+                .spawn();
         }
         #[cfg(target_os = "linux")]
         {
@@ -1268,23 +1453,28 @@ where
 /// 读取工作区指定相对目录下的所有文件条目（文件夹排前，同级按名称字母排序，排除 .git）。
 #[tauri::command]
 pub async fn repo_read_dir(
+    workspace: String,
     app: tauri::AppHandle,
     path: Option<String>,
 ) -> AppResult<Vec<FileEntry>> {
-    run_with_workdir(app, move |workdir| read_dir_internal(workdir, path.as_deref())).await
+    run_with_workdir(app, workspace, move |workdir| {
+        read_dir_internal(workdir, path.as_deref())
+    })
+    .await
 }
 
 /// 搜索工作区中匹配的目录与文件（要求至少 3 个有效字符）。
 #[tauri::command]
 pub async fn repo_search_files(
+    workspace: String,
     app: tauri::AppHandle,
     query: String,
 ) -> AppResult<FileSearchResult> {
     run_blocking(move || {
         let state = app.state::<AppState>();
-        let token = state.next_file_search_token();
-        let workdir = state.active_workdir()?;
-        let gen_arc = state.file_search_gen.clone();
+        let gen_arc = state.search_generation(&workspace, "file")?;
+        let token = gen_arc.fetch_add(1, Ordering::SeqCst) + 1;
+        let workdir = state.workspace_path(&workspace)?;
         search_files_cancellable(&workdir, &query, 500, move || {
             gen_arc.load(Ordering::Relaxed) != token
         })
@@ -1293,10 +1483,7 @@ pub async fn repo_search_files(
 }
 
 /// 读取工作区指定相对文件的只读预览数据（内部核心逻辑）。
-pub fn read_file_internal(
-    workdir: &std::path::Path,
-    path: &str,
-) -> AppResult<FilePreviewResult> {
+pub fn read_file_internal(workdir: &std::path::Path, path: &str) -> AppResult<FilePreviewResult> {
     let rel = std::path::Path::new(path);
     for c in rel.components() {
         if let std::path::Component::ParentDir = c {
@@ -1448,23 +1635,28 @@ pub fn read_file_internal(
 /// 读取工作区指定相对文件的只读预览数据（文本、Base64 图片或二进制判定）。
 #[tauri::command]
 pub async fn repo_read_file(
+    workspace: String,
     app: tauri::AppHandle,
     path: String,
 ) -> AppResult<FilePreviewResult> {
-    run_with_workdir(app, move |workdir| read_file_internal(workdir, &path)).await
+    run_with_workdir(app, workspace, move |workdir| {
+        read_file_internal(workdir, &path)
+    })
+    .await
 }
 
 /// 在当前工作区全局搜索文件内容（对标 VS Code Search，多线程非阻塞 + 代际取消）。
 #[tauri::command]
 pub async fn repo_search_content(
+    workspace: String,
     app: tauri::AppHandle,
     options: crate::content_search::ContentSearchOptions,
 ) -> AppResult<crate::content_search::ContentSearchResult> {
     run_blocking(move || {
         let state = app.state::<AppState>();
-        let token = state.next_content_search_token();
-        let workdir = state.active_workdir()?;
-        let gen_arc = state.content_search_gen.clone();
+        let gen_arc = state.search_generation(&workspace, "content")?;
+        let token = gen_arc.fetch_add(1, Ordering::SeqCst) + 1;
+        let workdir = state.workspace_path(&workspace)?;
         crate::content_search::search_content_cancellable(&workdir, &options, move || {
             gen_arc.load(Ordering::Relaxed) != token
         })
@@ -1473,27 +1665,36 @@ pub async fn repo_search_content(
 }
 
 #[tauri::command]
-pub async fn repo_cancel_content_search(app: tauri::AppHandle) -> AppResult<()> {
-    app.state::<AppState>().cancel_content_search();
+pub async fn repo_cancel_content_search(workspace: String, app: tauri::AppHandle) -> AppResult<()> {
+    app.state::<AppState>()
+        .search_generation(&workspace, "content")?
+        .fetch_add(1, Ordering::SeqCst);
     Ok(())
 }
 
 /// 自动发现当前工作区下主流语言/构建工具的可执行脚本列表。
 #[tauri::command]
 pub async fn repo_discover_scripts(
+    workspace: String,
     app: tauri::AppHandle,
 ) -> AppResult<Vec<crate::project_scripts::ScriptGroup>> {
-    run_with_workdir(app, crate::project_scripts::discover_scripts_internal).await
+    run_with_workdir(
+        app,
+        workspace,
+        crate::project_scripts::discover_scripts_internal,
+    )
+    .await
 }
 
 /// 启动执行工作区中的某个脚本（后台并发运行，通过 `script://output` 与 `script://exit` 推送状态）。
 #[tauri::command]
 pub async fn repo_run_script(
+    workspace: String,
     app: tauri::AppHandle,
     request: crate::project_scripts::ScriptItem,
 ) -> AppResult<crate::script_runner::ScriptRunSession> {
     run_blocking(move || {
-        let workdir = app.state::<AppState>().active_workdir()?;
+        let workdir = app.state::<AppState>().workspace_path(&workspace)?;
         let app_clone = app.clone();
         app.state::<AppState>().script_runner.start_script(
             app_clone,
@@ -1511,10 +1712,7 @@ pub async fn repo_run_script(
 
 /// 终止指定正在运行的脚本及其子进程树。
 #[tauri::command]
-pub async fn repo_stop_script(
-    app: tauri::AppHandle,
-    run_id: String,
-) -> AppResult<()> {
+pub async fn repo_stop_script(app: tauri::AppHandle, run_id: String) -> AppResult<()> {
     run_blocking(move || app.state::<AppState>().script_runner.stop_script(&run_id)).await
 }
 
@@ -1524,4 +1722,55 @@ pub async fn repo_list_running_scripts(
     app: tauri::AppHandle,
 ) -> AppResult<Vec<crate::script_runner::ScriptRunSession>> {
     run_blocking(move || Ok(app.state::<AppState>().script_runner.list_running())).await
+}
+
+#[tauri::command]
+pub async fn repo_continue_operation(
+    workspace: String,
+    app: tauri::AppHandle,
+) -> AppResult<crate::model::SyncResult> {
+    run_with_repo_write(app, workspace, crate::operations::continue_operation).await
+}
+
+#[tauri::command]
+pub async fn repo_abort_operation(
+    workspace: String,
+    app: tauri::AppHandle,
+) -> AppResult<crate::model::SyncResult> {
+    run_with_repo_write(app, workspace, crate::operations::abort_operation).await
+}
+
+#[tauri::command]
+pub async fn repo_publish_branch(
+    app: tauri::AppHandle,
+    workspace: String,
+    remote: Option<String>,
+) -> AppResult<crate::model::SyncResult> {
+    run_with_repo_write(app, workspace, move |repo| {
+        crate::operations::publish_branch(repo, remote.as_deref())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn repo_cancel_operation(app: tauri::AppHandle, workspace: String) -> AppResult<()> {
+    let workdir = app.state::<AppState>().workspace_path(&workspace)?;
+    app.state::<AppState>()
+        .search_generation(&workspace, "operation")?
+        .fetch_add(1, Ordering::SeqCst);
+    run_blocking(move || {
+        crate::process::cancel_git(&workdir);
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn catalog_take_warning(app: tauri::AppHandle) -> AppResult<Option<String>> {
+    Ok(app
+        .state::<AppState>()
+        .catalog_warning
+        .lock()
+        .map_err(|_| AppError::State("catalog warning lock poisoned".into()))?
+        .take())
 }

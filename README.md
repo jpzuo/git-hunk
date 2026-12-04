@@ -9,7 +9,7 @@
 
 `git-hunk` 是一款面向“日常 Git 操作即主界面”的桌面工具：变更、暂存、提交、分支、远程、Stash、标签、历史与文件浏览都在同一个窗口里完成，不必再切换到终端敲命令。名字里的 **hunk** 点明了它的核心差异——**所有变更都以 Hunk 为单位可视化、暂存、撤销与对比**。
 
-> 完整的功能规划见 [docs/FEATURE_PLAN.md](./docs/FEATURE_PLAN.md)。
+> 当前实现及验收边界见 [功能状态矩阵](./docs/FUNCTIONAL_STATUS.md)，长期规划见 [docs/FEATURE_PLAN.md](./docs/FEATURE_PLAN.md)。
 
 ---
 
@@ -25,7 +25,8 @@
 
 - **Source Control 面板**：Staged / Unstaged / Untracked 分组，文件级与 **Hunk 级** 的 stage / unstage / discard。
 - **批量操作**：暂存全部 / 取消暂存全部（含仅已跟踪、仅未跟踪）/ 放弃全部更改 / 清理未跟踪文件。
-- **快速提交**：提交框、`Ctrl+Enter`、**Amend** 修改上次提交、**Undo** 撤回上次提交、Conventional Commits 表单。
+- **快速提交**：提交框、`Ctrl+Enter`、**Amend** 修改上次提交、**Undo** 撤回上次提交、Conventional Commits 表单；遵循系统 Git 的 hooks 和签名配置，失败保留提交草稿。
+- **发布分支**：尚未设置上游时，在提交区域显示「发布分支」；首次推送设置上游，多远端可选择发布目标。
 - **对比视图**：文件改动打开为独立的对比标签页（工作区 diff / 提交 diff / Stash diff 统一入口）。
 
 ### 历史与审查
@@ -36,11 +37,11 @@
 
 ### 分支、远程、Stash、标签
 
-- **分支**：创建 / 切换 / 重命名 / 删除（本地 + 远端）/ 合并；`Ctrl+B` 快速切换。
+- **分支**：创建 / 切换 / 重命名 / 删除（本地 + 远端）；`Ctrl+B` 快速切换。独立分支合并入口仍在规划中。
 - **远程**：fetch（含 prune / 全部远端）、pull（merge 或 rebase 策略）、push（含 force、设置上游）。
 - **Stash**：保存（可含未跟踪文件 / 保留暂存区）、pop / apply / drop / clear、从 Stash 建分支。
 - **标签**：创建（annotated / lightweight）、删除、推送、检出，一键推送全部标签。
-- **中止流程**：一键 abort merge / rebase / cherry-pick。
+- **冲突闭环**：三栏合并编辑、逐块接受与手动编辑、本机草稿恢复；解决并暂存后继续或中止 merge / rebase / cherry-pick 等操作。
 
 ### 搜索与脚本
 
@@ -62,11 +63,11 @@
 |---|---|
 | 桌面框架 | [Tauri 2](https://tauri.app/)（`tauri-plugin-dialog` / `opener` / `single-instance` / `tray-icon`） |
 | 前端 | React 19、TypeScript、Vite 8、Tailwind CSS v4、`lucide-react` 图标 |
-| 渲染 | `marked` + `dompurify`（Markdown 安全渲染）、`shiki`（代码高亮） |
-| Git 后端 | Rust + [`git2`](https://github.com/rust-lang/git2-rs)（libgit2）；Hunk 补丁由系统 `git apply` 执行 |
-| 测试 | `vitest` + `jsdom`（前端）、`cargo test`（Rust） |
+| 渲染 | `marked` + `dompurify` + CSP（Markdown 安全渲染）、Worker 中的 `shiki`（代码高亮） |
+| Git 后端 | Rust + [`git2`](https://github.com/rust-lang/git2-rs)（libgit2）；提交、同步和 Hunk 补丁使用系统 Git |
+| 测试 | `vitest` + `jsdom`（前端）、`cargo test`（Rust）、Playwright（界面） |
 
-数据流：`git2 / git CLI → Rust 命令层 → Tauri invoke & event → 前端状态 → UI`。所有写操作遵循“**预览 → 确认 → 执行 → 状态刷新**”的链路。
+数据流：`git2 / git CLI → Rust 命令层 → Tauri invoke & event → 前端状态 → UI`。请求显式绑定工作区，同仓库写操作协调执行；危险操作先确认，Hunk 操作校验预览版本，执行后刷新状态。
 
 ---
 
@@ -114,11 +115,17 @@ pnpm test
 
 # 后端单元 / 端到端测试
 cargo test --manifest-path src-tauri/Cargo.toml
+
+# 首次安装界面测试所需的浏览器及系统依赖
+pnpm exec playwright install --with-deps chromium
+
+# 界面工作流与合并编辑回归
+pnpm test:merge-ui
 ```
 
 ### 打开仓库
 
-启动后点击左上角 **📂**，或 `Ctrl+O` 选择目录。所选目录**本身必须是 Git 仓库**（含 `.git`），否则会提示 `could not find repository`。
+启动后点击左上角 **📂**，或 `Ctrl+O` 选择目录。可以选择仓库根目录或其子目录，应用会向上发现 Git 仓库；符号链接入口会归一到同一工作区。未找到仓库时显示错误。
 
 ### 发版与自动更新
 
@@ -188,12 +195,12 @@ git-hunk/
 
 当前已覆盖规划中的 **M0 / P1 / P2** 主体能力（工作区、变更、历史图、审查页、分支、远程、Stash、标签、搜索、脚本）。
 
-尚未完成的能力：
+当前能力与限制：
 
 - **AI 辅助**（commit message / 冲突建议 / 自然语言命令 / diff 总结）——规划中，尚未接入。
-- **三方合并冲突解决视图**：冲突文件可被识别与标记，但可视化逐块解决尚未实现。
+- **三方合并冲突解决视图已实现**：支持逐块解决、编辑与草稿恢复，完成后需暂存再继续 Git 操作；超出预览上限的文件请使用外部编辑器。
 - **内嵌终端**：目前通过系统默认终端打开目录，内置 PTY 终端（xterm.js）在规划中。
-- **大仓库性能**：内容搜索有文件数与超时上限，超大仓库首屏历史仍在优化。
+- **大仓库性能**：历史使用可续读游标和有界缓存；搜索与大文件预览有保护上限，十万级提交仓库的跨平台耗时仍需实测。
 - **跨平台**：Windows 优先；macOS / Linux 已接入 CI 构建，但未做完整功能验收。
 
 > 历史阶段报告：[M0](./docs/M0-REPORT.md) · [P1 提交图](./docs/P1-GRAPH-REPORT.md) · [P2 审查页](./docs/P2-REVIEW-PAGE-REPORT.md)
@@ -208,6 +215,7 @@ git-hunk/
 pnpm test                                               # 前端测试通过
 pnpm build                                              # 类型检查 + 构建通过
 cargo test --manifest-path src-tauri/Cargo.toml         # 后端测试通过
+pnpm test:merge-ui                                      # 界面回归通过
 ```
 
 ## 📄 许可证

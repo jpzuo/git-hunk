@@ -22,13 +22,25 @@
 //! - **同一父提交被多个子提交引用**（合并后再分叉）：让先遇到的子提交接管，
 //!   后续子提交不再重复分配泳道，避免线条重复。
 
-use git2::{Oid, Repository, Sort};
+use git2::{Oid, Repository};
+mod paging;
+
+pub(crate) fn close_readers(workspace: &str) {
+    if let Ok(repo) = Repository::open(workspace) {
+        paging::close_readers(repo.path());
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn visited_commits(repo: &Repository) -> usize {
+    paging::visited(repo)
+}
 use std::collections::HashMap;
 
 use crate::error::{AppError, AppResult};
 use crate::model::{
-    CommitDetail, CommitPage, CommitRef, FilePair, FileStatus, GraphCommit, RefKind,
-    MAX_PREVIEW_BYTES,
+    CommitDetail, CommitPage, CommitRef, FilePair, FileStatus, GraphCommit, MAX_PREVIEW_BYTES,
+    RefKind,
 };
 
 /// 泳道算法所需的最小输入：oid 与它的父提交列表。
@@ -61,9 +73,15 @@ pub struct LaneAssignment {
 /// 否则同一父提交会占多条泳道，图就会错乱。
 ///
 /// 分配父提交泳道时，若该父提交已被登记，绝不覆盖。
+#[cfg(test)]
 pub fn assign_lanes(nodes: &[CommitNode]) -> Vec<LaneAssignment> {
-    // active[i] = 第 i 条泳道正在等待的提交 oid
-    let mut active: Vec<Option<String>> = Vec::new();
+    assign_lanes_continuing(nodes, &mut Vec::new())
+}
+
+fn assign_lanes_continuing(
+    nodes: &[CommitNode],
+    active: &mut Vec<Option<String>>,
+) -> Vec<LaneAssignment> {
     let mut out: Vec<LaneAssignment> = Vec::with_capacity(nodes.len());
 
     // 找到一条可用泳道，`avoid` 为本行独占、不可复用的泳道。
@@ -93,7 +111,7 @@ pub fn assign_lanes(nodes: &[CommitNode]) -> Vec<LaneAssignment> {
         // 本行泳道：沿用最早等待它的那条；无人等待则新分配
         let lane = match waiting.first() {
             Some(l) => *l,
-            None => alloc_lane(&mut active, None),
+            None => alloc_lane(active, None),
         };
 
         // 其余等待者到此终结（它们会在本行画出汇合斜线）
@@ -130,9 +148,7 @@ pub fn assign_lanes(nodes: &[CommitNode]) -> Vec<LaneAssignment> {
                 sibling_lanes = active
                     .iter()
                     .enumerate()
-                    .filter(|(i, s)| {
-                        *i as u32 != lane && s.as_deref() == Some(parent.as_str())
-                    })
+                    .filter(|(i, s)| *i as u32 != lane && s.as_deref() == Some(parent.as_str()))
                     .map(|(i, _)| i as u32)
                     .collect();
 
@@ -154,7 +170,7 @@ pub fn assign_lanes(nodes: &[CommitNode]) -> Vec<LaneAssignment> {
             let parent_lane = match existing {
                 Some(l) => l,
                 None => {
-                    let l = alloc_lane(&mut active, Some(lane));
+                    let l = alloc_lane(active, Some(lane));
                     active[l as usize] = Some(parent.clone());
                     merge_lanes.push(l);
                     l
@@ -186,7 +202,12 @@ pub fn assign_lanes(nodes: &[CommitNode]) -> Vec<LaneAssignment> {
         // 其余仍在穿行的泳道：竖直穿过本行
         for (i, s) in active.iter().enumerate() {
             let i = i as u32;
-            if s.is_some() && i != lane && !segments.iter().any(|seg| seg.from_lane == i && seg.to_lane == i) {
+            if s.is_some()
+                && i != lane
+                && !segments
+                    .iter()
+                    .any(|seg| seg.from_lane == i && seg.to_lane == i)
+            {
                 // 只有本来就在穿行的泳道才需要竖线；刚分配的父泳道已在上面处理
                 let is_new_parent_lane = merge_lanes.contains(&i);
                 if !is_new_parent_lane {
@@ -242,16 +263,8 @@ fn build_graph_commit(
         oid: oid_str,
         short_oid: short,
         summary: commit.summary().unwrap_or("").to_string(),
-        author_name: commit
-            .author()
-            .name()
-            .unwrap_or("(unknown)")
-            .to_string(),
-        author_email: commit
-            .author()
-            .email()
-            .unwrap_or("")
-            .to_string(),
+        author_name: commit.author().name().unwrap_or("(unknown)").to_string(),
+        author_email: commit.author().email().unwrap_or("").to_string(),
         timestamp: commit.time().seconds(),
         parents,
         lane,
@@ -327,173 +340,7 @@ pub fn read_history_cancellable<F>(
 where
     F: FnMut() -> bool,
 {
-    if limit == 0 {
-        return Ok(CommitPage {
-            lane_count: 1,
-            has_more: false,
-            commits: Vec::new(),
-        });
-    }
-
-    let mut walk = repo.revwalk()?;
-    walk.set_sorting(Sort::TOPOLOGICAL | Sort::TIME)?;
-    match branch.map(str::trim).filter(|s| !s.is_empty()) {
-        None | Some("HEAD") => {
-            if walk.push_head().is_err() {
-                return Ok(CommitPage {
-                    lane_count: 1,
-                    has_more: false,
-                    commits: Vec::new(),
-                });
-            }
-        }
-        Some("__ALL__") => {
-            let _ = walk.push_glob("refs/heads/*");
-            let _ = walk.push_glob("refs/remotes/*");
-            let _ = walk.push_head();
-        }
-        Some(target) => {
-            let obj = repo
-                .revparse_single(target)
-                .or_else(|_| repo.revparse_single(&format!("refs/heads/{target}")))
-                .or_else(|_| repo.revparse_single(&format!("refs/remotes/{target}")))?;
-            let commit = obj.peel_to_commit()?;
-            walk.push(commit.id())?;
-        }
-    }
-
-    // 引用装饰：一次性建好 oid -> refs 映射
-    let ref_map = build_ref_map(repo)?;
-
-    let head_oid = repo
-        .head()
-        .ok()
-        .and_then(|h| h.target())
-        .map(|o| o.to_string());
-
-    if let Some(q_lower) = query
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_lowercase)
-    {
-        let mut matched_idx = 0usize;
-        let mut has_more = false;
-        let mut commits = Vec::with_capacity(limit.min(256));
-
-        for (step, oid_res) in walk.enumerate() {
-            if step % 128 == 0 && should_cancel() {
-                return Ok(CommitPage {
-                    lane_count: 1,
-                    has_more: false,
-                    commits: Vec::new(),
-                });
-            }
-            let Ok(oid) = oid_res else {
-                continue;
-            };
-            let commit = repo.find_commit(oid)?;
-            let oid_str = oid.to_string();
-            let refs = ref_map.get(&oid_str).map(Vec::as_slice).unwrap_or(&[]);
-            if !commit_matches_query(&commit, &oid_str, refs, &q_lower) {
-                continue;
-            }
-            if matched_idx < skip {
-                matched_idx += 1;
-                continue;
-            }
-            if commits.len() >= limit {
-                has_more = true;
-                break;
-            }
-            let parents = commit.parent_ids().map(|p| p.to_string()).collect();
-            commits.push(build_graph_commit(
-                &commit,
-                oid_str,
-                parents,
-                0,
-                Vec::new(),
-                Vec::new(),
-                &ref_map,
-                head_oid.as_deref(),
-            ));
-            matched_idx += 1;
-        }
-
-        return Ok(CommitPage {
-            lane_count: 1,
-            has_more,
-            commits,
-        });
-    }
-
-    // 未过滤模式：取出全部 oid 并对当前页计算完整 DAG 泳道
-    let mut all_oids: Vec<Oid> = Vec::new();
-    for (step, oid_res) in walk.enumerate() {
-        if step % 256 == 0 && should_cancel() {
-            return Ok(CommitPage {
-                lane_count: 1,
-                has_more: false,
-                commits: Vec::new(),
-            });
-        }
-        if let Ok(oid) = oid_res {
-            all_oids.push(oid);
-        }
-    }
-    let total = all_oids.len();
-    let end = (skip + limit).min(total);
-    let slice = if skip >= total {
-        &all_oids[0..0]
-    } else {
-        &all_oids[skip..end]
-    };
-
-    // 构建节点序列
-    let mut nodes: Vec<CommitNode> = Vec::with_capacity(slice.len());
-    for oid in slice {
-        let commit = repo.find_commit(*oid)?;
-        nodes.push(CommitNode {
-            oid: oid.to_string(),
-            parents: commit.parent_ids().map(|p| p.to_string()).collect(),
-        });
-    }
-
-    // 计算泳道
-    let lanes = assign_lanes(&nodes);
-
-    let mut commits: Vec<GraphCommit> = Vec::with_capacity(nodes.len());
-    let mut max_lane = 0u32;
-
-    for (i, oid) in slice.iter().enumerate() {
-        let commit = repo.find_commit(*oid)?;
-        let oid_str = oid.to_string();
-        let assignment = &lanes[i];
-
-        max_lane = max_lane.max(assignment.lane);
-        for seg in &assignment.segments {
-            max_lane = max_lane.max(seg.from_lane).max(seg.to_lane);
-        }
-        for l in &assignment.merge_lanes {
-            max_lane = max_lane.max(*l);
-        }
-
-        commits.push(build_graph_commit(
-            &commit,
-            oid_str,
-            nodes[i].parents.clone(),
-            assignment.lane,
-            assignment.segments.clone(),
-            assignment.merge_lanes.clone(),
-            &ref_map,
-            head_oid.as_deref(),
-        ));
-    }
-
-    Ok(CommitPage {
-        lane_count: max_lane + 1,
-        has_more: end < total,
-        commits,
-    })
+    paging::read_page(repo, limit, skip, branch, query, &mut should_cancel)
 }
 
 /// 建立 oid -> 引用列表 的映射，用于在提交上标注分支/标签。
@@ -514,13 +361,11 @@ fn build_ref_map(repo: &Repository) -> AppResult<HashMap<String, Vec<CommitRef>>
                     .unwrap_or("(unnamed)")
                     .to_string();
                 let is_head = head_target == Some(oid) && branch.is_head();
-                map.entry(oid.to_string())
-                    .or_default()
-                    .push(CommitRef {
-                        kind: RefKind::LocalBranch,
-                        name,
-                        is_head,
-                    });
+                map.entry(oid.to_string()).or_default().push(CommitRef {
+                    kind: RefKind::LocalBranch,
+                    name,
+                    is_head,
+                });
             }
         }
     }
@@ -536,13 +381,11 @@ fn build_ref_map(repo: &Repository) -> AppResult<HashMap<String, Vec<CommitRef>>
                     .flatten()
                     .unwrap_or("(unnamed)")
                     .to_string();
-                map.entry(oid.to_string())
-                    .or_default()
-                    .push(CommitRef {
-                        kind: RefKind::RemoteBranch,
-                        name,
-                        is_head: false,
-                    });
+                map.entry(oid.to_string()).or_default().push(CommitRef {
+                    kind: RefKind::RemoteBranch,
+                    name,
+                    is_head: false,
+                });
             }
         }
     }
@@ -590,7 +433,8 @@ pub fn read_commit_detail(repo: &Repository, oid: &str) -> AppResult<CommitDetai
     let mut opts = git2::DiffOptions::new();
     opts.include_typechange(true);
 
-    let mut diff = repo.diff_tree_to_tree(parent_tree.as_ref(), Some(&new_tree), Some(&mut opts))?;
+    let mut diff =
+        repo.diff_tree_to_tree(parent_tree.as_ref(), Some(&new_tree), Some(&mut opts))?;
 
     // 开启 rename 检测，避免重命名被拆成删除 + 新增
     let mut find = git2::DiffFindOptions::new();
@@ -706,11 +550,7 @@ pub fn read_commit_file_diff(
 /// - 修改前内容取自**第一父提交**的 tree；根提交没有父，`old_exists = false`
 /// - 修改后内容取自**本提交**的 tree；文件被删除时 `new_exists = false`
 /// - 二进制或超大文件不返回全文（避免 WebView 卡死），只保留 hunks
-pub fn read_file_pair(
-    repo: &Repository,
-    commit_oid: &str,
-    path: &str,
-) -> AppResult<FilePair> {
+pub fn read_file_pair(repo: &Repository, commit_oid: &str, path: &str) -> AppResult<FilePair> {
     let oid = Oid::from_str(commit_oid)
         .map_err(|_| AppError::State(format!("invalid commit oid: {commit_oid}")))?;
     let commit = repo.find_commit(oid)?;
@@ -724,6 +564,9 @@ pub fn read_file_pair(
 
     // 先拿 diff，既用于 hunks，也用于确定真实路径（重命名场景）
     let diff = crate::git::read_tree_diff_file(repo, parent_tree.as_ref(), &new_tree, &normalized)?;
+    if diff.truncated {
+        return Ok(crate::git::empty_pair(diff));
+    }
 
     let old_path = diff.old_path.clone();
     let new_path = diff.path.clone();
@@ -744,8 +587,14 @@ pub fn read_file_pair(
         || new_blob.as_ref().map(|b| b.is_binary()).unwrap_or(false);
 
     // 超大保护
-    let too_big = old_blob.as_ref().map(|b| b.size() > MAX_PREVIEW_BYTES).unwrap_or(false)
-        || new_blob.as_ref().map(|b| b.size() > MAX_PREVIEW_BYTES).unwrap_or(false);
+    let too_big = old_blob
+        .as_ref()
+        .map(|b| b.size() > MAX_PREVIEW_BYTES)
+        .unwrap_or(false)
+        || new_blob
+            .as_ref()
+            .map(|b| b.size() > MAX_PREVIEW_BYTES)
+            .unwrap_or(false);
 
     let truncated = too_big;
     let (old_content, new_content) = if binary || too_big {
@@ -764,6 +613,7 @@ pub fn read_file_pair(
     };
 
     Ok(FilePair {
+        version_token: None,
         path: new_path,
         old_path,
         status: diff.status,

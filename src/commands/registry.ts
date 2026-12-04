@@ -7,10 +7,12 @@
  */
 
 import type { ReactNode } from "react";
+import { confirmGitCommand } from "./confirmation";
 
 export interface CommandContext {
   /** 当前打开的仓库（未打开时为 null）。 */
   repoPath: string | null;
+  publishBranch?: () => Promise<void>;
   /** 当前是否有进行中的变更。 */
   hasChanges: boolean;
   /** 由 App 注入：刷新状态的统一入口。 */
@@ -106,7 +108,7 @@ export class CommandRegistry {
     if (cmd.enabled && !cmd.enabled(ctx)) {
       throw new Error(`command not available in current context: ${id}`);
     }
-    await cmd.run(ctx);
+    if (await confirmGitCommand(id, cmd.title, ctx.repoPath)) await cmd.run(ctx);
   }
 
   /** 订阅变更，供 UI 重新渲染。返回取消订阅函数。 */

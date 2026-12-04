@@ -15,6 +15,7 @@ mod git;
 mod history;
 mod model;
 mod operations;
+mod process;
 mod project_scripts;
 mod script_runner;
 mod state;
@@ -45,11 +46,14 @@ mod workspace_tests;
 #[cfg(test)]
 mod catalog_tests;
 
-use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(test)]
+mod regression_tests;
+
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use tauri::Manager;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::Manager;
 
 use state::AppState;
 
@@ -95,7 +99,8 @@ pub fn run() {
             // 创建系统托盘与右键菜单（支持点击恢复窗口与真正退出应用）
             let show_item = MenuItem::with_id(app, "tray_show", "显示主窗口", true, None::<&str>)?;
             let separator = PredefinedMenuItem::separator(app)?;
-            let quit_item = MenuItem::with_id(app, "tray_quit", "退出 git-hunk", true, None::<&str>)?;
+            let quit_item =
+                MenuItem::with_id(app, "tray_quit", "退出 git-hunk", true, None::<&str>)?;
             let tray_menu = Menu::with_items(app, &[&show_item, &separator, &quit_item])?;
 
             let mut tray_builder = TrayIconBuilder::with_id("main-tray")
@@ -190,6 +195,8 @@ pub fn run() {
             commands::repo_clean_untracked,
             commands::repo_sync,
             commands::repo_abort_merge,
+            commands::repo_continue_operation,
+            commands::repo_abort_operation,
             commands::repo_abort_rebase,
             commands::repo_abort_cherry_pick,
             commands::repo_history,
@@ -208,6 +215,8 @@ pub fn run() {
             commands::repo_fetch,
             commands::repo_pull,
             commands::repo_push,
+            commands::repo_publish_branch,
+            commands::repo_cancel_operation,
             // Stash
             commands::repo_stashes,
             commands::repo_stash_save,
@@ -225,6 +234,7 @@ pub fn run() {
             commands::repo_tag_checkout,
             // 仓库管理中心与分组
             commands::catalog_list,
+            commands::catalog_take_warning,
             commands::catalog_repo_rename,
             commands::catalog_repo_set_group,
             commands::catalog_repo_remove,

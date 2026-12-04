@@ -7,8 +7,8 @@
 //! - 真正的文件系统 watch 留到 MVP 阶段用 `notify` 替换本模块内部实现，
 //!   对外仍然只发 `repo://changed` 事件，前端无需改动。
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime};
 
 use git2::{Repository, StatusOptions};
@@ -29,9 +29,9 @@ pub fn start(app: AppHandle, running: Arc<AtomicBool>) {
     }
 
     std::thread::spawn(move || {
-        let mut last_fps: std::collections::HashMap<String, u64> =
-            std::collections::HashMap::new();
+        let mut last_fps: std::collections::HashMap<String, u64> = std::collections::HashMap::new();
 
+        let mut sample = 0u64;
         loop {
             if let Some(state) = app.try_state::<AppState>() {
                 state
@@ -55,7 +55,12 @@ pub fn start(app: AppHandle, running: Arc<AtomicBool>) {
             // 清理已关闭的工作区指纹
             last_fps.retain(|p, _| open_paths.contains(p));
 
+            sample += 1;
+            let active = state.current_path().ok();
             for path in open_paths {
+                if active.as_deref() != Some(&path) && sample % 7 != 1 {
+                    continue;
+                }
                 let fp_opt = git2::Repository::open(&path)
                     .ok()
                     .map(|repo| fingerprint(&repo));
@@ -76,7 +81,7 @@ pub fn start(app: AppHandle, running: Arc<AtomicBool>) {
 }
 
 /// 状态指纹：任何会影响 Source Control 面板的变化都会改变它。
-fn fingerprint(repo: &Repository) -> u64 {
+pub(crate) fn fingerprint(repo: &Repository) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
 
@@ -105,8 +110,31 @@ fn fingerprint(repo: &Repository) -> u64 {
         for entry in statuses.iter() {
             entry.status().bits().hash(&mut hasher);
             entry.path().unwrap_or("").hash(&mut hasher);
+            if let (Some(root), Some(path)) = (repo.workdir(), entry.path()) {
+                if let Ok(meta) = root.join(path).symlink_metadata() {
+                    meta.len().hash(&mut hasher);
+                    meta.modified()
+                        .ok()
+                        .and_then(|time| time.duration_since(SystemTime::UNIX_EPOCH).ok())
+                        .hash(&mut hasher);
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::MetadataExt;
+                        meta.ctime().hash(&mut hasher);
+                        meta.ctime_nsec().hash(&mut hasher);
+                    }
+                }
+            }
         }
     }
 
+    if let Ok(refs) = repo.references() {
+        for reference in refs.flatten() {
+            reference.name().hash(&mut hasher);
+            reference.target().hash(&mut hasher);
+            reference.symbolic_target().hash(&mut hasher);
+        }
+    }
+    format!("{:?}", repo.state()).hash(&mut hasher);
     hasher.finish()
 }

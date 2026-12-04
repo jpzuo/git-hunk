@@ -10,14 +10,17 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::error::{AppError, AppResult};
-use crate::model::{
-    CatalogGroup, CatalogRepo, RepositoryCatalog, WorktreeInfo,
-};
+use crate::model::{CatalogGroup, CatalogRepo, RepositoryCatalog, WorktreeInfo};
 use crate::operations::run_git_cli;
 
 /// 路径规范化：反斜杠转正斜杠、移除末尾斜杠、统一驱动器盘符大小写
 pub fn normalize_path(path: &str) -> String {
-    let mut normalized = path.trim().replace('\\', "/");
+    let mut normalized = path.replace('\\', "/");
+    if let Some(unc) = normalized.strip_prefix("//?/UNC/") {
+        normalized = format!("//{unc}");
+    } else if let Some(regular) = normalized.strip_prefix("//?/") {
+        normalized = regular.to_string();
+    }
     while normalized.ends_with('/') && normalized.len() > 1 {
         normalized.pop();
     }
@@ -25,6 +28,10 @@ pub fn normalize_path(path: &str) -> String {
     if normalized.len() >= 2 && normalized.as_bytes()[1] == b':' {
         let drive = normalized.as_bytes()[0].to_ascii_lowercase() as char;
         normalized = format!("{}{}", drive, &normalized[1..]);
+    }
+    #[cfg(windows)]
+    {
+        normalized = normalized.to_lowercase();
     }
     normalized
 }
@@ -122,41 +129,65 @@ pub fn resolve_catalog_path(app: Option<&tauri::AppHandle>) -> PathBuf {
     PathBuf::from("repositories.json")
 }
 
+fn write_atomic(path: &Path, bytes: &[u8]) -> AppResult<()> {
+    use std::io::Write;
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(parent)?;
+    let mut temp = tempfile::NamedTempFile::new_in(parent)?;
+    temp.write_all(bytes)?;
+    temp.as_file().sync_all()?;
+    temp.persist(path).map_err(|e| AppError::Io(e.error))?;
+    #[cfg(unix)]
+    fs::File::open(parent)?.sync_all()?;
+    Ok(())
+}
+
 impl RepositoryCatalog {
     /// 从文件加载仓库清单，文件不存在或损坏时返回默认初始结构
     pub fn load_from_file(path: &Path) -> Self {
         if !path.exists() {
             return Self::default();
         }
-        match fs::read_to_string(path) {
-            Ok(content) => match serde_json::from_str::<RepositoryCatalog>(&content) {
-                Ok(mut catalog) => {
-                    // 平滑迁移旧版遗留的 "默认分组"，将旧仓库迁移到以其项目名称命名的分组
-                    for repo in &mut catalog.repos {
-                        if repo.group == "默认分组" || repo.group.trim().is_empty() {
-                            repo.group = resolve_project_name(&repo.path);
-                        }
+        let backup = path.with_extension("json.bak");
+        let read_valid = |candidate: &Path| {
+            fs::read_to_string(candidate)
+                .ok()
+                .and_then(|text| serde_json::from_str::<RepositoryCatalog>(&text).ok())
+        };
+        let primary = read_valid(path);
+        let recovered = if primary.is_none() {
+            let preserved = path.with_extension(format!("json.corrupt-{}", current_timestamp_ms()));
+            let _ = fs::copy(path, &preserved);
+            eprintln!(
+                "仓库清单读取失败，保留原文件于 {}，尝试从备份恢复",
+                preserved.display()
+            );
+            read_valid(&backup)
+        } else {
+            None
+        };
+        match primary.or(recovered) {
+            Some(mut catalog) => {
+                for repo in &mut catalog.repos {
+                    if repo.group == "默认分组" || repo.group.trim().is_empty() {
+                        repo.group = resolve_project_name(&repo.path);
                     }
-                    catalog.groups.retain(|g| g.name != "默认分组");
-                    for repo in &catalog.repos {
-                        if !catalog.groups.iter().any(|g| g.name == repo.group) {
-                            catalog.groups.push(CatalogGroup {
-                                name: repo.group.clone(),
-                                order: catalog.groups.len(),
-                            });
-                        }
+                }
+                catalog.groups.retain(|group| group.name != "默认分组");
+                for repo in &catalog.repos {
+                    if !catalog.groups.iter().any(|group| group.name == repo.group) {
+                        catalog.groups.push(CatalogGroup {
+                            name: repo.group.clone(),
+                            order: catalog.groups.len(),
+                        });
                     }
-                    catalog
                 }
-                Err(e) => {
-                    eprintln!("failed to parse catalog at {:?}: {}", path, e);
-                    Self::default()
-                }
-            },
-            Err(e) => {
-                eprintln!("failed to read catalog file at {:?}: {}", path, e);
-                Self::default()
+                catalog
             }
+            None => Self::default(),
         }
     }
 
@@ -167,7 +198,18 @@ impl RepositoryCatalog {
         }
         let json = serde_json::to_string_pretty(self)
             .map_err(|e| AppError::State(format!("failed to serialize catalog: {e}")))?;
-        fs::write(path, json)?;
+        if let Ok(previous) = fs::read(path) {
+            if serde_json::from_slice::<RepositoryCatalog>(&previous).is_ok() {
+                write_atomic(&path.with_extension("json.bak"), &previous)?;
+            } else {
+                // Never overwrite the only remaining copy of a corrupt file.
+                write_atomic(
+                    &path.with_extension(format!("json.corrupt-{}", current_timestamp_ms())),
+                    &previous,
+                )?;
+            }
+        }
+        write_atomic(path, json.as_bytes())?;
         Ok(())
     }
 
@@ -279,7 +321,8 @@ impl RepositoryCatalog {
             )));
         }
         // 自动清理已经没有任何仓库的空分组
-        self.groups.retain(|g| self.repos.iter().any(|r| r.group == g.name));
+        self.groups
+            .retain(|g| self.repos.iter().any(|r| r.group == g.name));
         Ok(())
     }
 
@@ -307,7 +350,9 @@ impl RepositoryCatalog {
             return Err(AppError::State("group name cannot be empty".into()));
         }
         if self.groups.iter().any(|g| g.name == new_clean) {
-            return Err(AppError::State(format!("group already exists: {new_clean}")));
+            return Err(AppError::State(format!(
+                "group already exists: {new_clean}"
+            )));
         }
 
         let group = self

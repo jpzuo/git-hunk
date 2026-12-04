@@ -1,7 +1,8 @@
 # git-hunk 功能规划：AI 时代的 Git 中枢开发工具
 
-> 状态：已确认（2026-11-20）
-> 关联仓库：`E:\oneself\git-hunk`（Tauri 2 + React 19 + Vite + TypeScript，当前为脚手架）
+> 原始规划确认于 2026-11-20，本文保留长期目标，不代表全部功能已经实现。
+> 当前实现与平台验收见 [FUNCTIONAL_STATUS.md](./FUNCTIONAL_STATUS.md)。2026-12-04 已确认：本轮修复现有问题并补齐发布分支；AI、内嵌终端等新增能力另行排期。
+> 技术栈：Tauri 2 + React 19 + Vite + TypeScript + Rust。
 
 ## 0. 关键决策记录
 

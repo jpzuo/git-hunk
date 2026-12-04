@@ -68,7 +68,9 @@ pub fn resolve_script_cwd(workdir: &Path, raw_cwd: &str) -> AppResult<std::path:
         for c in rel.components() {
             if matches!(
                 c,
-                std::path::Component::ParentDir | std::path::Component::RootDir | std::path::Component::Prefix(_)
+                std::path::Component::ParentDir
+                    | std::path::Component::RootDir
+                    | std::path::Component::Prefix(_)
             ) {
                 return Err(AppError::InvalidPath(
                     "Script working directory must stay within workspace".into(),
@@ -96,24 +98,7 @@ pub fn resolve_script_cwd(workdir: &Path, raw_cwd: &str) -> AppResult<std::path:
     Ok(canon_target)
 }
 
-fn kill_process_tree(pid: u32) {
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x08000000;
-        let _ = Command::new("taskkill")
-            .args(["/F", "/T", "/PID", &pid.to_string()])
-            .creation_flags(CREATE_NO_WINDOW)
-            .output();
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        let pgid = format!("-{pid}");
-        let _ = Command::new("kill").args(["-TERM", &pgid]).output();
-        std::thread::sleep(std::time::Duration::from_millis(120));
-        let _ = Command::new("kill").args(["-KILL", &pgid]).output();
-    }
-}
+use crate::process::kill_process_tree;
 
 /// 将读取到的字节安全转换为完整 UTF-8 字符串，保留尾部跨块截断的多字节残片等待下次拼接。
 pub(crate) fn decode_utf8_streaming(pending: &mut Vec<u8>, incoming: &[u8]) -> String {
@@ -231,8 +216,7 @@ impl ScriptRunnerManager {
         let Ok(guard) = self.processes.lock() else {
             return Vec::new();
         };
-        let mut list: Vec<ScriptRunSession> =
-            guard.values().map(|p| p.session.clone()).collect();
+        let mut list: Vec<ScriptRunSession> = guard.values().map(|p| p.session.clone()).collect();
         list.sort_by_key(|s| s.started_at);
         list
     }
@@ -346,14 +330,14 @@ impl ScriptRunnerManager {
     }
 
     pub fn stop_for_workdir(&self, workdir_str: &str) {
-        let norm = workdir_str.replace('\\', "/").to_lowercase();
+        let norm = crate::catalog::normalize_path(workdir_str);
         let pids: Vec<u32> = {
             let Ok(guard) = self.processes.lock() else {
                 return;
             };
             guard
                 .values()
-                .filter(|p| p.session.workdir.to_lowercase() == norm)
+                .filter(|p| crate::catalog::normalize_path(&p.session.workdir) == norm)
                 .map(|p| {
                     p.stopped_by_user.store(true, Ordering::SeqCst);
                     p.pid

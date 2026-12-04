@@ -68,6 +68,14 @@ pub struct ChangedFile {
 /// 仓库整体状态，对应 Source Control 面板的三组。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RepoStatus {
+    #[serde(default)]
+    pub needs_publish: bool,
+    #[serde(default)]
+    pub upstream: Option<String>,
+    #[serde(default)]
+    pub has_head: bool,
+    #[serde(default)]
+    pub operation: Option<String>,
     /// 仓库根目录绝对路径。
     pub workdir: String,
     /// 当前分支名；detached HEAD 时为 None。
@@ -162,6 +170,8 @@ impl Hunk {
 /// 单个文件的完整 diff。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FileDiff {
+    #[serde(default)]
+    pub version_token: Option<String>,
     pub path: String,
     pub old_path: Option<String>,
     pub status: FileStatus,
@@ -281,6 +291,8 @@ pub struct CommitDetail {
 /// 变更区间，用全文填充未变更部分并做折叠，两者都不可少。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FilePair {
+    #[serde(default)]
+    pub version_token: Option<String>,
     /// 当前路径（重命名后为新路径）。
     pub path: String,
     /// 重命名前的旧路径（仅重命名时有值）。
@@ -295,7 +307,7 @@ pub struct FilePair {
     /// 修改后是否存在（删除文件时为 false）。
     pub new_exists: bool,
     pub binary: bool,
-    /// 文件过大时截断，此时内容为空、只保留 hunks。
+    /// 文件过大时停止预览，此时内容和 hunks 为空。
     pub truncated: bool,
     /// 变更块，供前端定位折叠区间。
     pub hunks: Vec<Hunk>,
@@ -499,4 +511,3 @@ pub struct WorktreeInfo {
     pub branch: Option<String>,
     pub is_main: bool,
 }
-

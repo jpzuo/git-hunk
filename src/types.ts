@@ -25,6 +25,10 @@ export interface ChangedFile {
 }
 
 export interface RepoStatus {
+  needs_publish?: boolean;
+  upstream?: string | null;
+  has_head?: boolean;
+  operation?: string | null;
   workdir: string;
   branch: string | null;
   detached: boolean;
@@ -58,6 +62,7 @@ export interface Hunk {
 }
 
 export interface FileDiff {
+  version_token?: string | null;
   path: string;
   old_path: string | null;
   status: FileStatus;
@@ -377,6 +382,3 @@ export type UpdateProgress =
   | { event: "Started"; data: { contentLength: number | null } }
   | { event: "Progress"; data: { chunkLength: number } }
   | { event: "Finished" };
-
-
-

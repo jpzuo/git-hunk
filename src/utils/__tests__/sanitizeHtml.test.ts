@@ -23,4 +23,13 @@ describe("sanitizeMarkdownHtml", () => {
     expect(clean).toContain("<code>const x = 1;</code>");
     expect(clean).toContain('type="checkbox"');
   });
+
+  it("blocks remote images and responsive image URLs while preserving local previews", () => {
+    const clean = sanitizeMarkdownHtml('<img src="https://tracking.example/pixel" srcset="https://tracking.example/large 2x"><img src="//tracking.example/pixel"><img src="./local.png"><a href="https://example.com">open</a>');
+    expect(clean).not.toContain('src="https://');
+    expect(clean).not.toContain('src="//');
+    expect(clean).not.toContain("srcset");
+    expect(clean).toContain('src="./local.png"');
+    expect(clean).toContain('rel="noopener noreferrer"');
+  });
 });

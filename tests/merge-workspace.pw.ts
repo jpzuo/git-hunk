@@ -22,6 +22,8 @@ test("three panes and connectors stay aligned through resolving, editing, undo, 
   page.on("pageerror", error => errors.push(error.message));
   await page.goto("/tests/fixtures/merge-workspace.html");
   await expectAligned(page);
+  // Syntax decorations must come back from the real highlighter worker.
+  await expect(page.locator('.cm-line span[style*="color:"]').first()).toBeVisible();
   await page.getByRole("button", { name: "↓ 下一个" }).click();
   await expectAligned(page);
   await expect(page.locator('svg path[fill-opacity="0.2"]')).toHaveCount(2);
@@ -74,3 +76,18 @@ for (const scenario of ["eof", "delete", "multiple"]) {
     await expect(accept).toHaveCount(0);
   });
 }
+
+
+test("keeps merge drafts after closing, reopening and reloading the page", async ({ page }) => {
+  await page.goto("/tests/fixtures/merge-workspace.html");
+  await page.getByRole("button", { name: "↓ 下一个" }).click();
+  await page.getByRole("button", { name: "冲突 1：接受传入", exact: true }).click();
+  const result = page.locator(".cm-editor").nth(1);
+  await expect(result).toContainText("const value = 2;");
+  await page.getByRole("button", { name: "关闭", exact: true }).click();
+  await page.getByRole("button", { name: "重新打开冲突编辑器" }).click();
+  await expect(page.getByText("所有冲突已解决", { exact: false })).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("所有冲突已解决", { exact: false })).toBeVisible();
+  await expect(page.getByRole("button", { name: "应用更改", exact: true })).toBeEnabled();
+});

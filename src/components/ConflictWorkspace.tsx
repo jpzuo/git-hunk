@@ -1,10 +1,14 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { MergeCodePane as CodePane, type MergeScroll } from "./MergeCodePane";
 import { MergeConnector } from "./MergeConnector";
 import { buildMergeLayout } from "../utils/mergeLayout";
 import type { ConflictMergeApply, ConflictMergeData } from "../historyTypes";
 
+import { mergeDraftKey, readMergeDraft, saveMergeDraft, removeMergeDraft, previousMergeDraft, type MergeDraft } from "../utils/mergeDrafts";
+import { confirmGitAction } from "../commands/confirmation";
+
 interface Props {
+  workspace?: string;
   files: ConflictMergeData[];
   initialPath?: string;
   loading: boolean;
@@ -43,14 +47,16 @@ function conflictRanges(text: string): ConflictRange[] {
   return ranges;
 }
 
-export function ConflictWorkspace({ files, initialPath, loading, error, onApply, onReload, onClose }: Props) {
+export function ConflictWorkspace({ workspace = "", files, initialPath, loading, error, onApply, onReload, onClose }: Props) {
   const [selectedPath, setSelectedPath] = useState(initialPath ?? files[0]?.path ?? "");
   const selected = files.find((file) => file.path === selectedPath) ?? files[0] ?? null;
   const [result, setResult] = useState(selected?.initial_result ?? "");
   const [resultExists, setResultExists] = useState(selected?.initial_result !== null && selected?.initial_result !== undefined ? true : (selected?.worktree_exists ?? true));
   const resultRef = useRef(result);
   const [applied, setApplied] = useState<Set<string>>(() => new Set());
-  const resultCache = useRef(new Map<string, string>());
+  const [draftPersistent, setDraftPersistent] = useState(true);
+  const [olderDraft, setOlderDraft] = useState<MergeDraft | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
   const [scroll, setScroll] = useState<MergeScroll | null>(null);
   const [activeConflict, setActiveConflict] = useState(-1);
   const [reveal, setReveal] = useState<number>();
@@ -62,17 +68,17 @@ export function ConflictWorkspace({ files, initialPath, loading, error, onApply,
       setResult("");
       return;
     }
-    const cacheKey = `${selected.path}:${selected.version_token}`;
-    const cached = resultCache.current.get(cacheKey);
-    const nextResult = cached ?? selected.initial_result ?? "";
+    const cached = readMergeDraft(mergeDraftKey(workspace, selected));
+    const nextResult = cached?.content ?? selected.initial_result ?? "";
+    setOlderDraft(previousMergeDraft(workspace, selected));
     setResult(nextResult);
     resultRef.current = nextResult;
-    if (!cached) setResultExists(selected.initial_result !== null ? true : selected.worktree_exists);
+    setResultExists(cached ? cached.exists : selected.initial_result !== null ? true : selected.worktree_exists);
     setApplyError(null);
     setActiveConflict(-1);
     setReveal(undefined);
     setScroll(null);
-  }, [selected?.path, selected?.version_token, selected?.worktree_token]);
+  }, [workspace, selected?.path, selected?.version_token, selected?.worktree_token, reloadNonce]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -96,7 +102,7 @@ export function ConflictWorkspace({ files, initialPath, loading, error, onApply,
       });
       setResult(content ?? "");
       resultRef.current = content ?? "";
-      resultCache.current.set(`${selected.path}:${selected.version_token}`, content ?? "");
+      removeMergeDraft(mergeDraftKey(workspace, selected));
       setResultExists(content !== null);
       setApplied((previous) => new Set(previous).add(selected.path));
       const next = files.find((file) => file.path !== selected.path && !applied.has(file.path));
@@ -109,7 +115,8 @@ export function ConflictWorkspace({ files, initialPath, loading, error, onApply,
   };
 
   const ranges = useMemo(() => conflictRanges(result), [result]);
-  const layout = useMemo(() => buildMergeLayout(selected?.ours_content ?? "", result, selected?.theirs_content ?? ""), [selected?.ours_content, result, selected?.theirs_content]);
+  const deferredResult = useDeferredValue(result);
+  const layout = useMemo(() => buildMergeLayout(selected?.ours_content ?? "", deferredResult, selected?.theirs_content ?? ""), [selected?.ours_content, deferredResult, selected?.theirs_content]);
   const replaceConflict = (index: number, side: "current" | "incoming" | "both") => {
     const range = ranges[index];
     if (!range) return;
@@ -120,7 +127,23 @@ export function ConflictWorkspace({ files, initialPath, loading, error, onApply,
     setResult(next);
     resultRef.current = next;
     setResultExists(true);
-    if (selected) resultCache.current.set(`${selected.path}:${selected.version_token}`, next);
+    if (selected) setDraftPersistent(saveMergeDraft(mergeDraftKey(workspace, selected), { content: next, exists: true, version: selected.version_token, worktree: selected.worktree_token, updated: Date.now() }));
+  };
+  const reloadFromDisk = async () => {
+    if (!selected || busy) return;
+    const key = mergeDraftKey(workspace, selected);
+    if (readMergeDraft(key) && !await confirmGitAction(workspace, "丢弃当前草稿并重新读取磁盘？", [selected.path])) return;
+    await onReload();
+    removeMergeDraft(key);
+    setApplied(new Set());
+    setReloadNonce(previous => previous + 1);
+  };
+  const restoreOlderDraft = () => {
+    if (!olderDraft || !selected) return;
+    changeResult(olderDraft.content);
+    setResultExists(olderDraft.exists);
+    setDraftPersistent(saveMergeDraft(mergeDraftKey(workspace, selected), { ...olderDraft, worktree: selected.worktree_token, updated: Date.now() }));
+    setOlderDraft(null);
   };
   const acceptBinary = async (side: "ours" | "theirs") => {
     if (!selected || busy) return;
@@ -137,7 +160,7 @@ export function ConflictWorkspace({ files, initialPath, loading, error, onApply,
       });
       setResult("");
       resultRef.current = "";
-      resultCache.current.set(`${selected.path}:${selected.version_token}`, "");
+      removeMergeDraft(mergeDraftKey(workspace, selected));
       setResultExists(bytes !== null);
       setApplied((previous) => new Set(previous).add(selected.path));
     } catch (cause) {
@@ -153,8 +176,9 @@ export function ConflictWorkspace({ files, initialPath, loading, error, onApply,
         <header className="flex h-10 shrink-0 items-center gap-3 px-4">
           <span className="font-sans text-[13px] font-medium text-[#cccccc]">解决冲突</span>
           <span className="text-[11px] text-[#858585]">{files.length} 个文件</span>
-          <span className="flex-1" />
-          <button type="button" className="rounded px-2 py-1 text-[11px] text-[#cccccc] hover:bg-[#333333]" onClick={onClose}>关闭</button>
+          <span className="flex-1 text-[11px] text-[#858585]">{draftPersistent ? "编辑草稿自动保存在本机" : "草稿仅保存在内存，存储空间不足"}</span>
+          <button type="button" disabled={busy} className="rounded px-2 py-1 text-[11px] text-[#4daafc] disabled:opacity-40" onClick={() => void reloadFromDisk()}>重新读取磁盘</button>
+          <button type="button" disabled={busy} className="rounded px-2 py-1 text-[11px] text-[#cccccc] hover:bg-[#333333] disabled:opacity-40" onClick={onClose}>关闭</button>
         </header>
 
         <div className="flex min-h-0 flex-1">
@@ -213,11 +237,12 @@ export function ConflictWorkspace({ files, initialPath, loading, error, onApply,
                     </section>
                   </div>
                 )}
+                {olderDraft && <div className="border-t border-[#333333] px-3 py-2 text-xs text-[#d7ba7d]">磁盘内容已变化，发现旧版本草稿。<button type="button" className="ml-2 text-[#4daafc]" onClick={restoreOlderDraft}>恢复旧草稿</button></div>}
                 {(applyError || selected.initial_result === null) && (
                   <div className="shrink-0 border-t border-[#333333] px-3 py-1.5 text-[11px] text-[#f48771]">
                     {applyError ?? "无法自动合并，请在中间编辑器手动组合结果。"}
                     {applyError && (
-                      <button type="button" className="ml-2 text-[#4daafc] hover:underline" onClick={() => void onReload()}>
+                      <button type="button" className="ml-2 text-[#4daafc] hover:underline" onClick={() => void reloadFromDisk()}>
                         重新加载冲突
                       </button>
                     )}

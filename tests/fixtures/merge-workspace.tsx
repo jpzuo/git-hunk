@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ConflictWorkspace } from "../../src/components/ConflictWorkspace";
 import "../../src/index.css";
@@ -13,8 +14,9 @@ const ours = prefix + current + middle + (middle ? current : "") + suffix;
 const theirs = prefix + incoming + middle + (middle ? incoming : "") + suffix;
 const result = prefix + conflict + middle + (middle ? conflict : "") + suffix;
 
-createRoot(document.getElementById("root")!).render(
-  <ConflictWorkspace
+function Fixture() {
+  const [open, setOpen] = useState(true);
+  return open ? <ConflictWorkspace
     files={[{
       path: "demo.ts", version_token: "1", worktree_token: "1",
       initial_result: result, ours_content: ours, theirs_content: theirs,
@@ -22,6 +24,7 @@ createRoot(document.getElementById("root")!).render(
       base_content: null, ours_bytes_base64: null, theirs_bytes_base64: null, conflict_blocks: [],
     }]}
     loading={false} error={null} onApply={async () => {}}
-    onReload={async () => {}} onClose={() => {}}
-  />,
-);
+    onReload={async () => {}} onClose={() => setOpen(false)}
+  /> : <button type="button" onClick={() => setOpen(true)}>重新打开冲突编辑器</button>;
+}
+createRoot(document.getElementById("root")!).render(<Fixture />);

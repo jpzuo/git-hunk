@@ -20,7 +20,7 @@ import {
   Search,
 } from "lucide-react";
 import { marked } from "marked";
-import { api } from "../api";
+import { createApi } from "../api";
 import { detectLanguage, highlightLines, type LineTokens } from "../highlighter";
 import { CodeLine, type CodeHighlightRange } from "./CodeLine";
 import { EditorBreadcrumbs } from "./EditorBreadcrumbs";
@@ -46,6 +46,7 @@ interface FileMatchOccurrence {
 }
 
 interface Props {
+  refreshNonce?: number;
   path: string | null;
   activeTab?: EditorTab | null;
   workdir?: string | null;
@@ -56,12 +57,14 @@ interface Props {
 
 export const FilePreviewPage = React.memo(function FilePreviewPage({
   path,
+  refreshNonce = 0,
   activeTab = null,
   workdir = null,
   onOpenFileExternal,
   onRevealInExplorer,
   onShowToast,
 }: Props) {
+  const api = useMemo(() => createApi(workdir), [workdir]);
   const [loading, setLoading] = useState(false);
   const [data, setData] = useState<FilePreviewResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -106,7 +109,7 @@ export const FilePreviewPage = React.memo(function FilePreviewPage({
     setError(null);
     try {
       const res = await api.readFile(path);
-      if (reqSeq !== loadSeqRef.current) return;
+      if (!api.isCurrent() || reqSeq !== loadSeqRef.current) return;
       setData(res);
       setViewMode(res.is_markdown ? "preview" : "source");
       if (codeContainerRef.current) {
@@ -115,7 +118,7 @@ export const FilePreviewPage = React.memo(function FilePreviewPage({
       }
       setScrollTop(0);
     } catch (e) {
-      if (reqSeq !== loadSeqRef.current) return;
+      if (!api.isCurrent() || reqSeq !== loadSeqRef.current) return;
       console.error("读取文件失败:", e);
       setError(String(e));
       setData(null);
@@ -124,11 +127,11 @@ export const FilePreviewPage = React.memo(function FilePreviewPage({
         setLoading(false);
       }
     }
-  }, [path]);
+  }, [api, path]);
 
   useEffect(() => {
     void loadFile();
-  }, [loadFile]);
+  }, [loadFile, refreshNonce]);
 
   const markdownHtml = useMemo(() => {
     if (!data?.is_markdown || !data.text_content) return "";
@@ -140,7 +143,7 @@ export const FilePreviewPage = React.memo(function FilePreviewPage({
       return sanitizeMarkdownHtml(rawHtml);
     } catch (e) {
       console.error("Markdown 解析异常:", e);
-      return `<p class="text-[#f14c4c]">Markdown 解析失败: ${String(e)}</p>`;
+      return "<p>Markdown 解析失败，请查看源码。</p>";
     }
   }, [data]);
 

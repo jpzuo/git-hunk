@@ -3,7 +3,7 @@
  * 按类别分组，统一通过 registry 注册，支持中英文双语搜索及智能别名匹配。
  */
 
-import { api } from "../api";
+import { createApi } from "../api";
 import type { Command, CommandContext } from "./registry";
 
 export function buildCommands(): Command[] {
@@ -12,6 +12,26 @@ export function buildCommands(): Command[] {
     ctx.repoPath !== null && ctx.hasChanges;
 
   return [
+    {
+      id: "git.cancelOperation", title: "Git: Cancel Running Operation (取消正在执行的操作)", category: "Git",
+      keywords: ["cancel", "取消操作", "停止推送"], enabled: requireRepo,
+      run: async ctx => { await createApi(ctx.repoPath).cancelOperation(); },
+    },
+    {
+      id: "git.publishBranch", title: "Git: Publish Branch (发布分支)", category: "Git",
+      keywords: ["publish", "发布分支", "设置上游"], enabled: requireRepo,
+      run: async ctx => { await ctx.publishBranch?.(); },
+    },
+    {
+      id: "git.continueOperation", title: "Git: Continue Operation (继续合并/变基/拣选)", category: "Git",
+      keywords: ["continue", "继续合并", "继续变基", "继续拣选"], enabled: requireRepo,
+      run: async ctx => { const api = createApi(ctx.repoPath); await api.continueOperation(); await ctx.refresh(); await ctx.reloadHistory(); },
+    },
+    {
+      id: "git.abortOperation", title: "Git: Abort Current Operation (中止当前操作)", category: "Git",
+      keywords: ["abort", "中止操作"], enabled: requireRepo,
+      run: async ctx => { const api = createApi(ctx.repoPath); await api.abortOperation(); await ctx.refresh(); await ctx.reloadHistory(); },
+    },
     // -------------------------------------------------------------------------
     // 1. Git: 提交 (Commit) —— 完全对齐 VS Code
     // -------------------------------------------------------------------------
@@ -23,6 +43,7 @@ export function buildCommands(): Command[] {
       keybindingHint: "Ctrl+Enter",
       enabled: requireRepo,
       run: async (ctx) => {
+        const api = createApi(ctx.repoPath);
         const msg = ctx.getCommitMessage().trim();
         if (!msg) {
           ctx.showView("changes");
@@ -44,6 +65,7 @@ export function buildCommands(): Command[] {
       keywords: ["commit staged", "提交暂存", "提交暂存区"],
       enabled: requireRepo,
       run: async (ctx) => {
+        const api = createApi(ctx.repoPath);
         const msg = ctx.getCommitMessage().trim();
         if (!msg) {
           ctx.showView("changes");
@@ -65,6 +87,7 @@ export function buildCommands(): Command[] {
       keywords: ["amend", "commit amend", "修改上一次提交", "重写提交"],
       enabled: requireRepo,
       run: async (ctx) => {
+        const api = createApi(ctx.repoPath);
         const msg = ctx.getCommitMessage().trim();
         if (!msg) {
           ctx.showView("changes");
@@ -86,6 +109,7 @@ export function buildCommands(): Command[] {
       keywords: ["commit staged amend", "修改已暂存提交", "暂存amend"],
       enabled: requireRepo,
       run: async (ctx) => {
+        const api = createApi(ctx.repoPath);
         const msg = ctx.getCommitMessage().trim();
         if (!msg) {
           ctx.showView("changes");
@@ -107,6 +131,7 @@ export function buildCommands(): Command[] {
       keywords: ["commit all", "全部提交", "暂存并提交", "提交所有"],
       enabled: requireChanges,
       run: async (ctx) => {
+        const api = createApi(ctx.repoPath);
         const msg = ctx.getCommitMessage().trim();
         if (!msg) {
           ctx.showView("changes");
@@ -115,8 +140,7 @@ export function buildCommands(): Command[] {
           return;
         }
         const status = await api.status();
-        for (const f of status.unstaged) await api.stageFile(f.path);
-        for (const f of status.untracked) await api.stageFile(f.path);
+        await api.stagePaths([...status.unstaged, ...status.untracked].map(file => file.path));
         await api.commit(msg);
         ctx.setCommitMessage("");
         await ctx.refresh();
@@ -131,6 +155,7 @@ export function buildCommands(): Command[] {
       keywords: ["commit all amend", "全部修改提交", "全部amend"],
       enabled: requireRepo,
       run: async (ctx) => {
+        const api = createApi(ctx.repoPath);
         const msg = ctx.getCommitMessage().trim();
         if (!msg) {
           ctx.showView("changes");
@@ -139,8 +164,7 @@ export function buildCommands(): Command[] {
           return;
         }
         const status = await api.status();
-        for (const f of status.unstaged) await api.stageFile(f.path);
-        for (const f of status.untracked) await api.stageFile(f.path);
+        await api.stagePaths([...status.unstaged, ...status.untracked].map(file => file.path));
         await api.amend(msg);
         ctx.setCommitMessage("");
         await ctx.refresh();
@@ -162,6 +186,7 @@ export function buildCommands(): Command[] {
       ],
       enabled: requireRepo,
       run: async (ctx) => {
+        const api = createApi(ctx.repoPath);
         await api.undoCommit();
         await ctx.refresh();
         await ctx.reloadHistory();
@@ -183,9 +208,9 @@ export function buildCommands(): Command[] {
       keywords: ["stage all", "add all", "git add .", "暂存所有更改", "全部暂存"],
       enabled: requireChanges,
       run: async (ctx) => {
+        const api = createApi(ctx.repoPath);
         const status = await api.status();
-        for (const f of status.unstaged) await api.stageFile(f.path);
-        for (const f of status.untracked) await api.stageFile(f.path);
+        await api.stagePaths([...status.unstaged, ...status.untracked].map(file => file.path));
         await ctx.refresh();
         ctx.showToast?.("info", "已暂存所有更改");
       },
@@ -197,8 +222,9 @@ export function buildCommands(): Command[] {
       keywords: ["stage tracked", "暂存已跟踪", "暂存已跟踪文件"],
       enabled: requireChanges,
       run: async (ctx) => {
+        const api = createApi(ctx.repoPath);
         const status = await api.status();
-        for (const f of status.unstaged) await api.stageFile(f.path);
+        await api.stagePaths(status.unstaged.map(file => file.path));
         await ctx.refresh();
         ctx.showToast?.("info", "已暂存已跟踪文件的更改");
       },
@@ -210,8 +236,9 @@ export function buildCommands(): Command[] {
       keywords: ["stage untracked", "暂存未跟踪", "暂存新文件"],
       enabled: requireChanges,
       run: async (ctx) => {
+        const api = createApi(ctx.repoPath);
         const status = await api.status();
-        for (const f of status.untracked) await api.stageFile(f.path);
+        await api.stagePaths(status.untracked.map(file => file.path));
         await ctx.refresh();
         ctx.showToast?.("info", "已暂存未跟踪的新文件");
       },
@@ -223,8 +250,8 @@ export function buildCommands(): Command[] {
       keywords: ["unstage all", "reset", "取消暂存所有更改", "全部取消暂存"],
       enabled: requireRepo,
       run: async (ctx) => {
-        const status = await api.status();
-        for (const f of status.staged) await api.unstageFile(f.path);
+        const api = createApi(ctx.repoPath);
+        await api.unstageAll();
         await ctx.refresh();
         ctx.showToast?.("info", "已取消暂存所有更改");
       },
@@ -242,6 +269,7 @@ export function buildCommands(): Command[] {
       ],
       enabled: requireChanges,
       run: async (ctx) => {
+        const api = createApi(ctx.repoPath);
         await api.discardAllChanges();
         await ctx.refresh();
         ctx.showToast?.("info", "已放弃工作区所有更改并清理未跟踪文件");
@@ -254,6 +282,7 @@ export function buildCommands(): Command[] {
       keywords: ["clean untracked", "清理未跟踪", "删除新文件", "git clean"],
       enabled: requireChanges,
       run: async (ctx) => {
+        const api = createApi(ctx.repoPath);
         await api.cleanUntracked();
         await ctx.refresh();
         ctx.showToast?.("info", "已清理所有未跟踪文件");
@@ -266,6 +295,7 @@ export function buildCommands(): Command[] {
       keywords: ["merge abort", "abort merge", "中止合并", "取消合并", "git merge --abort"],
       enabled: requireRepo,
       run: async (ctx) => {
+        const api = createApi(ctx.repoPath);
         const res = await api.abortMerge();
         await ctx.refresh();
         await ctx.reloadHistory();
@@ -279,6 +309,7 @@ export function buildCommands(): Command[] {
       keywords: ["rebase abort", "abort rebase", "中止变基", "取消变基", "git rebase --abort"],
       enabled: requireRepo,
       run: async (ctx) => {
+        const api = createApi(ctx.repoPath);
         const res = await api.abortRebase();
         await ctx.refresh();
         await ctx.reloadHistory();
@@ -292,6 +323,7 @@ export function buildCommands(): Command[] {
       keywords: ["cherry pick abort", "abort cherry pick", "中止拣选", "取消拣选", "git cherry-pick --abort"],
       enabled: requireRepo,
       run: async (ctx) => {
+        const api = createApi(ctx.repoPath);
         const res = await api.abortCherryPick();
         await ctx.refresh();
         await ctx.reloadHistory();
@@ -353,6 +385,7 @@ export function buildCommands(): Command[] {
       keywords: ["pull", "拉取", "更新", "git pull"],
       enabled: requireRepo,
       run: async (ctx) => {
+        const api = createApi(ctx.repoPath);
         await api.pull();
         await ctx.reloadHistory();
         await ctx.refresh();
@@ -366,6 +399,7 @@ export function buildCommands(): Command[] {
       keywords: ["pull rebase", "拉取变基", "变基拉取", "pull --rebase"],
       enabled: requireRepo,
       run: async (ctx) => {
+        const api = createApi(ctx.repoPath);
         await api.pull(undefined, undefined, true);
         await ctx.reloadHistory();
         await ctx.refresh();
@@ -379,7 +413,10 @@ export function buildCommands(): Command[] {
       keywords: ["push", "推送", "上传代码", "git push"],
       enabled: requireRepo,
       run: async (ctx) => {
-        await api.push(undefined, undefined, true);
+        const api = createApi(ctx.repoPath);
+        const status = await api.status();
+        if ((status.needs_publish || !status.upstream) && ctx.publishBranch) { await ctx.publishBranch(); return; }
+        await api.push();
         await ctx.reloadHistory();
         await ctx.refresh();
         ctx.showToast?.("info", "已完成推送 (Push)");
@@ -397,6 +434,7 @@ export function buildCommands(): Command[] {
       ],
       enabled: requireRepo,
       run: async (ctx) => {
+        const api = createApi(ctx.repoPath);
         await api.push(undefined, undefined, true, true);
         await ctx.reloadHistory();
         await ctx.refresh();
@@ -410,6 +448,7 @@ export function buildCommands(): Command[] {
       keywords: ["push tags", "推送标签", "推送所有标签", "git push --tags"],
       enabled: requireRepo,
       run: async (ctx) => {
+        const api = createApi(ctx.repoPath);
         await api.pushAllTags();
         ctx.showToast?.("info", "已推送所有本地标签至远端");
       },
@@ -421,6 +460,7 @@ export function buildCommands(): Command[] {
       keywords: ["fetch", "提取", "提取远端", "拉取元数据"],
       enabled: requireRepo,
       run: async (ctx) => {
+        const api = createApi(ctx.repoPath);
         await api.fetch();
         await ctx.reloadHistory();
         await ctx.refresh();
@@ -434,6 +474,7 @@ export function buildCommands(): Command[] {
       keywords: ["fetch prune", "提取并修剪", "清理远端失效分支", "fetch --prune"],
       enabled: requireRepo,
       run: async (ctx) => {
+        const api = createApi(ctx.repoPath);
         await api.fetch();
         await ctx.reloadHistory();
         await ctx.refresh();
@@ -447,6 +488,7 @@ export function buildCommands(): Command[] {
       keywords: ["fetch all", "从所有远端提取", "获取所有远端"],
       enabled: requireRepo,
       run: async (ctx) => {
+        const api = createApi(ctx.repoPath);
         await api.fetch();
         await ctx.reloadHistory();
         await ctx.refresh();
@@ -464,6 +506,7 @@ export function buildCommands(): Command[] {
       keywords: ["stash", "储藏", "保存工作区", "git stash"],
       enabled: requireChanges,
       run: async (ctx) => {
+        const api = createApi(ctx.repoPath);
         await api.stashSave("stashed from command palette", true, false);
         await ctx.refresh();
         ctx.showToast?.("info", "已储藏工作区变更 (Stash)");
@@ -481,6 +524,7 @@ export function buildCommands(): Command[] {
       ],
       enabled: requireChanges,
       run: async (ctx) => {
+        const api = createApi(ctx.repoPath);
         await api.stashSave("stashed from command palette", true, false);
         await ctx.refresh();
         ctx.showToast?.("info", "已储藏所有更改（包含未跟踪文件）");
@@ -493,6 +537,7 @@ export function buildCommands(): Command[] {
       keywords: ["stash keep index", "储藏保留暂存", "保留暂存区", "keep-index"],
       enabled: requireChanges,
       run: async (ctx) => {
+        const api = createApi(ctx.repoPath);
         await api.stashSave("stashed from command palette", true, true);
         await ctx.refresh();
         ctx.showToast?.("info", "已储藏工作区变更并保留暂存区 (Keep Index)");
@@ -505,6 +550,7 @@ export function buildCommands(): Command[] {
       keywords: ["stash pop", "弹出储藏", "恢复储藏", "应用并丢弃储藏"],
       enabled: requireRepo,
       run: async (ctx) => {
+        const api = createApi(ctx.repoPath);
         await api.stashPop(0);
         await ctx.refresh();
         ctx.showToast?.("info", "已弹出最新的储藏记录 (Pop)");
@@ -517,6 +563,7 @@ export function buildCommands(): Command[] {
       keywords: ["stash pop latest", "弹出最新储藏", "恢复最新"],
       enabled: requireRepo,
       run: async (ctx) => {
+        const api = createApi(ctx.repoPath);
         await api.stashPop(0);
         await ctx.refresh();
         ctx.showToast?.("info", "已弹出最新的储藏记录 (Pop)");
@@ -529,6 +576,7 @@ export function buildCommands(): Command[] {
       keywords: ["stash apply latest", "应用最新储藏", "apply stash"],
       enabled: requireRepo,
       run: async (ctx) => {
+        const api = createApi(ctx.repoPath);
         await api.stashApply(0);
         await ctx.refresh();
         ctx.showToast?.("info", "已应用最新储藏记录 (保留在栈中)");
@@ -541,6 +589,7 @@ export function buildCommands(): Command[] {
       keywords: ["stash drop all", "stash clear", "清空所有储藏", "删除所有储藏"],
       enabled: requireRepo,
       run: async (ctx) => {
+        const api = createApi(ctx.repoPath);
         await api.stashClear();
         await ctx.refresh();
         ctx.showToast?.("info", "已清空所有 Stash 储藏记录");
@@ -701,6 +750,7 @@ export function buildCommands(): Command[] {
       keywords: ["diff", "compare", "查看对比", "差异"],
       enabled: requireChanges,
       run: async (ctx) => {
+        const api = createApi(ctx.repoPath);
         const status = await api.status();
         const first =
           status.unstaged[0] ?? status.staged[0] ?? status.untracked[0];

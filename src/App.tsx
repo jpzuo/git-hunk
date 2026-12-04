@@ -32,49 +32,43 @@ import {
 } from "lucide-react";
 import "./index.css";
 
-import { api, GitHunkError } from "./api";
+import { useScriptRuns } from "./hooks/useScriptRuns";
+import { useRepositoryLists } from "./hooks/useRepositoryLists";
+import { useRepositoryWatcher } from "./hooks/useRepositoryWatcher";
+import { createApi, GitHunkError } from "./api";
+import { confirmGitAction } from "./commands/confirmation";
+import { ActionCancelledError, isCancelledAction } from "./utils/actionErrors";
+import { useRemotePicker } from "./components/RemotePicker";
+import { sameWorkspace } from "./utils/workspaceIdentity";
 import type { Command, CommandContext } from "./commands/registry";
 import { CommandRegistry } from "./commands/registry";
 import { buildCommands } from "./commands/builtin";
 import { CommandPalette } from "./components/CommandPalette";
+import { SideBySideDiff, CommitGraph, BranchQuickPick, RepositoriesPanel, ScriptsPanel, ScriptRunnerConsole, StashReviewPage, UpdateDialog } from "./components/DeferredPanels";
 import { SourceControlPanel } from "./components/SourceControlPanel";
-import { SideBySideDiff } from "./components/SideBySideDiff";
-import { CommitGraph } from "./components/CommitGraph";
-import { BranchQuickPick } from "./components/BranchQuickPick";
 import { IconButton } from "./components/IconButton";
 import { StashPanel } from "./components/StashPanel";
-import { StashReviewPage } from "./components/StashReviewPage";
 import { TagsPanel } from "./components/TagsPanel";
 import { WorkspaceTabs } from "./components/WorkspaceTabs";
 import { WindowControls } from "./components/WindowControls";
-import { RepositoriesPanel } from "./components/RepositoriesPanel";
 import { FileExplorerPanel } from "./components/FileExplorerPanel";
-import { ScriptsPanel } from "./components/ScriptsPanel";
-import { ScriptRunnerConsole } from "./components/ScriptRunnerConsole";
 import {
   GlobalSearchPanel,
   createDefaultGlobalSearchState,
   type GlobalSearchState,
 } from "./components/GlobalSearchPanel";
-import { FilePreviewPage } from "./components/FilePreviewPage";
+import { FilePreviewPage } from "./components/DeferredFilePreview";
 import { EditorTabBar } from "./components/EditorTabBar";
 import { UpdateBanner } from "./components/UpdateBanner";
-import { UpdateDialog } from "./components/UpdateDialog";
 import { useUpdater } from "./updater/useUpdater";
 import { useZoom } from "./zoom/useZoom";
 import { formatZoom, isDefaultZoom } from "./zoom/zoomUtils";
 import { CommitDetailSidebar } from "./components/CommitDetailSidebar";
 import type {
-  BranchInfo,
   CatalogItemSummary,
   EditorTab,
   FileStatus,
   RepoStatus,
-  ScriptExitEvent,
-  ScriptGroup,
-  ScriptItem,
-  ScriptOutputEvent,
-  ScriptRunRecord,
   SearchHighlightSpec,
   StageArea,
   StashInfo,
@@ -137,47 +131,6 @@ function getWorkdirFileStatus(st: RepoStatus | null, path: string): FileStatus |
 
 const PAGE_SIZE = 200;
 
-const MAX_SCRIPT_LOG_LINES = 4000;
-
-function appendScriptChunkToRecord(
-  rec: ScriptRunRecord,
-  stream: "stdout" | "stderr" | "system",
-  chunk: string,
-  allocLineId: () => number,
-): ScriptRunRecord {
-  const normalized = chunk.replace(/\r\n/g, "\n");
-  const lines = [...rec.lines];
-  let partial = rec.partial_line;
-
-  const segments = normalized.split("\n");
-  for (let i = 0; i < segments.length; i++) {
-    const seg = segments[i];
-    const crParts = seg.split("\r");
-    const lastCr = crParts[crParts.length - 1];
-    partial = crParts.length > 1 ? lastCr : `${partial}${lastCr}`;
-
-    if (i < segments.length - 1) {
-      lines.push({
-        id: allocLineId(),
-        stream,
-        text: partial,
-      });
-      partial = "";
-    }
-  }
-
-  const trimmed =
-    lines.length > MAX_SCRIPT_LOG_LINES
-      ? lines.slice(lines.length - MAX_SCRIPT_LOG_LINES)
-      : lines;
-
-  return {
-    ...rec,
-    lines: trimmed,
-    partial_line: partial,
-  };
-}
-
 /** 左栏导航项。 */
 type NavView = "files" | "search" | "changes" | "history" | "stash" | "scripts";
 
@@ -202,9 +155,11 @@ export default function App() {
   const registryRef = useRef<CommandRegistry | null>(null);
   if (!registryRef.current) registryRef.current = new CommandRegistry();
   const registry = registryRef.current;
+  const { chooseRemote, picker: remotePicker } = useRemotePicker();
 
   // ---------------- 仓库与变更状态 ----------------
   const [status, setStatus] = useState<RepoStatus | null>(null);
+  const api = useMemo(() => createApi(status?.workdir ?? null), [status?.workdir]);
   const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>([]);
   const workspaceCacheRef = useRef<Map<string, WorkspaceViewCache>>(new Map());
   const [catalog, setCatalog] = useState<CatalogItemSummary[]>([]);
@@ -277,6 +232,10 @@ export default function App() {
   const [conflictMergeData, setConflictMergeData] = useState<ConflictMergeData[]>([]);
   const [conflictMergeLoading, setConflictMergeLoading] = useState(false);
   const [conflictMergeError, setConflictMergeError] = useState<string | null>(null);
+  const conflictRequest = useRef(0);
+  const commitDetailRequest = useRef(0);
+  const stashDetailRequest = useRef(0);
+  const statusRequest = useRef(0);
 
   // ---------------- 文件目录预览 & 全局搜索 ----------------
   const [selectedPreviewFile, setSelectedPreviewFile] = useState<string | null>(null);
@@ -297,10 +256,6 @@ export default function App() {
   );
 
   // ---------------- 扩展能力状态 ----------------
-  const [branches, setBranches] = useState<BranchInfo[]>([]);
-  const [branchesLoading, setBranchesLoading] = useState(false);
-  const [stashes, setStashes] = useState<StashInfo[]>([]);
-  const [stashesLoading, setStashesLoading] = useState(false);
   const [selectedStash, setSelectedStash] = useState<StashInfo | null>(null);
   const [stashDetail, setStashDetail] = useState<CommitDetail | null>(null);
   const [stashDetailLoading, setStashDetailLoading] = useState(false);
@@ -310,8 +265,6 @@ export default function App() {
   const [branchingStash, setBranchingStash] = useState<StashInfo | null>(null);
   const [stashBranchInput, setStashBranchInput] = useState("");
   const [deletingStashModal, setDeletingStashModal] = useState<StashInfo | null>(null);
-  const [tags, setTags] = useState<TagInfo[]>([]);
-  const [tagsLoading, setTagsLoading] = useState(false);
   const [creatingTagModal, setCreatingTagModal] = useState<{
     open: boolean;
     targetOid?: string;
@@ -329,11 +282,6 @@ export default function App() {
   const [syncLoading, setSyncLoading] = useState(false);
 
   // ---------------- 项目可执行脚本与并发控制台 ----------------
-  const [scriptGroups, setScriptGroups] = useState<ScriptGroup[]>([]);
-  const [scriptsLoading, setScriptsLoading] = useState(false);
-  const [scriptRuns, setScriptRuns] = useState<ScriptRunRecord[]>([]);
-  const [activeRunId, setActiveRunId] = useState<string | null>(null);
-  const scriptLineSeqRef = useRef(0);
 
   // ---------------- 其他 ----------------
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -354,6 +302,7 @@ export default function App() {
 
   const handleError = useCallback(
     (e: unknown) => {
+      if (isCancelledAction(e)) return;
       let msg =
         e instanceof GitHunkError
           ? e.message
@@ -383,6 +332,10 @@ export default function App() {
     },
     [showToast],
   );
+
+  const { branches, setBranches, branchesLoading, loadBranches, stashes, setStashes, stashesLoading, loadStashes, tags, setTags, tagsLoading, loadTags, scriptGroups, setScriptGroups, scriptsLoading, loadScripts } = useRepositoryLists(api, handleError);
+  const onRunStarted = useCallback(() => { if (nav === "scripts") setActiveTabId(null); }, [nav]);
+  const { scriptRuns, activeRunId, setActiveRunId, handleRunScript, handleStopRun, handleRestartScript, handleClearScriptLogs, handleCloseScriptRunTab } = useScriptRuns(api, handleError, onRunStarted);
 
   // ---------------- 数据加载 ----------------
 
@@ -425,56 +378,16 @@ export default function App() {
         }
       }
     },
-    [handleError, historyBranchScope],
+    [api, handleError, historyBranchScope],
   );
-
-  const loadBranches = useCallback(async () => {
-    setBranchesLoading(true);
-    try {
-      const b = await api.branches();
-      setBranches(b);
-      return b;
-    } catch (e) {
-      handleError(e);
-      return [];
-    } finally {
-      setBranchesLoading(false);
-    }
-  }, [handleError]);
-
-  const loadStashes = useCallback(async () => {
-    setStashesLoading(true);
-    try {
-      const s = await api.stashes();
-      setStashes(s);
-      return s;
-    } catch (e) {
-      handleError(e);
-      return [];
-    } finally {
-      setStashesLoading(false);
-    }
-  }, [handleError]);
-
-  const loadTags = useCallback(async () => {
-    setTagsLoading(true);
-    try {
-      const t = await api.tags();
-      setTags(t);
-      return t;
-    } catch (e) {
-      handleError(e);
-      return [];
-    } finally {
-      setTagsLoading(false);
-    }
-  }, [handleError]);
 
   const loadCatalog = useCallback(async () => {
     setCatalogLoading(true);
     try {
       const list = await api.catalogList();
       setCatalog(list);
+      const warning = await api.takeCatalogWarning();
+      if (warning) showToast("error", warning);
       return list;
     } catch (e) {
       handleError(e);
@@ -482,117 +395,7 @@ export default function App() {
     } finally {
       setCatalogLoading(false);
     }
-  }, [handleError]);
-
-  const loadScripts = useCallback(async () => {
-    setScriptsLoading(true);
-    try {
-      const groups = await api.discoverScripts();
-      setScriptGroups(groups);
-      return groups;
-    } catch (e) {
-      handleError(e);
-      setScriptGroups([]);
-      return [];
-    } finally {
-      setScriptsLoading(false);
-    }
-  }, [handleError]);
-
-  const handleRunScript = useCallback(
-    async (script: ScriptItem) => {
-      try {
-        const session = await api.runScript(script);
-        setScriptRuns((prev) => {
-          const existing = prev.find((r) => r.run_id === session.run_id);
-          if (existing) {
-            return prev.map((r) =>
-              r.run_id === session.run_id
-                ? {
-                    ...r,
-                    workdir: session.workdir,
-                    script,
-                    started_at: session.started_at,
-                  }
-                : r,
-            );
-          }
-          const created: ScriptRunRecord = {
-            run_id: session.run_id,
-            workdir: session.workdir,
-            script,
-            status: "running",
-            exit_code: null,
-            started_at: session.started_at,
-            lines: [
-              {
-                id: ++scriptLineSeqRef.current,
-                stream: "system",
-                text: `> ${script.display_command}  (目录: ${script.cwd})`,
-              },
-            ],
-            partial_line: "",
-          };
-          return [...prev, created];
-        });
-        setActiveRunId(session.run_id);
-        if (nav === "scripts") {
-          setActiveTabId(null);
-        }
-      } catch (e) {
-        handleError(e);
-      }
-    },
-    [handleError, nav],
-  );
-
-  const handleStopRun = useCallback(
-    async (runId: string) => {
-      try {
-        await api.stopScript(runId);
-      } catch (e) {
-        handleError(e);
-      }
-    },
-    [handleError],
-  );
-
-  const handleRestartScript = useCallback(
-    async (script: ScriptItem, prevRunId?: string) => {
-      if (prevRunId) {
-        try {
-          await api.stopScript(prevRunId);
-        } catch {}
-      }
-      await handleRunScript(script);
-    },
-    [handleRunScript],
-  );
-
-  const handleClearScriptLogs = useCallback((runId: string) => {
-    setScriptRuns((prev) =>
-      prev.map((r) =>
-        r.run_id === runId ? { ...r, lines: [], partial_line: "" } : r,
-      ),
-    );
-  }, []);
-
-  const handleCloseScriptRunTab = useCallback((runId: string) => {
-    setScriptRuns((prev) => {
-      const target = prev.find((r) => r.run_id === runId);
-      if (target?.status === "running") {
-        void api.stopScript(runId).catch(() => {});
-      }
-      const idx = prev.findIndex((r) => r.run_id === runId);
-      const next = prev.filter((r) => r.run_id !== runId);
-      setActiveRunId((cur) => {
-        if (cur !== runId) return cur;
-        const pick = next[idx] ?? next[idx - 1] ?? null;
-        return pick ? pick.run_id : null;
-      });
-      return next;
-    });
-  }, []);
+  }, [api, handleError]);
 
   const putBoundedTabPair = useCallback(
     (key: string, pair: FilePair, currentTabs: EditorTab[]) => {
@@ -607,7 +410,7 @@ export default function App() {
         for (const k of keptOpen) {
           next[k] = prev[k];
         }
-        for (const k of keptClosed.slice(-allowedClosed)) {
+        for (const k of allowedClosed > 0 ? keptClosed.slice(-allowedClosed) : []) {
           next[k] = prev[k];
         }
         next[key] = pair;
@@ -618,9 +421,11 @@ export default function App() {
   );
 
   const refresh = useCallback(async () => {
+    const request = ++statusRequest.current;
     setLoading(true);
     try {
       const st = await api.status();
+      if (request !== statusRequest.current) throw new ActionCancelledError();
       setStatus(st);
       void api.listWorkspaces().then(setWorkspaces).catch(() => {});
       if (reposDropdownOpenRef.current || !hasStatusRef.current) {
@@ -628,9 +433,9 @@ export default function App() {
       }
       return st;
     } finally {
-      setLoading(false);
+      if (api.isCurrent() && request === statusRequest.current) setLoading(false);
     }
-  }, []);
+  }, [api]);
 
   /** 命令上下文要求的 `Promise<void>` 版本。 */
   const refreshCtx = useCallback(async () => {
@@ -649,15 +454,16 @@ export default function App() {
         if (tabPairReqRef.current.get(cacheKey) !== reqSeq) return;
         putBoundedTabPair(cacheKey, p, tabs);
       } catch (e) {
+        if (!api.isCurrent()) return;
         if (tabPairReqRef.current.get(cacheKey) !== reqSeq) return;
         handleError(e);
       } finally {
-        if (tabPairReqRef.current.get(cacheKey) === reqSeq) {
+        if (api.isCurrent() && tabPairReqRef.current.get(cacheKey) === reqSeq) {
           setTabLoadingMap((prev) => ({ ...prev, [cacheKey]: false }));
         }
       }
     },
-    [handleError, putBoundedTabPair, tabs],
+    [api, handleError, putBoundedTabPair, tabs],
   );
 
   const loadStashFilePair = useCallback(
@@ -674,40 +480,44 @@ export default function App() {
         setStashPair(p);
         putBoundedTabPair(cacheKey, p, tabs);
       } catch (e) {
+        if (!api.isCurrent()) return;
         if (tabPairReqRef.current.get(cacheKey) !== reqSeq) return;
         handleError(e);
         setStashPair(null);
       } finally {
-        if (tabPairReqRef.current.get(cacheKey) === reqSeq) {
+        if (api.isCurrent() && tabPairReqRef.current.get(cacheKey) === reqSeq) {
           setStashPairLoading(false);
           setTabLoadingMap((prev) => ({ ...prev, [cacheKey]: false }));
         }
       }
     },
-    [handleError, putBoundedTabPair, tabs],
+    [api, handleError, putBoundedTabPair, tabs],
   );
 
   const loadStashDetail = useCallback(
     async (s: StashInfo) => {
+      const request = ++stashDetailRequest.current;
       setSelectedStash(s);
       setStashDetailLoading(true);
       setSelectedStashFile(null);
       setStashPair(null);
       try {
         const d = await api.commitDetail(s.oid);
+        if (request !== stashDetailRequest.current) return;
         setStashDetail(d);
         const first = d.files[0];
         if (first) {
           void loadStashFilePair(s.oid, first.path);
         }
       } catch (e) {
+        if (!api.isCurrent() || request !== stashDetailRequest.current) return;
         handleError(e);
         setStashDetail(null);
       } finally {
-        setStashDetailLoading(false);
+        if (api.isCurrent() && request === stashDetailRequest.current) setStashDetailLoading(false);
       }
     },
-    [handleError, loadStashFilePair],
+    [api, handleError, loadStashFilePair],
   );
 
   const openWorkdirDiff = useCallback(
@@ -725,17 +535,18 @@ export default function App() {
         setWorkdirPair(p);
         putBoundedTabPair(cacheKey, p, tabs);
       } catch (e) {
+        if (!api.isCurrent()) return;
         if (tabPairReqRef.current.get(cacheKey) !== reqSeq) return;
         handleError(e);
         setWorkdirPair(null);
       } finally {
-        if (tabPairReqRef.current.get(cacheKey) === reqSeq) {
+        if (api.isCurrent() && tabPairReqRef.current.get(cacheKey) === reqSeq) {
           setDiffLoading(false);
           setTabLoadingMap((prev) => ({ ...prev, [cacheKey]: false }));
         }
       }
     },
-    [handleError, putBoundedTabPair, tabs],
+    [api, handleError, putBoundedTabPair, tabs],
   );
 
   // ---------------- 全局多标签页动作 ----------------
@@ -910,6 +721,7 @@ export default function App() {
 
   const loadCommitDetail = useCallback(
     async (oid: string, openFirstTab = false) => {
+      const request = ++commitDetailRequest.current;
       setDetailLoading(true);
       setSelectedOid(oid);
       setReviewingOid(oid);
@@ -917,19 +729,21 @@ export default function App() {
       setWorkdirPair(null);
       try {
         const d = await api.commitDetail(oid);
+        if (request !== commitDetailRequest.current) return;
         setDetail(d);
         const first = d.files[0];
         if (openFirstTab && first) {
           openCommitDiffTab(oid, first.path, first.status, d.parents?.[0]);
         }
       } catch (e) {
+        if (!api.isCurrent() || request !== commitDetailRequest.current) return;
         handleError(e);
         setDetail(null);
       } finally {
-        setDetailLoading(false);
+        if (api.isCurrent() && request === commitDetailRequest.current) setDetailLoading(false);
       }
     },
-    [handleError, openCommitDiffTab],
+    [api, handleError, openCommitDiffTab],
   );
 
   // 打开或切换仓库加载提交历史后，默认选中第一条提交展示详情
@@ -1043,6 +857,14 @@ export default function App() {
 
   const restoreWorkspaceState = useCallback(
     (targetPath: string): { scope: string; query: string } => {
+      conflictRequest.current++;
+      commitDetailRequest.current++;
+      stashDetailRequest.current++;
+      statusRequest.current++;
+      setConflictWorkspaceOpen(false);
+      setConflictMergeData([]);
+      setConflictMergeError(null);
+      setConflictMergeLoading(false);
       if (historyDebounceRef.current !== null) {
         window.clearTimeout(historyDebounceRef.current);
         historyDebounceRef.current = null;
@@ -1052,6 +874,10 @@ export default function App() {
       void api.cancelContentSearch().catch(() => {});
       setTabPairs({});
       setTabLoadingMap({});
+      setBranches([]);
+      setStashes([]);
+      setTags([]);
+      setScriptGroups([]);
       setCommits([]);
       setHistoryScopeOpen(false);
       setHistoryScopeQuery("");
@@ -1086,17 +912,8 @@ export default function App() {
         setGlobalSearchState(
           cached.globalSearchState ?? createDefaultGlobalSearchState(),
         );
-        if (cached.reviewingOid) {
-          void loadCommitDetail(cached.reviewingOid, false);
-        } else if (cached.workdirSelection) {
-          void api
-            .workdirFilePair(cached.workdirSelection.path, cached.workdirSelection.area)
-            .then(setWorkdirPair)
-            .catch(() => setWorkdirPair(null));
-        } else {
-          setWorkdirPair(null);
-          setDetail(null);
-        }
+        setWorkdirPair(null);
+        setDetail(null);
         return { scope: restoredScope, query: restoredQuery };
       } else {
         setNav("files");
@@ -1119,7 +936,7 @@ export default function App() {
         return { scope: "HEAD", query: "" };
       }
     },
-    [loadCommitDetail],
+    [api, loadCommitDetail],
   );
 
   const persistWorkspaces = useCallback(
@@ -1144,37 +961,30 @@ export default function App() {
 
   const switchWorkspace = useCallback(
     async (path: string) => {
-      if (status?.workdir && path.toLowerCase() === status.workdir.toLowerCase()) return;
+      if (status?.workdir && sameWorkspace(path, status.workdir)) return;
       saveCurrentWorkspaceState();
       setLoading(true);
       try {
         const isAlreadyOpen = workspaces.some(
-          (w) => w.path.toLowerCase() === path.toLowerCase(),
+          (w) => sameWorkspace(w.path, path),
         );
         const st = isAlreadyOpen
           ? await api.switchWorkspace(path)
           : await api.openWorkspace(path);
 
         setStatus(st);
-        const restored = restoreWorkspaceState(path);
+        restoreWorkspaceState(path);
         const list = await api.listWorkspaces();
         setWorkspaces(list);
         persistWorkspaces(list, st.workdir);
         void loadCatalog();
-        await Promise.all([
-          loadHistory(0, false, restored.scope, restored.query),
-          loadBranches(),
-          loadStashes(),
-          loadTags(),
-          loadScripts(),
-        ]);
       } catch (e) {
         handleError(e);
       } finally {
         setLoading(false);
       }
     },
-    [
+    [api,
       status?.workdir,
       workspaces,
       saveCurrentWorkspaceState,
@@ -1198,15 +1008,8 @@ export default function App() {
         setWorkspaces(list);
         if (nextStatus) {
           setStatus(nextStatus);
-          const restored = restoreWorkspaceState(nextStatus.workdir);
+          restoreWorkspaceState(nextStatus.workdir);
           persistWorkspaces(list, nextStatus.workdir);
-          await Promise.all([
-            loadHistory(0, false, restored.scope, restored.query),
-            loadBranches(),
-            loadStashes(),
-            loadTags(),
-            loadScripts(),
-          ]);
         } else {
           if (historyDebounceRef.current !== null) {
             window.clearTimeout(historyDebounceRef.current);
@@ -1245,7 +1048,7 @@ export default function App() {
         handleError(e);
       }
     },
-    [
+    [api,
       restoreWorkspaceState,
       persistWorkspaces,
       loadHistory,
@@ -1263,18 +1066,11 @@ export default function App() {
         saveCurrentWorkspaceState();
         const st = await api.openWorkspace(path);
         setStatus(st);
-        const restored = restoreWorkspaceState(st.workdir);
+        restoreWorkspaceState(st.workdir);
         const list = await api.listWorkspaces();
         setWorkspaces(list);
         persistWorkspaces(list, st.workdir);
         void loadCatalog();
-        await Promise.all([
-          loadHistory(0, false, restored.scope, restored.query),
-          loadBranches(),
-          loadStashes(),
-          loadTags(),
-          loadScripts(),
-        ]);
         showToast("info", `已打开工作区 ${st.workdir}`);
       } catch (e) {
         handleError(e);
@@ -1282,7 +1078,7 @@ export default function App() {
         setLoading(false);
       }
     },
-    [
+    [api,
       saveCurrentWorkspaceState,
       restoreWorkspaceState,
       persistWorkspaces,
@@ -1308,7 +1104,7 @@ export default function App() {
       persistWorkspaces(list, keepPath);
       showToast("info", "已关闭其他工作区");
     },
-    [workspaces, persistWorkspaces, showToast],
+    [api, workspaces, persistWorkspaces, showToast],
   );
 
   // ---------------- 仓库管理中心 CRUD 回调 ----------------
@@ -1325,7 +1121,7 @@ export default function App() {
         handleError(e);
       }
     },
-    [loadCatalog, showToast, handleError],
+    [api, loadCatalog, showToast, handleError],
   );
 
   const onRemoveCatalogRepo = useCallback(
@@ -1336,12 +1132,12 @@ export default function App() {
         const list = await api.listWorkspaces();
         setWorkspaces(list);
         const remainingActive =
-          list.find((w) => w.path.toLowerCase() !== path.toLowerCase())
+          list.find((w) => !sameWorkspace(w.path, path))
             ?.path ?? null;
         persistWorkspaces(list, remainingActive);
 
         // 如果被删除的工作区是当前活跃工作区，则自动切换或清空状态
-        if (status?.workdir && path.toLowerCase() === status.workdir.toLowerCase()) {
+        if (status?.workdir && sameWorkspace(path, status.workdir)) {
           if (remainingActive) {
             void switchWorkspace(remainingActive);
           } else {
@@ -1366,7 +1162,7 @@ export default function App() {
         handleError(e);
       }
     },
-    [
+    [api,
       loadCatalog,
       persistWorkspaces,
       status?.workdir,
@@ -1386,7 +1182,7 @@ export default function App() {
         handleError(e);
       }
     },
-    [loadCatalog, showToast, handleError],
+    [api, loadCatalog, showToast, handleError],
   );
 
   const onImportWorktrees = useCallback(
@@ -1399,7 +1195,7 @@ export default function App() {
         handleError(e);
       }
     },
-    [loadCatalog, showToast, handleError],
+    [api, loadCatalog, showToast, handleError],
   );
 
   const nextWorkspace = useCallback(() => {
@@ -1424,15 +1220,17 @@ export default function App() {
 
   /** 轻量只读状态刷新：可选择是否显示 loading 遮罩（高频操作静默刷新以防掉帧） */
   const refreshStatus = useCallback(async (silent = true) => {
+    const request = ++statusRequest.current;
     if (!silent) setLoading(true);
     try {
       const st = await api.status();
+      if (request !== statusRequest.current) throw new ActionCancelledError();
       setStatus(st);
       return st;
     } finally {
-      if (!silent) setLoading(false);
+      if (!silent && api.isCurrent() && request === statusRequest.current) setLoading(false);
     }
-  }, []);
+  }, [api]);
 
   /** 当仓库 status 变化时，自动同步所有已打开只读预览标签页的 Git 修改/新增状态 (M/U/A/D) */
   useEffect(() => {
@@ -1565,7 +1363,7 @@ export default function App() {
         }
       }
     },
-    [tabs, activeTabId, workdirSelection],
+    [api, tabs, activeTabId, workdirSelection],
   );
 
   /** 暂存/取消暂存/丢弃专用极速局部刷新：仅刷新 status 与当前文件对比，不打扰 history/branches/stashes/tags */
@@ -1655,7 +1453,7 @@ export default function App() {
       loadStashes(),
       loadTags(),
     ]);
-  }, [
+  }, [api,
     refresh,
     workdirSelection,
     loadHistory,
@@ -1684,11 +1482,12 @@ export default function App() {
       const savedActive =
         localStorage.getItem(ACTIVE_WORKSPACE_KEY) ?? savedPaths[0];
 
+      let restoredStatus: RepoStatus | null = null;
       // 按序打开所有保存的工作区
       for (const p of savedPaths) {
         try {
           const found = await api.discoverRepo(p);
-          if (found) await api.openWorkspace(found);
+          if (found) restoredStatus = await api.openWorkspace(found);
         } catch {
           /* 忽略失效路径 */
         }
@@ -1697,28 +1496,22 @@ export default function App() {
       // 切换至上次活跃的工作区
       if (savedActive) {
         try {
-          await api.switchWorkspace(savedActive);
+          restoredStatus = await api.switchWorkspace(savedActive);
         } catch {}
       }
 
       try {
-        const st = await api.status();
+        const st = restoredStatus;
+        if (!st) return;
         setStatus(st);
         const list = await api.listWorkspaces();
         setWorkspaces(list);
-        await Promise.all([
-          loadHistory(0, false),
-          loadBranches(),
-          loadStashes(),
-          loadTags(),
-          loadScripts(),
-        ]);
       } catch {}
       // 总是加载管理清单
       void loadCatalog();
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [api]);
 
   // 点击外部关闭仓库管理悬浮框
   useEffect(() => {
@@ -1763,6 +1556,18 @@ export default function App() {
     return () => window.removeEventListener("mousedown", handleClickOutside);
   }, [historyScopeOpen, tagsPopoverOpen]);
 
+  // A workspace gets its own client, request generation and initial data load.
+  useEffect(() => {
+    if (!status?.workdir) return;
+    void loadHistory(0, false, historyBranchScope, appliedHistoryQueryRef.current);
+    void loadBranches();
+    void loadStashes();
+    void loadTags();
+    if (reviewingOid) void loadCommitDetail(reviewingOid, false);
+    // Scope/query restoration is batched with the workspace status change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status?.workdir]);
+
   // ---------------- 导航切换时按需拉取数据 ----------------
 
   useEffect(() => {
@@ -1775,7 +1580,7 @@ export default function App() {
     } else if (nav === "scripts") {
       void loadScripts();
     }
-  }, [nav, status, loadBranches, loadTags, loadStashes, loadScripts]);
+  }, [nav, status?.workdir, loadBranches, loadTags, loadStashes, loadScripts]);
 
   useEffect(() => {
     if (nav === "stash") {
@@ -1792,186 +1597,16 @@ export default function App() {
     }
   }, [nav, stashes, selectedStash, loadStashDetail]);
 
-  // ---------------- 外部变更监听（防抖合并避免脚本构建期间触发状态刷新风暴） ----------------
-
-  useEffect(() => {
-    let disposed = false;
-    let unlisten: (() => void) | undefined;
-    let debounceTimer: number | null = null;
-    let shouldRefreshActive = false;
-
-    void (async () => {
-      try {
-        const { listen } = await import("@tauri-apps/api/event");
-        unlisten = await listen<string>("repo://changed", (event) => {
-          if (disposed || busyRef.current) return;
-          const changedPath = event.payload;
-          if (!changedPath || changedPath === status?.workdir) {
-            shouldRefreshActive = true;
-          }
-          if (debounceTimer !== null) {
-            window.clearTimeout(debounceTimer);
-          }
-          debounceTimer = window.setTimeout(() => {
-            debounceTimer = null;
-            if (disposed || busyRef.current) return;
-            const refreshActive = shouldRefreshActive;
-            shouldRefreshActive = false;
-            void api.listWorkspaces().then(setWorkspaces).catch(() => {});
-            if (reposDropdownOpenRef.current || !hasStatusRef.current) {
-              void loadCatalog();
-            }
-            if (refreshActive) {
-              setExplorerRefreshNonce((n) => n + 1);
-              void refresh().catch(() => {});
-            }
-          }, 350);
-        });
-      } catch {
-        /* 非 Tauri 环境忽略 */
-      }
-    })();
-
-    return () => {
-      disposed = true;
-      if (debounceTimer !== null) {
-        window.clearTimeout(debounceTimer);
-      }
-      unlisten?.();
-    };
-  }, [refresh, loadCatalog, status?.workdir]);
-
-  // 监听后端流式脚本输出与退出事件
-  useEffect(() => {
-    let disposed = false;
-    let unlistenOutput: (() => void) | undefined;
-    let unlistenExit: (() => void) | undefined;
-
-    void (async () => {
-      try {
-        const { listen } = await import("@tauri-apps/api/event");
-        unlistenOutput = await listen<ScriptOutputEvent>("script://output", (event) => {
-          if (disposed) return;
-          const { run_id, stream, chunk } = event.payload;
-          const safeStream = stream === "stderr" ? "stderr" : "stdout";
-          setScriptRuns((prev) => {
-            const idx = prev.findIndex((r) => r.run_id === run_id);
-            const alloc = () => ++scriptLineSeqRef.current;
-            if (idx === -1) {
-              const stub: ScriptRunRecord = appendScriptChunkToRecord(
-                {
-                  run_id,
-                  workdir: "",
-                  script: {
-                    id: run_id,
-                    name: run_id,
-                    ecosystem: "make",
-                    source_label: "",
-                    source_file: "",
-                    cwd: ".",
-                    program: "",
-                    args: [],
-                    display_command: "",
-                    is_long_running: false,
-                  },
-                  status: "running",
-                  exit_code: null,
-                  started_at: Math.floor(Date.now() / 1000),
-                  lines: [],
-                  partial_line: "",
-                },
-                safeStream,
-                chunk,
-                alloc,
-              );
-              return [...prev, stub];
-            }
-            return prev.map((r) =>
-              r.run_id === run_id ? appendScriptChunkToRecord(r, safeStream, chunk, alloc) : r,
-            );
-          });
-        });
-
-        unlistenExit = await listen<ScriptExitEvent>("script://exit", (event) => {
-          if (disposed) return;
-          const { run_id, exit_code, success, stopped_by_user } = event.payload;
-          setScriptRuns((prev) => {
-            const nextStatus = stopped_by_user
-              ? "stopped"
-              : success
-                ? "success"
-                : "failed";
-            const summaryLine = stopped_by_user
-              ? "[进程已停止]"
-              : `[进程已退出，状态码: ${exit_code ?? 0}]`;
-
-            const finishRecord = (r: ScriptRunRecord): ScriptRunRecord => {
-              const lines = [...r.lines];
-              if (r.partial_line) {
-                lines.push({
-                  id: ++scriptLineSeqRef.current,
-                  stream: "stdout",
-                  text: r.partial_line,
-                });
-              }
-              lines.push({
-                id: ++scriptLineSeqRef.current,
-                stream: "system",
-                text: summaryLine,
-              });
-              return {
-                ...r,
-                status: nextStatus,
-                exit_code,
-                ended_at: Math.floor(Date.now() / 1000),
-                lines:
-                  lines.length > MAX_SCRIPT_LOG_LINES
-                    ? lines.slice(lines.length - MAX_SCRIPT_LOG_LINES)
-                    : lines,
-                partial_line: "",
-              };
-            };
-
-            if (!prev.some((r) => r.run_id === run_id)) {
-              return [
-                ...prev,
-                finishRecord({
-                  run_id,
-                  workdir: "",
-                  script: {
-                    id: run_id,
-                    name: run_id,
-                    ecosystem: "make",
-                    source_label: "",
-                    source_file: "",
-                    cwd: ".",
-                    program: "",
-                    args: [],
-                    display_command: "",
-                    is_long_running: false,
-                  },
-                  status: nextStatus,
-                  exit_code,
-                  started_at: Math.floor(Date.now() / 1000),
-                  lines: [],
-                  partial_line: "",
-                }),
-              ];
-            }
-            return prev.map((r) => (r.run_id === run_id ? finishRecord(r) : r));
-          });
-        });
-      } catch {
-        /* 非 Tauri 环境忽略 */
-      }
-    })();
-
-    return () => {
-      disposed = true;
-      unlistenOutput?.();
-      unlistenExit?.();
-    };
-  }, []);
+  useRepositoryWatcher(status?.workdir ?? null, busyRef, async () => {
+    setExplorerRefreshNonce(n => n + 1);
+    const st = await refresh();
+    await syncWorkdirTabs(st);
+    if (nav === "history") { await loadHistory(0, false); void loadBranches(); void loadTags(); }
+    if (reposDropdownOpenRef.current) void loadCatalog();
+  }, async () => {
+    setWorkspaces(await api.listWorkspaces());
+    if (reposDropdownOpenRef.current) void loadCatalog();
+  }, handleError);
 
   const openFolder = useCallback(async () => {
     try {
@@ -2000,11 +1635,24 @@ export default function App() {
     setGlobalSearchFocusNonce((n) => n + 1);
   }, []);
 
+  const publishCurrentBranch = useCallback(async () => {
+    if (!status?.workdir) return;
+    const client = createApi(status.workdir);
+    const remotes = await client.remotes();
+    if (!remotes.length) throw new Error("尚未配置远程仓库，请先添加 remote 后再发布分支");
+    const remote = remotes.length === 1 ? remotes[0].name : await chooseRemote(status.workdir, remotes);
+    await client.publishBranch(remote);
+    await reloadAfterWrite();
+    showToast("info", `已发布分支 ${status.branch} 到 ${remote}，并设置上游`);
+  }, [status?.workdir, status?.branch, chooseRemote, reloadAfterWrite, showToast]);
+
+
   // ---------------- 命令注册 ----------------
 
   const ctx: CommandContext = useMemo(
     () => ({
       repoPath,
+      publishBranch: publishCurrentBranch,
       hasChanges,
       refresh: refreshCtx,
       openDiff: (p: string) => {
@@ -2020,7 +1668,7 @@ export default function App() {
         openWorkdirDiffTab(p, area, fileStatus);
       },
       getCommitMessage: () => commitMessage,
-      setCommitMessage,
+      setCommitMessage: value => setCommitMessage(current => !value && current !== commitMessage ? current : value),
       showView: (v) => {
         setNav(v);
         if (v === "search") {
@@ -2067,6 +1715,7 @@ export default function App() {
     }),
     [
       repoPath,
+      publishCurrentBranch,
       hasChanges,
       refreshCtx,
       openWorkdirDiffTab,
@@ -2340,11 +1989,13 @@ export default function App() {
       try {
         await fn(...args);
         await reloadAfterCommit();
+        return true;
       } catch (e) {
         handleError(e);
         try {
           await reloadAfterCommit();
         } catch {}
+        return false;
       } finally {
         busyRef.current = false;
       }
@@ -2424,6 +2075,7 @@ export default function App() {
     await api.stageFile(path);
   });
   const loadConflictWorkspace = useCallback(async (initialPath?: string) => {
+    const request = ++conflictRequest.current;
     const files = status?.unstaged.filter((file) => file.status === "conflicted") ?? [];
     setConflictWorkspacePath(initialPath);
     setConflictWorkspaceOpen(true);
@@ -2437,13 +2089,15 @@ export default function App() {
     setConflictMergeError(null);
     try {
       const data = await Promise.all(files.map((file) => api.conflictMergeData(file.path)));
+      if (!api.isCurrent() || request !== conflictRequest.current) return;
       setConflictMergeData(data);
     } catch (error) {
+      if (!api.isCurrent() || request !== conflictRequest.current) return;
       setConflictMergeError(String(error));
     } finally {
-      setConflictMergeLoading(false);
+      if (api.isCurrent() && request === conflictRequest.current) setConflictMergeLoading(false);
     }
-  }, [status]);
+  }, [api, status]);
   const openConflictWorkspace = useCallback(async (path?: string) => {
     await loadConflictWorkspace(path);
   }, [loadConflictWorkspace]);
@@ -2452,26 +2106,34 @@ export default function App() {
       await api.applyConflictMerge(input);
       await refreshStatus(true);
     },
-    [refreshStatus],
+    [api, refreshStatus],
   );
   const onUnstageFile = withStaging(async (path: string) => {
     await api.unstageFile(path);
   });
   const onDiscardFile = withStaging(async (path: string, area: StageArea) => {
+    if (!status || !await confirmGitAction(status.workdir, "丢弃文件更改？", [path])) throw new ActionCancelledError();
     await api.discardFile(path, area);
   });
 
   const onStageHunk = withStaging(async (idx: number) => {
     if (!workdirSelection) return;
-    await api.stageHunk(workdirSelection.path, idx);
+    const token = (activeTabId ? tabPairs[activeTabId] : workdirPair)?.version_token;
+    if (!token) throw new Error("请先刷新差异再操作变更块");
+    await api.stageHunk(workdirSelection.path, idx, token);
   });
   const onUnstageHunk = withStaging(async (idx: number) => {
     if (!workdirSelection) return;
-    await api.unstageHunk(workdirSelection.path, idx);
+    const token = (activeTabId ? tabPairs[activeTabId] : workdirPair)?.version_token;
+    if (!token) throw new Error("请先刷新差异再操作变更块");
+    await api.unstageHunk(workdirSelection.path, idx, token);
   });
   const onDiscardHunk = withStaging(async (idx: number) => {
-    if (!workdirSelection) return;
-    await api.discardHunk(workdirSelection.path, idx);
+    if (!workdirSelection || !status) return;
+    if (!await confirmGitAction(status.workdir, "丢弃此变更块？", [workdirSelection.path], `仅丢弃当前显示的第 ${idx + 1} 个变更块。此操作无法撤销。`)) throw new ActionCancelledError();
+    const token = (activeTabId ? tabPairs[activeTabId] : workdirPair)?.version_token;
+    if (!token) throw new Error("请先刷新差异再操作变更块");
+    await api.discardHunk(workdirSelection.path, idx, token);
   });
 
   const doCommitWithMessage = withCommit(async (msg: string) => {
@@ -2543,7 +2205,7 @@ export default function App() {
       const res = await api.fetch(remote);
       showToast("info", res.stdout.trim() || "Fetch 完成");
     } finally {
-      setSyncLoading(false);
+      if (api.isCurrent()) setSyncLoading(false);
     }
   });
 
@@ -2553,29 +2215,32 @@ export default function App() {
       const res = await api.pull(remote);
       showToast("info", res.stdout.trim() || "Pull 成功");
     } finally {
-      setSyncLoading(false);
+      if (api.isCurrent()) setSyncLoading(false);
     }
   });
 
-  const onPush = withReload(async (remote?: string) => {
+
+  const onPush = withReload(async () => {
     setSyncLoading(true);
     try {
-      const res = await api.push(remote, undefined, true);
-      showToast("info", res.stdout.trim() || "Push 成功");
-    } finally {
-      setSyncLoading(false);
-    }
+      const current = await api.status();
+      if (current.needs_publish || !current.upstream) await publishCurrentBranch();
+      else {
+        const res = await api.push();
+        showToast("info", res.stdout.trim() || "Push 成功");
+      }
+    } finally { if (api.isCurrent()) setSyncLoading(false); }
   });
 
   const onSync = withReload(async () => {
     setSyncLoading(true);
     try {
+      const current = await api.status();
+      if (current.needs_publish || !current.upstream) { await publishCurrentBranch(); return; }
       const res = await api.sync();
       showToast("info", res.stdout.trim() || "同步完成");
-    } catch (e: any) {
-      showToast("error", `同步失败: ${e.message || String(e)}`);
     } finally {
-      setSyncLoading(false);
+      if (api.isCurrent()) setSyncLoading(false);
     }
   });
 
@@ -2691,7 +2356,7 @@ export default function App() {
     try {
       await api.windowToggleMaximize();
     } catch {}
-  }, []);
+  }, [api]);
 
   const handleTitlebarMouseDown = useCallback((e: React.MouseEvent) => {
     if (e.button !== 0) return;
@@ -2699,7 +2364,7 @@ export default function App() {
     if (e.detail === 1) {
       void api.windowStartDragging().catch(() => {});
     }
-  }, []);
+  }, [api]);
 
   // ---------------- 渲染 ----------------
 
@@ -2860,6 +2525,7 @@ export default function App() {
                     ? "border-l-[#0078d4] text-white"
                     : "border-l-transparent text-[#868686] hover:text-white"
                 }`}
+                aria-label={item.label}
                 title={tooltipText}
                 onClick={() => {
                   setNav(item.id);
@@ -2935,6 +2601,14 @@ export default function App() {
         {nav === "changes" && (
           <aside className="flex min-h-0 w-[320px] shrink-0 flex-col overflow-hidden bg-[#181818]">
             <SourceControlPanel
+              commitMessage={commitMessage}
+              onCommitMessageChange={setCommitMessage}
+              onCancelOperation={() => void api.cancelOperation().catch(handleError)}
+              onContinueOperation={() => void withReload(async () => { await api.continueOperation(); })()}
+              onAbortOperation={() => void withReload(async () => {
+                if (!status || !await confirmGitAction(status.workdir, "中止当前 Git 操作？")) throw new ActionCancelledError();
+                await api.abortOperation();
+              })()}
               status={status}
               loading={loading}
               selectedPath={
@@ -2988,10 +2662,11 @@ export default function App() {
                 await api.cleanUntracked();
                 await reloadAfterStaging();
               }}
-              onCommit={(msg) => void doCommitWithMessage(msg)}
+              onCommit={doCommitWithMessage}
               onCommitAndPush={async (msg) => {
-                await doCommitWithMessage(msg);
+                if (!await doCommitWithMessage(msg)) return false;
                 await onPush();
+                return true;
               }}
               onAmend={(msg) => void doAmendWithMessage(msg)}
               onStageAllAndCommit={async (msg) => {
@@ -3232,6 +2907,7 @@ export default function App() {
               {activeTab ? (
                 activeTab.kind === "preview" ? (
                   <FilePreviewPage
+                    refreshNonce={explorerRefreshNonce}
                     key={activeTab.id}
                     path={activeTab.path}
                     activeTab={activeTab}
@@ -3367,6 +3043,7 @@ export default function App() {
                   />
                 ) : nav === "files" ? (
                   <FilePreviewPage
+                    refreshNonce={explorerRefreshNonce}
                     path={null}
                     onOpenFileExternal={(p) => {
                       if (!repoPath) return;
@@ -3920,6 +3597,8 @@ export default function App() {
         </div>
       )}
 
+      {remotePicker}
+
       {/* 丢弃单个 Stash 确认弹窗 */}
       {deletingStashModal && (
         <div
@@ -4187,6 +3866,7 @@ export default function App() {
       {conflictWorkspaceOpen && (
         <Suspense fallback={<div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/65 text-[13px] text-[#cccccc]">正在打开冲突工作区…</div>}>
           <ConflictWorkspace
+            workspace={status?.workdir ?? ""}
             files={conflictMergeData}
             initialPath={conflictWorkspacePath}
             loading={conflictMergeLoading}
@@ -4235,12 +3915,9 @@ export default function App() {
           <button
             type="button"
             className="inline-flex h-full cursor-pointer items-center gap-1 border-none bg-transparent px-1.5 text-[11px] text-[#cccccc] transition-colors hover:bg-[#2a2d2e] hover:text-white disabled:cursor-wait disabled:opacity-70"
-            title={`点击同步变更 (Fetch, Pull & Push)${
-              status.ahead > 0 || status.behind > 0
-                ? ` · 待推送: ↑${status.ahead}, 待拉取: ↓${status.behind}`
-                : " · 仓库与远端已保持同步"
-            }`}
-            disabled={syncLoading}
+            aria-label={(status.needs_publish ?? status.upstream === null) ? "发布当前分支" : "同步当前分支"}
+            title={status.detached ? "请先创建或切换本地分支" : status.has_head === false ? "请先创建第一个提交" : (status.needs_publish ?? status.upstream === null) ? "当前分支尚未发布，点击发布并设置上游" : `点击同步变更 (Fetch, Pull & Push) · 待推送: ↑${status.ahead}, 待拉取: ↓${status.behind}`}
+            disabled={syncLoading || status.detached || status.has_head === false}
             onClick={() => void onSync()}
           >
             <RefreshCw
@@ -4248,7 +3925,7 @@ export default function App() {
               strokeWidth={1.75}
               className={syncLoading ? "animate-spin text-[#cccccc]" : ""}
             />
-            {status.ahead > 0 || status.behind > 0 ? (
+            {(status.needs_publish ?? status.upstream === null) && !status.detached ? <span>发布</span> : status.ahead > 0 || status.behind > 0 ? (
               <span className="inline-flex items-center gap-1 font-mono text-[10.5px] text-[#9d9d9d]">
                 {status.ahead > 0 && <span>↑{status.ahead}</span>}
                 {status.behind > 0 && <span>↓{status.behind}</span>}

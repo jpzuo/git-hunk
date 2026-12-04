@@ -7,7 +7,7 @@ use git2::Repository;
 
 use crate::git;
 use crate::history;
-use crate::model::{FileStatus, StageArea, MAX_PREVIEW_BYTES};
+use crate::model::{FileStatus, MAX_PREVIEW_BYTES, StageArea};
 
 fn init_repo(dir: &std::path::Path) -> Repository {
     let repo = Repository::init(dir).expect("init repo");
@@ -179,8 +179,8 @@ fn oversized_file_is_truncated() {
     assert!(pair.truncated, "超大文件应被截断");
     assert_eq!(pair.old_content, "", "截断时旧内容应为空");
     assert_eq!(pair.new_content, "", "截断时新内容应为空");
-    // 但仍然保留 hunks，前端可退化为补丁视图
-    assert!(!pair.hunks.is_empty(), "截断时仍应保留 hunks");
+    // Large-file protection must run before creating a potentially enormous patch.
+    assert!(pair.hunks.is_empty(), "大文件不得先生成全文补丁");
 }
 
 #[test]
@@ -235,7 +235,11 @@ fn empty_file_pair_is_handled() {
 fn workdir_untracked_file_pair() {
     let dir = tempdir("workdir-untracked");
     let repo = init_repo(&dir);
-    std::fs::write(workdir(&repo).join("untracked.txt"), "hello untracked\nsecond line\n").unwrap();
+    std::fs::write(
+        workdir(&repo).join("untracked.txt"),
+        "hello untracked\nsecond line\n",
+    )
+    .unwrap();
 
     let pair = git::read_workdir_file_pair(&repo, "untracked.txt", StageArea::Untracked).unwrap();
 
@@ -252,11 +256,19 @@ fn workdir_untracked_file_pair() {
 fn workdir_unstaged_and_staged_file_pair() {
     let dir = tempdir("workdir-unstaged");
     let repo = init_repo(&dir);
-    std::fs::write(workdir(&repo).join("code.rs"), "fn main() {\n    println!(\"old\");\n}\n").unwrap();
+    std::fs::write(
+        workdir(&repo).join("code.rs"),
+        "fn main() {\n    println!(\"old\");\n}\n",
+    )
+    .unwrap();
     commit_all(&repo, "init");
 
     // 修改工作区文件（unstaged）
-    std::fs::write(workdir(&repo).join("code.rs"), "fn main() {\n    println!(\"new\");\n}\n").unwrap();
+    std::fs::write(
+        workdir(&repo).join("code.rs"),
+        "fn main() {\n    println!(\"new\");\n}\n",
+    )
+    .unwrap();
 
     let unstaged_pair = git::read_workdir_file_pair(&repo, "code.rs", StageArea::Unstaged).unwrap();
     assert!(unstaged_pair.old_exists);

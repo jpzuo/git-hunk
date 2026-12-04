@@ -44,14 +44,17 @@ fn full_flow_open_diff_stage_commit() {
     let repo = init_repo(&dir);
 
     // 1. 初始提交
-    std::fs::write(workdir(&repo).join("app.rs"), "fn main() {\n    println!(\"v1\");\n}\n")
-        .unwrap();
+    std::fs::write(
+        workdir(&repo).join("app.rs"),
+        "fn main() {\n    println!(\"v1\");\n}\n",
+    )
+    .unwrap();
     commit_all(&repo, "init");
 
     let status = git::read_status(&repo).unwrap();
     assert!(status.staged.is_empty());
     assert!(status.unstaged.is_empty());
-    assert_eq!(status.branch.as_deref(), Some("master").or(Some("main")));
+    assert_eq!(status.branch.as_deref(), repo.head().unwrap().shorthand());
 
     // 2. 修改文件 → 出现在未暂存分组
     std::fs::write(
@@ -119,10 +122,8 @@ fn selective_staging_then_verify_index_content() {
     assert!(status.staged.iter().any(|f| f.path == "data.txt"));
     assert!(status.unstaged.iter().any(|f| f.path == "data.txt"));
 
-    let staged_diff =
-        git::read_file_diff(&repo, "data.txt", StageArea::Staged).unwrap();
-    let unstaged_diff =
-        git::read_file_diff(&repo, "data.txt", StageArea::Unstaged).unwrap();
+    let staged_diff = git::read_file_diff(&repo, "data.txt", StageArea::Staged).unwrap();
+    let unstaged_diff = git::read_file_diff(&repo, "data.txt", StageArea::Unstaged).unwrap();
 
     // 索引里应包含 A 与 C，工作区残留 B
     assert_eq!(
@@ -158,7 +159,10 @@ fn untracked_file_lifecycle() {
     assert_eq!(status.untracked.len(), 1);
     assert_eq!(status.untracked[0].path, "brand-new.txt");
     assert_eq!(status.untracked[0].status, FileStatus::Untracked);
-    assert!(status.untracked[0].additions > 0, "未跟踪文件应统计新增行数");
+    assert!(
+        status.untracked[0].additions > 0,
+        "未跟踪文件应统计新增行数"
+    );
 
     // 未跟踪文件也能拿到 hunk（合成）
     let diff = git::read_file_diff(&repo, "brand-new.txt", StageArea::Untracked).unwrap();
@@ -216,7 +220,9 @@ fn amend_rewrites_head_keeping_parent() {
     git::stage_all(&repo).unwrap();
     let res = git::amend(&repo, "second (amended)").unwrap();
 
-    let after = repo.find_commit(git2::Oid::from_str(&res.oid).unwrap()).unwrap();
+    let after = repo
+        .find_commit(git2::Oid::from_str(&res.oid).unwrap())
+        .unwrap();
     assert_eq!(after.message().unwrap().trim(), "second (amended)");
     assert_eq!(after.parent_count(), 1, "amend 后仍应只有一个父提交");
     assert_eq!(after.parent_id(0).unwrap(), before_parent, "父提交不变");
@@ -250,7 +256,11 @@ fn rename_is_reported_with_old_path() {
     std::fs::write(workdir(&repo).join("old.txt"), &big).unwrap();
     commit_all(&repo, "init");
 
-    std::fs::rename(workdir(&repo).join("old.txt"), workdir(&repo).join("new.txt")).unwrap();
+    std::fs::rename(
+        workdir(&repo).join("old.txt"),
+        workdir(&repo).join("new.txt"),
+    )
+    .unwrap();
     git::stage_all(&repo).unwrap();
 
     let status = git::read_status(&repo).unwrap();
@@ -289,7 +299,11 @@ fn test_batch_stage_unstage_discard_and_gitignore() {
     assert_eq!(status.staged.len(), 3);
 
     // 2. 批量取消暂存
-    git::unstage_paths(&repo, &["src/utils/a.txt".to_string(), "root.txt".to_string()]).unwrap();
+    git::unstage_paths(
+        &repo,
+        &["src/utils/a.txt".to_string(), "root.txt".to_string()],
+    )
+    .unwrap();
     let status = git::read_status(&repo).unwrap();
     assert_eq!(status.staged.len(), 1);
     assert_eq!(status.staged[0].path, "src/utils/b.txt");

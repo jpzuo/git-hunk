@@ -5,6 +5,8 @@ name: Build & Package
 # 也可直接推送 v* 标签，或用 workflow_dispatch 手动触发。
 
 on:
+  pull_request:
+    branches: [main]
   push:
     branches:
       - main
@@ -80,10 +82,17 @@ jobs:
           pnpm test
           pnpm build
 
+      - name: Install browser and system dependencies
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Run UI regression tests
+        run: pnpm test:merge-ui
+
       - name: Run Rust tests
         run: cargo test --manifest-path src-tauri/Cargo.toml --locked
 
   guard:
+    if: github.event_name != 'pull_request'
     name: Guard version & updater config
     needs: test
     runs-on: ubuntu-22.04

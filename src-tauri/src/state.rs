@@ -14,9 +14,7 @@ use std::time::Duration;
 
 use git2::Repository;
 
-use crate::catalog::{
-    discover_worktrees, extract_basename, force_remove_dir_all, normalize_path,
-};
+use crate::catalog::{discover_worktrees, extract_basename, force_remove_dir_all, normalize_path};
 use crate::error::{AppError, AppResult};
 use crate::git;
 use crate::model::{CatalogItemSummary, RepositoryCatalog, WorkspaceSummary};
@@ -89,7 +87,11 @@ impl WindowVisibilitySignal {
 
 pub struct AppState {
     manager: Mutex<WorkspaceManager>,
+    repo_gates: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    catalog_save_gate: Mutex<()>,
+    search_generations: Mutex<HashMap<(String, String), Arc<AtomicU64>>>,
     pub catalog: Mutex<RepositoryCatalog>,
+    pub catalog_warning: Mutex<Option<String>>,
     pub catalog_path: Mutex<Option<PathBuf>>,
     pub script_runner: crate::script_runner::ScriptRunnerManager,
     pub content_search_gen: Arc<AtomicU64>,
@@ -107,6 +109,10 @@ impl Default for AppState {
         let catalog = RepositoryCatalog::load_from_file(&path);
         Self {
             manager: Mutex::new(WorkspaceManager::default()),
+            repo_gates: Mutex::new(HashMap::new()),
+            catalog_save_gate: Mutex::new(()),
+            search_generations: Mutex::new(HashMap::new()),
+            catalog_warning: Mutex::new(None),
             catalog: Mutex::new(catalog),
             catalog_path: Mutex::new(Some(path)),
             script_runner: crate::script_runner::ScriptRunnerManager::default(),
@@ -132,6 +138,10 @@ impl AppState {
     pub fn new_with_catalog(catalog: RepositoryCatalog, path: Option<PathBuf>) -> Self {
         Self {
             manager: Mutex::new(WorkspaceManager::default()),
+            repo_gates: Mutex::new(HashMap::new()),
+            catalog_save_gate: Mutex::new(()),
+            search_generations: Mutex::new(HashMap::new()),
+            catalog_warning: Mutex::new(None),
             catalog: Mutex::new(catalog),
             catalog_path: Mutex::new(path),
             script_runner: crate::script_runner::ScriptRunnerManager::default(),
@@ -150,6 +160,43 @@ impl AppState {
 
     pub fn is_exit_allowed(&self) -> bool {
         self.allow_exit.load(Ordering::SeqCst)
+    }
+
+    pub fn workspace_path(&self, path: &str) -> AppResult<PathBuf> {
+        let norm = normalize_path(path);
+        let manager = self
+            .manager
+            .lock()
+            .map_err(|_| AppError::State("state poisoned".into()))?;
+        let entry = manager
+            .workspaces
+            .values()
+            .find(|entry| normalize_path(&entry.path) == norm)
+            .ok_or(AppError::NoRepo)?;
+        Ok(entry
+            .repo
+            .workdir()
+            .unwrap_or_else(|| entry.repo.path())
+            .to_path_buf())
+    }
+
+    pub fn workspace_gate(&self, path: &str) -> AppResult<Arc<Mutex<()>>> {
+        let mut gates = self
+            .repo_gates
+            .lock()
+            .map_err(|_| AppError::State("state poisoned".into()))?;
+        Ok(gates.entry(normalize_path(path)).or_default().clone())
+    }
+
+    pub fn search_generation(&self, workspace: &str, kind: &str) -> AppResult<Arc<AtomicU64>> {
+        let mut generations = self
+            .search_generations
+            .lock()
+            .map_err(|_| AppError::State("state poisoned".into()))?;
+        Ok(generations
+            .entry((normalize_path(workspace), kind.to_string()))
+            .or_default()
+            .clone())
     }
 
     pub fn next_content_search_token(&self) -> u64 {
@@ -255,7 +302,11 @@ impl AppState {
         if let Ok(mut cat) = self.catalog.lock() {
             cat.touch_repo(&norm_path, None, resolved_group);
         }
-        let _ = self.save_catalog();
+        if let Err(error) = self.save_catalog() {
+            if let Ok(mut warning) = self.catalog_warning.lock() {
+                *warning = Some(format!("仓库已打开，但清单保存失败: {error}"));
+            }
+        }
 
         Ok(())
     }
@@ -266,10 +317,7 @@ impl AppState {
         let Ok(guard) = self.manager.lock() else {
             return false;
         };
-        guard
-            .workspaces
-            .keys()
-            .any(|k| normalize_path(k) == norm)
+        guard.workspaces.keys().any(|k| normalize_path(k) == norm)
     }
 
     /// 切换当前活跃工作区
@@ -298,6 +346,14 @@ impl AppState {
 
     /// 关闭指定工作区。如果关闭的是当前活跃工作区，返回新的活跃工作区路径（若有）。
     pub fn close_workspace(&self, raw_path: &str) -> AppResult<Option<String>> {
+        let gate = self.workspace_gate(raw_path)?;
+        let _write = gate
+            .lock()
+            .map_err(|_| AppError::State("repository lock poisoned".into()))?;
+        self.close_workspace_inner(raw_path)
+    }
+
+    fn close_workspace_inner(&self, raw_path: &str) -> AppResult<Option<String>> {
         let norm = normalize_path(raw_path);
         let next_active = {
             let mut guard = self
@@ -321,6 +377,12 @@ impl AppState {
             guard.active_path.clone()
         };
 
+        for kind in ["history", "file", "content"] {
+            if let Ok(generation) = self.search_generation(raw_path, kind) {
+                generation.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+        crate::history::close_readers(raw_path);
         self.script_runner.stop_for_workdir(raw_path);
         Ok(next_active)
     }
@@ -350,7 +412,10 @@ impl AppState {
     }
 
     /// 在当前活跃仓库上执行可变闭包。
-    pub fn with_repo_mut<T>(&self, f: impl FnOnce(&mut Repository) -> AppResult<T>) -> AppResult<T> {
+    pub fn with_repo_mut<T>(
+        &self,
+        f: impl FnOnce(&mut Repository) -> AppResult<T>,
+    ) -> AppResult<T> {
         let mut guard = self
             .manager
             .lock()
@@ -448,7 +513,8 @@ impl AppState {
             let is_active = active == Some(path.as_str());
             let norm_p = normalize_path(&path);
             let (alias, cat_group) = meta_map.get(&norm_p).cloned().unwrap_or((None, None));
-            let group_owned = cat_group.unwrap_or_else(|| crate::catalog::resolve_project_name(&norm_p));
+            let group_owned =
+                cat_group.unwrap_or_else(|| crate::catalog::resolve_project_name(&norm_p));
 
             if let Ok(repo) = Repository::open(&open_target) {
                 list.push(summarize_fn(
@@ -486,7 +552,17 @@ impl AppState {
     /// 在应用启动完成后绑定正式的应用配置路径
     pub fn init_catalog_path(&self, app: &tauri::AppHandle) {
         let path = crate::catalog::resolve_catalog_path(Some(app));
+        let invalid = path.exists()
+            && std::fs::read_to_string(&path)
+                .ok()
+                .and_then(|text| serde_json::from_str::<RepositoryCatalog>(&text).ok())
+                .is_none();
         let cat = RepositoryCatalog::load_from_file(&path);
+        if invalid {
+            if let Ok(mut warning) = self.catalog_warning.lock() {
+                *warning = Some("仓库清单读取失败：已保留损坏文件，并尝试从上一份有效备份恢复。请检查仓库分组。".into());
+            }
+        }
         if let Ok(mut c) = self.catalog.lock() {
             *c = cat;
         }
@@ -497,6 +573,10 @@ impl AppState {
 
     /// 保存仓库清单至配置文件（拷贝快照后在无锁状态下写盘）
     pub fn save_catalog(&self) -> AppResult<()> {
+        let _save = self
+            .catalog_save_gate
+            .lock()
+            .map_err(|_| AppError::State("catalog save lock poisoned".into()))?;
         let snapshot = {
             let cat = self
                 .catalog
@@ -524,11 +604,8 @@ impl AppState {
                 .manager
                 .lock()
                 .map_err(|_| AppError::State("state poisoned".into()))?;
-            let open_norms: HashSet<String> = mgr
-                .workspaces
-                .keys()
-                .map(|k| normalize_path(k))
-                .collect();
+            let open_norms: HashSet<String> =
+                mgr.workspaces.keys().map(|k| normalize_path(k)).collect();
             let active_norm = mgr.active_path.as_ref().map(|p| normalize_path(p));
             (open_norms, active_norm)
         };
@@ -627,9 +704,23 @@ impl AppState {
     /// 从仓库清单中移除（可选是否连同硬盘物理文件一同删除）
     pub fn remove_catalog_repo(&self, raw_path: &str, delete_disk_files: bool) -> AppResult<()> {
         let norm_path = normalize_path(raw_path);
+        let gate = self.workspace_gate(&norm_path)?;
+        let _write = gate
+            .lock()
+            .map_err(|_| AppError::State("repository lock poisoned".into()))?;
+        if !self
+            .catalog
+            .lock()
+            .map_err(|_| AppError::State("catalog poisoned".into()))?
+            .repos
+            .iter()
+            .any(|entry| entry.path == norm_path)
+        {
+            return Err(AppError::InvalidPath("仓库不在管理清单中，取消删除".into()));
+        }
 
         // 1. 若当前在多工作区 Tab 或内存中打开，先彻底关闭以释放 git2 句柄与文件监视
-        let _ = self.close_workspace(&norm_path);
+        let _ = self.close_workspace_inner(&norm_path);
 
         // 2. 若请求删除物理磁盘文件
         if delete_disk_files {
@@ -648,8 +739,7 @@ impl AppState {
             // 物理删除目录（若依然存在）
             let p = PathBuf::from(&norm_path);
             if p.exists() {
-                force_remove_dir_all(&p)
-                    .map_err(|e| AppError::Io(e))?;
+                force_remove_dir_all(&p).map_err(|e| AppError::Io(e))?;
             }
         }
 
@@ -701,7 +791,11 @@ impl AppState {
     }
 
     /// 批量导入仓库的关联工作树到指定分组
-    pub fn import_worktrees_to_group(&self, repo_path: &str, target_group: &str) -> AppResult<usize> {
+    pub fn import_worktrees_to_group(
+        &self,
+        repo_path: &str,
+        target_group: &str,
+    ) -> AppResult<usize> {
         let worktrees = discover_worktrees(repo_path)?;
         let count = worktrees.len();
         {

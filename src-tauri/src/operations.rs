@@ -5,10 +5,8 @@
 //! - 检出、Stash 应用、网络操作（Push/Pull/Fetch）统一走系统 `git` CLI，
 //!   以无缝承载用户的系统凭据助手（GCM）、SSH 密钥与环境变量。
 
-use std::io::Read as _;
 use std::path::Path;
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use git2::{BranchType, ObjectType, Oid, Repository};
 
@@ -38,83 +36,7 @@ pub fn run_git_cli_with_timeout<P: AsRef<Path>>(
     args: &[&str],
     timeout: Duration,
 ) -> AppResult<SyncResult> {
-    let mut cmd = Command::new("git");
-    cmd.current_dir(workdir.as_ref())
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
-    }
-
-    for arg in args {
-        cmd.arg(arg);
-    }
-
-    let mut child = cmd.spawn()?;
-    let out_pipe = child.stdout.take();
-    let err_pipe = child.stderr.take();
-
-    let out_handle = std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        if let Some(mut r) = out_pipe {
-            let _ = r.read_to_end(&mut buf);
-        }
-        buf
-    });
-    let err_handle = std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        if let Some(mut r) = err_pipe {
-            let _ = r.read_to_end(&mut buf);
-        }
-        buf
-    });
-
-    let started = Instant::now();
-    let status = loop {
-        match child.try_wait()? {
-            Some(st) => break st,
-            None => {
-                if started.elapsed() >= timeout {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    let _ = out_handle.join();
-                    let _ = err_handle.join();
-                    let subcmd = args.first().copied().unwrap_or("command");
-                    return Err(AppError::State(format!(
-                        "git {subcmd} 执行超时（超过 {} 秒），请检查网络连接或凭据配置",
-                        timeout.as_secs()
-                    )));
-                }
-                std::thread::sleep(Duration::from_millis(25));
-            }
-        }
-    };
-
-    let stdout_bytes = out_handle.join().unwrap_or_default();
-    let stderr_bytes = err_handle.join().unwrap_or_default();
-    let stdout = String::from_utf8_lossy(&stdout_bytes).to_string();
-    let stderr = String::from_utf8_lossy(&stderr_bytes).to_string();
-
-    if !status.success() {
-        let err_msg = if !stderr.trim().is_empty() {
-            stderr.trim().to_string()
-        } else if !stdout.trim().is_empty() {
-            stdout.trim().to_string()
-        } else {
-            format!("git command failed with exit code: {:?}", status.code())
-        };
-        return Err(AppError::State(err_msg));
-    }
-
-    Ok(SyncResult {
-        success: true,
-        stdout,
-        stderr,
-    })
+    crate::process::run_git(workdir.as_ref(), args, timeout)
 }
 
 // ---------------------------------------------------------------------------
@@ -129,10 +51,7 @@ pub fn list_branches(repo: &Repository) -> AppResult<Vec<BranchInfo>> {
     for entry in branches {
         let (branch, branch_type) = entry?;
         let is_remote = branch_type == BranchType::Remote;
-        let name = branch
-            .name()?
-            .unwrap_or("")
-            .to_string();
+        let name = branch.name()?.unwrap_or("").to_string();
 
         let is_head = branch.is_head();
 
@@ -300,7 +219,9 @@ pub fn resolve_default_remote(repo: &Repository, remote: Option<&str>) -> AppRes
     if let Some(first) = remotes.get(0) {
         return Ok(first.to_string());
     }
-    Err(AppError::State("当前仓库尚未配置任何远程仓库 (git remote)".into()))
+    Err(AppError::State(
+        "当前仓库尚未配置任何远程仓库 (git remote)".into(),
+    ))
 }
 
 /// 删除分支（可选同时删除对应远程分支）
@@ -332,10 +253,17 @@ pub fn delete_branch(
 
     // 2. 若勾选删除远程分支
     if let Some((remote_name, remote_branch_name)) = remote_target {
-        match run_git_cli_network(workdir, &["push", &remote_name, "--delete", &remote_branch_name]) {
+        match run_git_cli_network(
+            workdir,
+            &["push", &remote_name, "--delete", &remote_branch_name],
+        ) {
             Ok(remote_res) => {
-                let stdout = format!("{}\n{}", local_res.stdout, remote_res.stdout).trim().to_string();
-                let stderr = format!("{}\n{}", local_res.stderr, remote_res.stderr).trim().to_string();
+                let stdout = format!("{}\n{}", local_res.stdout, remote_res.stdout)
+                    .trim()
+                    .to_string();
+                let stderr = format!("{}\n{}", local_res.stderr, remote_res.stderr)
+                    .trim()
+                    .to_string();
                 Ok(SyncResult {
                     success: true,
                     stdout,
@@ -423,40 +351,40 @@ pub fn undo_commit(repo: &Repository) -> AppResult<SyncResult> {
 /// 同步变更 (Fetch -> Pull --rebase -> Push)
 pub fn sync(repo: &Repository) -> AppResult<SyncResult> {
     let workdir = repo.workdir().ok_or(AppError::NoRepo)?;
-    // 1. fetch
-    let fetch_res = run_git_cli_network(workdir, &["fetch", "--all", "--prune"]).unwrap_or_else(|_| SyncResult {
-        success: false,
-        stdout: String::new(),
-        stderr: String::new(),
-    });
-    // 2. pull --rebase
-    let pull_res = run_git_cli_network(workdir, &["pull", "--rebase"]).unwrap_or_else(|_| SyncResult {
-        success: false,
-        stdout: String::new(),
-        stderr: String::new(),
-    });
-    // 3. push
-    let push_res = match run_git_cli_network(workdir, &["push"]) {
-        Ok(res) => res,
-        Err(err) => {
-            if let Ok(head) = repo.head() {
-                if let Some(branch_name) = head.shorthand() {
-                    let remote = resolve_default_remote(repo, None).unwrap_or_else(|_| "origin".into());
-                    run_git_cli_network(workdir, &["push", "-u", &remote, branch_name])?
-                } else {
-                    return Err(err);
-                }
-            } else {
-                return Err(err);
-            }
-        }
-    };
-    let stdout = format!("{}\n{}\n{}", fetch_res.stdout, pull_res.stdout, push_res.stdout)
-        .trim()
-        .to_string();
-    let stderr = format!("{}\n{}\n{}", fetch_res.stderr, pull_res.stderr, push_res.stderr)
-        .trim()
-        .to_string();
+    let fetch_res = run_git_cli_network(workdir, &["fetch", "--all", "--prune"])
+        .map_err(|e| AppError::State(format!("同步在 fetch 阶段停止: {e}")))?;
+    let pull_res = run_git_cli_network(workdir, &["pull", "--rebase"]).map_err(|e| {
+        AppError::State(format!("fetch 已完成；同步在 pull --rebase 阶段停止: {e}"))
+    })?;
+    let branch = repo.head()?.peel_to_commit()?;
+    drop(branch);
+    let head = repo.head()?;
+    let name = head
+        .shorthand()
+        .ok_or_else(|| AppError::State("detached HEAD 无法同步".into()))?;
+    let has_upstream = repo
+        .find_branch(name, BranchType::Local)?
+        .upstream()
+        .is_ok();
+    let push_res = if has_upstream {
+        run_git_cli_network(workdir, &["push"])
+    } else {
+        let remote = resolve_default_remote(repo, None)?;
+        run_git_cli_network(workdir, &["push", "-u", &remote, name])
+    }
+    .map_err(|e| AppError::State(format!("fetch/pull 已完成；同步在 push 阶段停止: {e}")))?;
+    let stdout = format!(
+        "{}\n{}\n{}",
+        fetch_res.stdout, pull_res.stdout, push_res.stdout
+    )
+    .trim()
+    .to_string();
+    let stderr = format!(
+        "{}\n{}\n{}",
+        fetch_res.stderr, pull_res.stderr, push_res.stderr
+    )
+    .trim()
+    .to_string();
     Ok(SyncResult {
         success: true,
         stdout,
@@ -487,8 +415,12 @@ pub fn discard_all_changes(repo: &Repository) -> AppResult<SyncResult> {
     let clean_res = run_git_cli(workdir, &["clean", "-fd"])?;
     Ok(SyncResult {
         success: true,
-        stdout: format!("{}\n{}", reset_res.stdout, clean_res.stdout).trim().to_string(),
-        stderr: format!("{}\n{}", reset_res.stderr, clean_res.stderr).trim().to_string(),
+        stdout: format!("{}\n{}", reset_res.stdout, clean_res.stdout)
+            .trim()
+            .to_string(),
+        stderr: format!("{}\n{}", reset_res.stderr, clean_res.stderr)
+            .trim()
+            .to_string(),
     })
 }
 
@@ -517,6 +449,36 @@ pub fn abort_cherry_pick(repo: &Repository) -> AppResult<SyncResult> {
 }
 
 /// Push 本地提交到远端
+pub fn needs_publish(repo: &Repository) -> bool {
+    if repo.head_detached().unwrap_or(false) {
+        return false;
+    }
+    let Ok(head) = repo.head() else {
+        return true;
+    };
+    let Some(name) = head.shorthand() else {
+        return true;
+    };
+    let Ok(upstream) = repo
+        .find_branch(name, BranchType::Local)
+        .and_then(|branch| branch.upstream())
+    else {
+        return true;
+    };
+    let Some(reference) = upstream.get().name() else {
+        return true;
+    };
+    let Ok(remotes) = repo.remotes() else {
+        return true;
+    };
+    // A new feature branch can still be tracking origin/main. With Git's
+    // default "simple" policy, that is not a published feature branch.
+    !remotes
+        .iter()
+        .flatten()
+        .any(|remote| reference == format!("refs/remotes/{remote}/{name}"))
+}
+
 pub fn push(
     repo: &Repository,
     remote: Option<&str>,
@@ -524,6 +486,12 @@ pub fn push(
     set_upstream: bool,
     force: bool,
 ) -> AppResult<SyncResult> {
+    if needs_publish(repo) {
+        if force {
+            return Err(AppError::State("请先发布当前分支，再进行强制推送".into()));
+        }
+        return publish_branch(repo, remote);
+    }
     let workdir = repo.workdir().ok_or(AppError::NoRepo)?;
     let mut args = vec!["push"];
     if set_upstream {
@@ -555,10 +523,7 @@ pub fn list_stashes(repo: &mut Repository) -> AppResult<Vec<StashInfo>> {
     let mut list = Vec::with_capacity(raw_stashes.len());
     for (index, name, oid) in raw_stashes {
         let (summary, timestamp) = if let Ok(c) = repo.find_commit(oid) {
-            (
-                c.summary().unwrap_or("").to_string(),
-                c.time().seconds(),
-            )
+            (c.summary().unwrap_or("").to_string(), c.time().seconds())
         } else {
             (name.clone(), 0)
         };
@@ -627,11 +592,7 @@ pub fn stash_clear(repo: &Repository) -> AppResult<SyncResult> {
 }
 
 /// 基于指定的 Stash 创建并切换到新分支 (Branch from Stash)
-pub fn stash_branch(
-    repo: &Repository,
-    branch_name: &str,
-    index: usize,
-) -> AppResult<SyncResult> {
+pub fn stash_branch(repo: &Repository, branch_name: &str, index: usize) -> AppResult<SyncResult> {
     let workdir = repo.workdir().ok_or(AppError::NoRepo)?;
     let spec = format!("stash@{{{index}}}");
     run_git_cli(workdir, &["stash", "branch", branch_name, &spec])
@@ -775,4 +736,78 @@ pub fn push_all_tags(repo: &Repository, remote: Option<&str>) -> AppResult<SyncR
 pub fn checkout_tag(repo: &Repository, name: &str) -> AppResult<SyncResult> {
     let workdir = repo.workdir().ok_or(AppError::NoRepo)?;
     run_git_cli(workdir, &["checkout", name])
+}
+
+pub fn repository_operation(repo: &Repository) -> Option<String> {
+    use git2::RepositoryState::*;
+    match repo.state() {
+        Clean => None,
+        Merge => Some("merge"),
+        Rebase | RebaseInteractive | RebaseMerge | ApplyMailboxOrRebase | ApplyMailbox => {
+            Some("rebase")
+        }
+        CherryPick | CherryPickSequence => Some("cherry_pick"),
+        Revert | RevertSequence => Some("revert"),
+        Bisect => Some("bisect"),
+    }
+    .map(str::to_owned)
+}
+
+pub fn continue_operation(repo: &Repository) -> AppResult<SyncResult> {
+    let workdir = repo.workdir().ok_or(AppError::NoRepo)?;
+    if repo.index()?.has_conflicts() {
+        return Err(AppError::State("请先解决并暂存所有冲突文件".into()));
+    }
+    match repository_operation(repo).as_deref() {
+        Some("merge") => run_git_cli(workdir, &["commit", "--no-edit"]),
+        Some("rebase") => run_git_cli(workdir, &["rebase", "--continue"]),
+        Some("cherry_pick") => run_git_cli(workdir, &["cherry-pick", "--continue"]),
+        Some("revert") => run_git_cli(workdir, &["revert", "--continue"]),
+        _ => Err(AppError::State("当前没有可以继续的 Git 操作".into())),
+    }
+}
+
+pub fn abort_operation(repo: &Repository) -> AppResult<SyncResult> {
+    let command = match repository_operation(repo).as_deref() {
+        Some("merge") => "merge",
+        Some("rebase") => "rebase",
+        Some("cherry_pick") => "cherry-pick",
+        Some("revert") => "revert",
+        _ => return Err(AppError::State("当前没有可以中止的 Git 操作".into())),
+    };
+    run_git_cli(
+        repo.workdir().ok_or(AppError::NoRepo)?,
+        &[command, "--abort"],
+    )
+}
+
+pub fn publish_branch(repo: &Repository, remote: Option<&str>) -> AppResult<SyncResult> {
+    if repo.head_detached()? {
+        return Err(AppError::State(
+            "当前处于 detached HEAD，请先创建或切换本地分支".into(),
+        ));
+    }
+    let head = repo
+        .head()
+        .map_err(|_| AppError::State("请先创建第一个提交，再发布分支".into()))?;
+    let branch = head
+        .shorthand()
+        .ok_or_else(|| AppError::State("没有可发布的本地分支".into()))?;
+    let remotes = repo.remotes()?;
+    let target = match remote {
+        Some(remote) => remote.to_string(),
+        None if remotes.len() == 1 => remotes.get(0).unwrap().to_string(),
+        None if remotes.is_empty() => {
+            return Err(AppError::State(
+                "尚未配置远程仓库，请先添加 remote 后再发布分支".into(),
+            ));
+        }
+        None => return Err(AppError::State("存在多个远程仓库，请选择发布目标".into())),
+    };
+    repo.find_remote(&target)?;
+    let refspec = format!("HEAD:refs/heads/{branch}");
+    run_git_cli_network(
+        repo.workdir().ok_or(AppError::NoRepo)?,
+        &["push", "--set-upstream", &target, &refspec],
+    )
 }

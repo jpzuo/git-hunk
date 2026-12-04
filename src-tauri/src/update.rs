@@ -33,9 +33,13 @@ pub struct UpdateInfo {
 #[serde(tag = "event", content = "data")]
 pub enum UpdateProgress {
     #[serde(rename_all = "camelCase")]
-    Started { content_length: Option<u64> },
+    Started {
+        content_length: Option<u64>,
+    },
     #[serde(rename_all = "camelCase")]
-    Progress { chunk_length: usize },
+    Progress {
+        chunk_length: usize,
+    },
     Finished,
 }
 
@@ -122,7 +126,8 @@ pub async fn update_install(
     app.restart();
     // Windows 上 app 仅在此处未被使用，显式引用以避免 unused 告警。
     #[cfg(windows)]
-    let _ = &app;
-
-    Ok(())
+    {
+        let _ = &app;
+        Ok(())
+    }
 }

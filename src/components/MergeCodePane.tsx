@@ -45,6 +45,7 @@ export function MergeCodePane({ value, path, compare, editable = false, locked =
   const current = useRef({ onChange, onScroll });
   current.current = { onChange, onScroll };
   const syncing = useRef(false);
+  const applyingValue = useRef(false);
   const permission = useRef(new Compartment());
   useLayoutEffect(() => {
     if (!host.current) return;
@@ -54,7 +55,7 @@ export function MergeCodePane({ value, path, compare, editable = false, locked =
         basicSetup, syntax.field, alignment.field,
         permission.current.of([EditorState.readOnly.of(!editable || locked), EditorView.editable.of(editable && !locked)]),
         EditorView.updateListener.of(update => {
-          if (update.docChanged && editable) current.current.onChange?.(update.state.doc.toString());
+          if (update.docChanged && editable && !applyingValue.current) current.current.onChange?.(update.state.doc.toString());
         }),
         EditorView.domEventHandlers({ scroll: (_event, editor) => {
           if (!syncing.current) current.current.onScroll({ origin: pane, top: editor.scrollDOM.scrollTop, left: editor.scrollDOM.scrollLeft });
@@ -85,7 +86,11 @@ export function MergeCodePane({ value, path, compare, editable = false, locked =
     const view = viewRef.current;
     if (!view) return;
     const normalized = value.replace(/\r\n/g, "\n");
-    if (view.state.doc.toString() !== normalized) view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: normalized } });
+    if (view.state.doc.toString() !== normalized) {
+      applyingValue.current = true;
+      try { view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: normalized } }); }
+      finally { applyingValue.current = false; }
+    }
     const doc = view.state.doc;
     const decorations: ReturnType<ReturnType<typeof Decoration.mark>["range"]>[] = [];
     for (const spacer of layout.spacers[pane]) {

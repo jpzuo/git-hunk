@@ -11,7 +11,8 @@ fn init_repo(dir: &std::path::Path, user: &str) -> Repository {
     {
         let mut cfg = repo.config().expect("config");
         cfg.set_str("user.name", user).unwrap();
-        cfg.set_str("user.email", &format!("{user}@example.com")).unwrap();
+        cfg.set_str("user.email", &format!("{user}@example.com"))
+            .unwrap();
     }
     repo
 }
@@ -26,10 +27,7 @@ fn tempdir(tag: &str) -> std::path::PathBuf {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    let dir = base.join(format!(
-        "git-hunk-ws-{tag}-{}-{nanos}",
-        std::process::id()
-    ));
+    let dir = base.join(format!("git-hunk-ws-{tag}-{}-{nanos}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
@@ -44,11 +42,23 @@ fn test_multi_workspace_lifecycle() {
     let repo_b = init_repo(&dir_b, "UserB");
     let repo_c = init_repo(&dir_c, "UserC");
 
-    let path_a = repo_a.workdir().unwrap().to_string_lossy().replace('\\', "/");
-    let path_b = repo_b.workdir().unwrap().to_string_lossy().replace('\\', "/");
-    let path_c = repo_c.workdir().unwrap().to_string_lossy().replace('\\', "/");
+    let path_a = repo_a
+        .workdir()
+        .unwrap()
+        .to_string_lossy()
+        .replace('\\', "/");
+    let path_b = repo_b
+        .workdir()
+        .unwrap()
+        .to_string_lossy()
+        .replace('\\', "/");
+    let path_c = repo_c
+        .workdir()
+        .unwrap()
+        .to_string_lossy()
+        .replace('\\', "/");
 
-    let state = AppState::default();
+    let state = AppState::new_with_catalog(Default::default(), None);
 
     // 1. 依次打开三个工作区
     state.open_workspace(path_a.clone(), repo_a).unwrap();
@@ -102,15 +112,25 @@ fn test_multi_workspace_isolation() {
     git::stage_all(&repo_2).unwrap();
     git::commit(&repo_2, "init 2").unwrap();
 
-    let path_1 = repo_1.workdir().unwrap().to_string_lossy().replace('\\', "/");
-    let path_2 = repo_2.workdir().unwrap().to_string_lossy().replace('\\', "/");
+    let path_1 = repo_1
+        .workdir()
+        .unwrap()
+        .to_string_lossy()
+        .replace('\\', "/");
+    let path_2 = repo_2
+        .workdir()
+        .unwrap()
+        .to_string_lossy()
+        .replace('\\', "/");
 
-    let state = AppState::default();
+    let state = AppState::new_with_catalog(Default::default(), None);
     state.open_workspace(path_1.clone(), repo_1).unwrap();
     state.open_workspace(path_2.clone(), repo_2).unwrap();
 
     // 在当前活跃工作区 repo 2 上创建分支
-    state.with_repo(|r| create_branch(r, "branch-only-in-2", None)).unwrap();
+    state
+        .with_repo(|r| create_branch(r, "branch-only-in-2", None))
+        .unwrap();
 
     // 验证 repo 2 存在该分支
     let branches_2 = state.with_repo(list_branches).unwrap();
@@ -124,7 +144,7 @@ fn test_multi_workspace_isolation() {
 
 #[test]
 fn state_no_lock_inversion_stress() {
-    use std::sync::{mpsc, Arc};
+    use std::sync::{Arc, mpsc};
     use std::time::Duration;
 
     let dir_1 = tempdir("stress-1");
@@ -140,8 +160,16 @@ fn state_no_lock_inversion_stress() {
     git::stage_all(&repo_2).unwrap();
     git::commit(&repo_2, "c2").unwrap();
 
-    let path_1 = repo_1.workdir().unwrap().to_string_lossy().replace('\\', "/");
-    let path_2 = repo_2.workdir().unwrap().to_string_lossy().replace('\\', "/");
+    let path_1 = repo_1
+        .workdir()
+        .unwrap()
+        .to_string_lossy()
+        .replace('\\', "/");
+    let path_2 = repo_2
+        .workdir()
+        .unwrap()
+        .to_string_lossy()
+        .replace('\\', "/");
 
     let state = Arc::new(AppState::new_with_catalog(
         crate::model::RepositoryCatalog::default(),
@@ -161,7 +189,10 @@ fn state_no_lock_inversion_stress() {
                 let target = if (i + worker_idx) % 2 == 0 { &p1 } else { &p2 };
                 let _ = st.switch_workspace(target);
                 let _ = st.list_summaries(|path, orig, alias, group, is_active, r| {
-                    let branch = r.head().ok().and_then(|h| h.shorthand().map(|s| s.to_string()));
+                    let branch = r
+                        .head()
+                        .ok()
+                        .and_then(|h| h.shorthand().map(|s| s.to_string()));
                     crate::model::WorkspaceSummary {
                         path: path.to_string(),
                         name: alias.unwrap_or(orig).to_string(),

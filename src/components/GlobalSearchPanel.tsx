@@ -17,7 +17,7 @@ import {
   Square,
   X,
 } from "lucide-react";
-import { api } from "../api";
+import { createApi } from "../api";
 import { FileTypeIcon } from "./FileIcon";
 import { IconButton } from "./IconButton";
 import type {
@@ -120,6 +120,7 @@ export const GlobalSearchPanel = React.memo(function GlobalSearchPanel({
   onSelectMatch,
   onCopyPath,
 }: Props) {
+  const api = useMemo(() => createApi(workdir), [workdir]);
   const inputRef = useRef<HTMLInputElement>(null);
   const seqRef = useRef(0);
   const debounceRef = useRef<number | null>(null);
@@ -193,7 +194,7 @@ export const GlobalSearchPanel = React.memo(function GlobalSearchPanel({
           exclude_pattern: state.excludePattern.trim() || undefined,
           use_ignore_files: state.useIgnoreFiles,
         });
-        if (reqSeq !== seqRef.current) return;
+        if (!api.isCurrent() || reqSeq !== seqRef.current) return;
         setResult(res);
         setLastExecutedKey(key);
         setDismissedFiles(new Set());
@@ -204,7 +205,7 @@ export const GlobalSearchPanel = React.memo(function GlobalSearchPanel({
           setCollapsedFiles(new Set());
         }
       } catch (e) {
-        if (reqSeq !== seqRef.current) return;
+        if (!api.isCurrent() || reqSeq !== seqRef.current) return;
         setErrorMsg(String(e));
         setResult(null);
       } finally {
@@ -213,7 +214,7 @@ export const GlobalSearchPanel = React.memo(function GlobalSearchPanel({
         }
       }
     },
-    [workdir],
+    [api, workdir],
   );
 
   // 工作区切换或条件变化时的防抖检索
@@ -379,7 +380,7 @@ export const GlobalSearchPanel = React.memo(function GlobalSearchPanel({
       query: "",
     });
     inputRef.current?.focus();
-  }, [onSearchStateChange, searchState]);
+  }, [api, onSearchStateChange, searchState]);
 
   const handleStopSearch = useCallback(() => {
     if (debounceRef.current !== null) {
@@ -389,7 +390,7 @@ export const GlobalSearchPanel = React.memo(function GlobalSearchPanel({
     seqRef.current += 1;
     setLoading(false);
     void api.cancelContentSearch().catch(() => {});
-  }, []);
+  }, [api]);
 
   const handleKeyDownTree = useCallback(
     (e: React.KeyboardEvent<HTMLDivElement>) => {
