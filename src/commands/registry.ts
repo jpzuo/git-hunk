@@ -7,12 +7,25 @@
  */
 
 import type { ReactNode } from "react";
+import type { BranchActionMode, FileAction, GitFileTarget, GitHunkTarget, RepoStatus, RemoteAction } from "../types";
 import { confirmGitCommand } from "./confirmation";
 
 export interface CommandContext {
   /** 当前打开的仓库（未打开时为 null）。 */
   repoPath: string | null;
+  status?: RepoStatus | null;
+  /** null 表示尚未读取完成。 */
+  stashCount?: number | null;
+  operationRunning?: boolean;
+  activeFile?: GitFileTarget;
+  activeHunk?: GitHunkTarget;
+  applyFileAction?: (action: FileAction, files: GitFileTarget[]) => Promise<void>;
+  applyHunkAction?: (action: FileAction, hunk: GitHunkTarget) => Promise<void>;
+  openFileActionPicker?: (action: FileAction) => void;
+  /** 执行前重新读取仓库状态；保留本次操作绑定的工作区。 */
+  revalidate?: (ctx: CommandContext, commandId: string) => Promise<CommandContext>;
   publishBranch?: () => Promise<void>;
+  openRemoteWorkflow?: (action: RemoteAction) => void;
   /** 当前是否有进行中的变更。 */
   hasChanges: boolean;
   /** 由 App 注入：刷新状态的统一入口。 */
@@ -29,7 +42,9 @@ export interface CommandContext {
   /** 由 App 注入：重新加载提交历史。 */
   reloadHistory: () => Promise<void>;
   /** 由 App 注入：打开分支快速切换/管理弹窗。 */
-  openBranchQuickPick?: () => void;
+  openBranchQuickPick?: (mode?: BranchActionMode) => void;
+  openCreateWorktreeDialog?: () => void;
+  openMergeBranchDialog?: () => void;
   /** 由 App 注入：打开标签管理弹窗/浮层。 */
   openTagManager?: () => void;
   /** 由 App 注入：打开新建标签弹窗。 */
@@ -73,6 +88,10 @@ export interface Command {
   keybindingHint?: string;
   /** 是否在当前上下文可用；返回 false 时置灰。 */
   enabled?: (ctx: CommandContext) => boolean;
+  /** 不可用原因；同时用于列表展示和执行拦截。 */
+  disabledReason?: (ctx: CommandContext) => string | undefined;
+  /** 写操作执行前及确认后重新校验状态。 */
+  revalidate?: boolean;
   /** 执行逻辑。 */
   run: (ctx: CommandContext) => void | Promise<void>;
 }
@@ -107,10 +126,18 @@ export class CommandRegistry {
   async execute(id: string, ctx: CommandContext): Promise<void> {
     const cmd = this.get(id);
     if (!cmd) throw new Error(`unknown command: ${id}`);
-    if (cmd.enabled && !cmd.enabled(ctx)) {
-      throw new Error(`command not available in current context: ${id}`);
-    }
-    if (await confirmGitCommand(cmd.id, cmd.title, ctx.repoPath)) await cmd.run(ctx);
+    const check = () => {
+      const reason = getCommandDisabledReason(cmd, ctx);
+      if (reason) throw new Error(`command not available in current context: ${id}（${reason}）`);
+    };
+    check();
+    if (cmd.revalidate && ctx.revalidate) ctx = await ctx.revalidate(ctx, cmd.id);
+    check();
+    if (!await confirmGitCommand(cmd.id, cmd.title, ctx.repoPath)) return;
+    // 确认框打开期间，仓库状态可能已发生变化。
+    if (cmd.revalidate && ctx.revalidate) ctx = await ctx.revalidate(ctx, cmd.id);
+    check();
+    await cmd.run(ctx);
   }
 
   /** 订阅变更，供 UI 重新渲染。返回取消订阅函数。 */
@@ -151,9 +178,15 @@ export function fuzzyScore(query: string, target: string): number {
   return qi === q.length ? score : 0;
 }
 
+export function getCommandDisabledReason(command: Command, ctx: CommandContext): string | undefined {
+  return command.disabledReason?.(ctx)
+    ?? (command.enabled && !command.enabled(ctx) ? "当前上下文不可用，请先打开仓库或检查操作条件" : undefined);
+}
+
 export interface CommandMatch {
   command: Command;
   score: number;
+  disabledReason?: string;
 }
 
 /** 按查询串过滤并排序命令。 */
@@ -167,13 +200,12 @@ export function matchCommands(
 
   const results: CommandMatch[] = [];
   for (const cmd of commands) {
-    if (cmd.enabled && !cmd.enabled(ctx)) continue;
     const haystacks = [cmd.title, cmd.category, cmd.id, ...(cmd.aliases ?? []), ...(cmd.keywords ?? [])];
     let best = 0;
     for (const h of haystacks) {
       best = Math.max(best, fuzzyScore(cleanQuery, h));
     }
-    if (best > 0) results.push({ command: cmd, score: best });
+    if (best > 0) results.push({ command: cmd, score: best, disabledReason: getCommandDisabledReason(cmd, ctx) });
   }
   results.sort((a, b) => b.score - a.score || a.command.title.localeCompare(b.command.title));
   return results;

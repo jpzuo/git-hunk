@@ -24,7 +24,6 @@ export async function confirmGitAction(
 const dangerousCommands = new Set([
   "git.cleanAll",
   "git.cleanUntracked",
-  "git.pushForce",
   "git.undoCommit",
   "git.mergeAbort",
   "git.rebaseAbort",

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { GitBranch, X, Plus, Pencil, XSquare } from "lucide-react";
 import type { WorkspaceSummary } from "../types";
+import { sameWorkspace } from "../utils/workspaceIdentity";
 
 export interface WorkspaceTabsProps {
   workspaces: WorkspaceSummary[];
@@ -59,8 +60,9 @@ export const WorkspaceTabs = React.memo(function WorkspaceTabs({
         }}
       >
         {workspaces.map((ws) => {
-          const isActive = ws.is_active || ws.path === activePath;
-          const branchLabel = ws.branch
+          const isActive = !!activePath && sameWorkspace(ws.path, activePath);
+          const pending = ws.restore_state === "pending" || ws.restore_state === "opening";
+          const branchLabel = ws.restore_state === "unavailable" ? "无法打开" : pending ? (ws.restore_state === "opening" ? "正在打开…" : "待加载") : ws.branch
             ? ws.detached
               ? `(${ws.branch})`
               : ws.branch
@@ -97,7 +99,7 @@ export const WorkspaceTabs = React.memo(function WorkspaceTabs({
                   ws,
                 });
               }}
-              title={tooltip}
+              title={ws.restore_error ? `${tooltip}\n${ws.restore_error}` : tooltip}
             >
               <span className="font-medium whitespace-nowrap shrink-0">{projectName}</span>
 
@@ -115,6 +117,7 @@ export const WorkspaceTabs = React.memo(function WorkspaceTabs({
                   title="有未提交的变更"
                 />
               )}
+              {!pending && ws.restore_state !== "unavailable" && ws.has_changes === null && <span title="Git 状态尚未读取" className="text-[10px] text-[#868686]">…</span>}
 
               <button
                 type="button"

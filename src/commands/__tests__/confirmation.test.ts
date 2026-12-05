@@ -20,7 +20,6 @@ describe("destructive command confirmation", () => {
   for (const id of [
     "git.cleanAll",
     "git.cleanUntracked",
-    "git.pushForce",
     "git.stashDropAll",
   ]) {
     it(`does not execute ${id} when confirmation is declined`, async () => {

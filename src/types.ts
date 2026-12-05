@@ -11,6 +11,55 @@ export type FileStatus =
 
 export type StageArea = "staged" | "unstaged" | "untracked";
 
+export type FileAction = "stage" | "unstage" | "discard";
+export interface GitFileTarget { path: string; area: StageArea }
+export interface GitHunkTarget extends GitFileTarget { index: number; expectedVersion: string }
+
+/** 分支选择器打开时的操作意图。 */
+export type BranchActionMode = "manage" | "checkout" | "create" | "rename" | "delete";
+
+export type MergeMode = "normal" | "no_ff" | "ff_only";
+export type RemoteAction = "pull" | "pullRebase" | "pullFastForward" | "push" | "pushForce" | "publish" | "sync";
+export type PullStrategy = "merge" | "rebase" | "ff_only";
+export interface LocalBranch { repository_id: string; reference: string; oid: string }
+export interface RemoteOptions {
+  local: LocalBranch;
+  remotes: { name: string; fetch_url: string; push_urls: string[] }[];
+  pull_remote: string | null; pull_branch: string | null;
+  push_remote: string | null; push_branch: string | null; has_upstream: boolean;
+}
+export interface PullPlan {
+  remote: string; branch: string; endpoint: string; strategy: PullStrategy;
+  merge: MergePlan; outgoing_count: number; rebase_has_merges: boolean;
+}
+export interface PushPlan {
+  local: LocalBranch; remote: string; branch: string; endpoint: string;
+  mode: "normal" | "force"; set_upstream: boolean; remote_oid: string | null;
+  ahead: number | null; behind: number | null;
+}
+export interface PushResult {
+  outcome: "pushed" | "rejected" | "unknown" | "unchanged" | "changed";
+  stdout: string; error: string | null; local_error: string | null;
+}
+export interface MergePlan {
+  repository_id: string;
+  target_ref: string;
+  target_oid: string;
+  source_ref: string;
+  source_oid: string;
+  mode: MergeMode;
+  relation: "up_to_date" | "fast_forward" | "diverged" | "unrelated";
+  incoming_count: number;
+}
+export interface MergeResult {
+  outcome: "up_to_date" | "fast_forwarded" | "merged" | "conflicted" | "needs_commit" | "failed" | "rebased" | "rebase_paused";
+  before_oid: string;
+  after_oid: string;
+  conflict_count: number;
+  stdout: string;
+  error: string | null;
+}
+
 export type ConflictResolution = "current" | "incoming" | "both";
 
 export interface ChangedFile {
@@ -25,6 +74,8 @@ export interface ChangedFile {
 }
 
 export interface RepoStatus {
+  details_loaded?: boolean;
+  repository_id?: string;
   needs_publish?: boolean;
   upstream?: string | null;
   has_head?: boolean;
@@ -142,7 +193,17 @@ export interface WorkspaceSummary {
   branch: string | null;
   detached: boolean;
   is_active: boolean;
-  has_changes: boolean;
+  has_changes: boolean | null;
+  restore_state?: "pending" | "opening" | "ready" | "unavailable";
+  restore_error?: string;
+}
+
+export interface WorkspaceInfo {
+  workdir: string;
+  repository_id: string;
+  branch: string | null;
+  detached: boolean;
+  summary: WorkspaceSummary;
 }
 
 // ---------------------------------------------------------------------------
@@ -188,6 +249,34 @@ export interface WorktreeInfo {
   is_main: boolean;
 }
 
+export interface WorktreeOptions {
+  repository_id: string;
+  main_path: string;
+  head_oid: string;
+  branches: { name: string; reference: string; oid: string; occupied_path: string | null }[];
+  groups: string[];
+  default_group: string;
+}
+export interface WorktreeInput {
+  mode: "new_branch" | "existing_branch";
+  branch: string;
+  start_ref: string;
+  path: string;
+}
+export interface WorktreePlan {
+  input: WorktreeInput;
+  repository_id: string;
+  reference: string;
+  oid: string;
+}
+export interface WorktreeResult {
+  state: "created" | "failed" | "uncertain";
+  path: string;
+  branch: string;
+  error: string | null;
+  catalog_error: string | null;
+}
+
 // ---------------- 工作区文件目录与只读预览 ----------------
 
 export interface FileEntry {
@@ -212,8 +301,6 @@ export interface ContentSearchOptions {
   include_pattern?: string;
   exclude_pattern?: string;
   use_ignore_files?: boolean;
-  max_files?: number;
-  max_matches?: number;
 }
 
 export interface MatchRange {
@@ -230,23 +317,30 @@ export interface LineContentMatch {
   ranges: MatchRange[];
 }
 
-export interface FileContentMatch {
+export interface ContentSearchProgress {
+  search_id: string;
+  version: number;
+  state: "running" | "completed" | "stopped" | "partial" | "failed";
+  searched_files: number;
+  total_files: number;
+  total_matches: number;
+  skipped_binary: number;
+  skipped_encoding: number;
+  failed_files: number;
+  error: string | null;
+}
+
+export interface ContentSearchFile {
+  id: number;
   path: string;
   name: string;
   is_markdown: boolean;
   is_image: boolean;
   match_count: number;
-  matches: LineContentMatch[];
+  record_count: number;
 }
 
-export interface ContentSearchResult {
-  files: FileContentMatch[];
-  total_files: number;
-  total_matches: number;
-  searched_files: number;
-  truncated: boolean;
-  timed_out?: boolean;
-}
+export interface ContentSearchIssue { path: string; reason: string }
 
 export interface SearchHighlightSpec {
   query: string;

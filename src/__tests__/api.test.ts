@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke, Channel: class {} }));
 import { api, createApi } from "../api";
+import { isGitOperationRunning } from "../utils/gitOperationState";
 import { StaleWorkspaceError } from "../utils/actionErrors";
 
 const status = (workdir: string) => ({
@@ -19,6 +20,29 @@ beforeEach(async () => {
 });
 
 describe("workspace-bound IPC", () => {
+  it("retains a dispatched worktree result after switching while sharing repository busy state", async () => {
+    const repoId = "/worktree-test/.git";
+    invoke.mockResolvedValueOnce({ ...status("/worktree-test/main"), repository_id: repoId });
+    await api.openWorkspace("/worktree-test/main");
+    const client = createApi("/worktree-test/main");
+    const plan = {
+      input: { mode: "new_branch" as const, branch: "feature/login", start_ref: "HEAD", path: "/worktree-test/feature" },
+      repository_id: repoId, reference: "refs/heads/feature/login", oid: "abc123",
+    };
+    let finish!: (result: unknown) => void;
+    invoke.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const pending = client.createWorktree(plan, "project");
+    invoke.mockResolvedValueOnce({ ...status("/worktree-test/linked"), repository_id: repoId });
+    await api.switchWorkspace("/worktree-test/linked");
+    expect(isGitOperationRunning("/worktree-test/linked")).toBe(true);
+    const result = { state: "created", path: plan.input.path, branch: plan.input.branch, error: null, catalog_error: null };
+    finish(result);
+    await expect(pending).resolves.toEqual(result);
+    expect(isGitOperationRunning("/worktree-test/linked")).toBe(false);
+    expect(invoke).toHaveBeenCalledWith("repo_worktree_create", { workspace: "/worktree-test/main", plan, group: "project" });
+    await expect(client.createWorktree(plan, "project")).rejects.toBeInstanceOf(StaleWorkspaceError);
+  });
+
   it.each([
     [undefined, undefined, false, false],
     [undefined, { prune: true }, false, true],
@@ -87,5 +111,38 @@ describe("workspace-bound IPC", () => {
       hunkIndex: 1,
       expectedVersion: "shown-version",
     });
+  });
+});
+
+
+describe("Git operation availability state", () => {
+  it("tracks overlapping writes per workspace and clears failures", async () => {
+    const client = createApi("/repo/A");
+    let finish!: (value: unknown) => void;
+    let fail!: (error: unknown) => void;
+    invoke.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    invoke.mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject; }));
+    const first = client.fetch();
+    const second = client.push();
+    const rejection = expect(second).rejects.toThrow("network failed");
+    expect(isGitOperationRunning("/repo/A")).toBe(true);
+    expect(isGitOperationRunning("/repo/B")).toBe(false);
+    finish({});
+    await first;
+    expect(isGitOperationRunning("/repo/A")).toBe(true);
+    fail("network failed");
+    await rejection;
+    expect(isGitOperationRunning("/repo/A")).toBe(false);
+  });
+
+  it("does not mark status reads or cancellation as a running write", async () => {
+    let finish!: (value: unknown) => void;
+    invoke.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const pending = createApi("/repo/A").status();
+    expect(isGitOperationRunning("/repo/A")).toBe(false);
+    finish(status("/repo/A"));
+    await pending;
+    await createApi("/repo/A").cancelOperation();
+    expect(isGitOperationRunning("/repo/A")).toBe(false);
   });
 });

@@ -337,6 +337,7 @@ export function buildRows(
     if (gap > 0) pushContext(gap);
 
     const hunkRows = hunkLinesToRows(hunk.lines);
+    for (const row of hunkRows) row.hunk = hunk;
     if (hunkRows.length > 0) {
       hunkRows[0].isHunkStart = true;
       hunkRows[0].hunk = hunk;
@@ -362,6 +363,8 @@ interface Props {
   onStageHunk?: (hunkIndex: number) => void;
   onUnstageHunk?: (hunkIndex: number) => void;
   onDiscardHunk?: (hunkIndex: number) => void;
+  selectedHunkIndex?: number;
+  onSelectHunk?: (hunkIndex: number, expectedVersion: string) => void;
   onStageFile?: () => void;
   onResolveConflict?: (
     blockIndex: number | null,
@@ -389,6 +392,8 @@ export const SideBySideDiff = React.memo(function SideBySideDiff({
   onStageHunk,
   onUnstageHunk,
   onDiscardHunk,
+  selectedHunkIndex,
+  onSelectHunk,
   onStageFile,
   onOpenConflictWorkspace,
   onUnstageFile,
@@ -1045,7 +1050,7 @@ export const SideBySideDiff = React.memo(function SideBySideDiff({
           };
 
           const hunkBarEl = showHunkBar && (
-            <div className="flex items-center justify-between px-3 py-1 bg-[#181818] border-y border-[#2b2b2b] text-[11px] font-sans">
+            <div className={`flex items-center justify-between px-3 py-1 border-y border-[#2b2b2b] text-[11px] font-sans ${row.hunk!.index === selectedHunkIndex ? "bg-[#04395e]" : "bg-[#181818]"}`}>
               <div className="flex items-center gap-2.5 min-w-0">
                 <span className="font-mono text-[#9d9d9d] truncate">{row.hunk!.header}</span>
                 <span className="flex items-center gap-1.5 font-mono">
@@ -1098,7 +1103,9 @@ export const SideBySideDiff = React.memo(function SideBySideDiff({
           );
 
           return (
-            <React.Fragment key={ri}>
+            <div key={ri} onMouseDownCapture={() => {
+              if (row.hunk && hasHunkActions) onSelectHunk?.(row.hunk.index, displayPair!.version_token!);
+            }}>
               {hunkBarEl}
 
               {row.isContext ? (
@@ -1174,7 +1181,7 @@ export const SideBySideDiff = React.memo(function SideBySideDiff({
                   </div>
                 </div>
               )}
-            </React.Fragment>
+            </div>
           );
         })}
 

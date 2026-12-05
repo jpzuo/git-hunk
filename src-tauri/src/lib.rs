@@ -10,17 +10,20 @@
 mod catalog;
 mod commands;
 mod content_search;
+mod search_session;
 mod error;
 mod git;
 mod history;
 mod model;
 mod operations;
 mod process;
+mod remote_sync;
 mod project_scripts;
 mod script_runner;
 mod state;
 mod update;
 mod watcher;
+mod worktrees;
 
 /// 冒烟验证入口，供 `bin/smoke.rs` 在真实仓库上驱动业务函数。
 pub mod smoke;
@@ -49,6 +52,9 @@ mod catalog_tests;
 #[cfg(test)]
 mod regression_tests;
 
+#[cfg(test)]
+mod startup_tests;
+
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::Manager;
@@ -71,12 +77,20 @@ fn restore_main_window(app: &tauri::AppHandle) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let startup_started = std::time::Instant::now();
     let is_quitting = Arc::new(AtomicBool::new(false));
     let quitting_for_tray = Arc::clone(&is_quitting);
     let quitting_for_window = Arc::clone(&is_quitting);
     let quitting_for_run = is_quitting;
 
     tauri::Builder::default()
+        .on_page_load(move |_webview, payload| {
+            if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished)
+                && std::env::var_os("GIT_HUNK_STARTUP_TRACE").is_some()
+            {
+                eprintln!("[startup] page_loaded elapsed_ms={}", startup_started.elapsed().as_millis());
+            }
+        })
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             restore_main_window(app);
         }))
@@ -94,6 +108,7 @@ pub fn run() {
             // 初始化仓库管理中心存储路径
             if let Some(state) = app.try_state::<AppState>() {
                 state.init_catalog_path(&app.handle().clone());
+                state.content_searches.configure_cache(app.path().app_cache_dir()?.join("content-search"));
             }
 
             // 创建系统托盘与右键菜单（支持点击恢复窗口与真正退出应用）
@@ -167,6 +182,8 @@ pub fn run() {
             commands::repo_status,
             // 多工作区
             commands::workspace_open,
+            commands::workspace_activate,
+            commands::repo_record_visit,
             commands::workspace_switch,
             commands::workspace_close,
             commands::workspace_list,
@@ -243,6 +260,18 @@ pub fn run() {
             commands::catalog_group_delete,
             commands::catalog_discover_worktrees,
             commands::catalog_import_worktrees,
+            commands::repo_worktree_options,
+            commands::repo_worktree_prepare,
+            commands::repo_worktree_create,
+            commands::repo_merge_prepare,
+            commands::repo_merge_branch,
+            commands::repo_remote_options,
+            commands::repo_pull_prepare,
+            commands::repo_pull_apply,
+            commands::repo_push_prepare,
+            commands::repo_push_apply,
+            commands::repo_push_check,
+            commands::catalog_register_worktree,
             // 原生窗口控制
             commands::window_minimize,
             commands::window_toggle_maximize,
@@ -257,7 +286,11 @@ pub fn run() {
             commands::repo_read_dir,
             commands::repo_search_files,
             commands::repo_read_file,
-            commands::repo_search_content,
+            commands::repo_search_content_start,
+            commands::repo_search_content_files,
+            commands::repo_search_content_matches,
+            commands::repo_search_content_issues,
+            commands::repo_release_content_search,
             commands::repo_cancel_content_search,
             // 项目脚本解析与并发执行
             commands::repo_discover_scripts,

@@ -128,6 +128,27 @@ fn drain(mut reader: impl Read + Send + 'static) -> mpsc::Receiver<Vec<u8>> {
 }
 
 pub(crate) fn run_git(workdir: &Path, args: &[&str], timeout: Duration) -> AppResult<SyncResult> {
+    let result = run_git_allow_failure(workdir, args, timeout)?;
+    if !result.success {
+        let detail = if result.stderr.trim().is_empty() {
+            result.stdout.trim()
+        } else {
+            result.stderr.trim()
+        };
+        return Err(AppError::State(format!(
+            "git {} 失败: {detail}",
+            args.first().unwrap_or(&"command")
+        )));
+    }
+    Ok(result)
+}
+
+/// Preserve porcelain output for callers that distinguish rejected remote updates.
+pub(crate) fn run_git_allow_failure(
+    workdir: &Path,
+    args: &[&str],
+    timeout: Duration,
+) -> AppResult<SyncResult> {
     let operation = OPERATION.with(|context| context.borrow().clone());
     let operation_cancelled = || {
         operation
@@ -214,19 +235,8 @@ pub(crate) fn run_git(workdir: &Path, args: &[&str], timeout: Duration) -> AppRe
     }
     let stdout = String::from_utf8_lossy(&out.unwrap_or_default()).into_owned();
     let stderr = String::from_utf8_lossy(&err.unwrap_or_default()).into_owned();
-    if !status.expect("completed process").success() {
-        let detail = if stderr.trim().is_empty() {
-            stdout.trim()
-        } else {
-            stderr.trim()
-        };
-        return Err(AppError::State(format!(
-            "git {} 失败: {detail}",
-            args.first().unwrap_or(&"command")
-        )));
-    }
     Ok(SyncResult {
-        success: true,
+        success: status.expect("completed process").success(),
         stdout,
         stderr,
     })

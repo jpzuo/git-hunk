@@ -22,15 +22,14 @@ import {
 import { marked } from "marked";
 import { createApi } from "../api";
 import { detectLanguage, highlightLines, type LineTokens } from "../highlighter";
-import { CodeLine, type CodeHighlightRange } from "./CodeLine";
+import { CodeLine } from "./CodeLine";
+import { usePreviewSearch } from "../hooks/usePreviewSearch";
 import { EditorBreadcrumbs } from "./EditorBreadcrumbs";
 import { FindWidget } from "./FindWidget";
 import { IconButton } from "./IconButton";
 import {
-  compileFindRegex,
   DEFAULT_FIND_OPTIONS,
   extractSingleLineSelection,
-  findMatchesInLine,
   type FindQueryOptions,
 } from "../utils/inFileSearch";
 import { sanitizeMarkdownHtml } from "../utils/sanitizeHtml";
@@ -38,12 +37,6 @@ import type { EditorTab, FilePreviewResult } from "../types";
 
 const ROW_HEIGHT = 20;
 const OVERSCAN = 30;
-
-interface FileMatchOccurrence {
-  lineNumber: number;
-  start: number;
-  end: number;
-}
 
 interface Props {
   refreshNonce?: number;
@@ -243,52 +236,12 @@ export const FilePreviewPage = React.memo(function FilePreviewPage({
     return null;
   }, [findOpen, findOptions, dismissedTabHighlight, activeTab?.searchHighlight]);
 
-  const { regex: activeRegex, error: findRegexError } = useMemo(
-    () =>
-      effectiveFindSpec
-        ? compileFindRegex(effectiveFindSpec)
-        : { regex: null, error: null },
-    [effectiveFindSpec],
+  const globalTarget = !findOpen && !dismissedTabHighlight && activeTab?.searchHighlight?.activeLine
+    ? { lineNumber: activeTab.searchHighlight.activeLine, column: activeTab.searchHighlight.activeColumn }
+    : null;
+  const { occurrences: findOccurrences, highlightsForLine, error: findRegexError } = usePreviewSearch(
+    lines, effectiveFindSpec, findOpen ? activeMatchIdx : null, globalTarget,
   );
-
-  const { occurrences: findOccurrences, lineHighlightsMap } = useMemo(() => {
-    const occs: FileMatchOccurrence[] = [];
-    const map = new Map<number, CodeHighlightRange[]>();
-    if (!activeRegex || lines.length === 0) {
-      return { occurrences: occs, lineHighlightsMap: map };
-    }
-
-    const totalLines = lines.length;
-    for (let i = 0; i < totalLines; i++) {
-      const lineNumber = i + 1;
-      const spans = findMatchesInLine(lines[i], activeRegex);
-      if (spans.length === 0) continue;
-      const ranges: CodeHighlightRange[] = [];
-      for (const sp of spans) {
-        const idx = occs.length;
-        const isActive = findOpen
-          ? idx === activeMatchIdx
-          : !dismissedTabHighlight &&
-            activeTab?.searchHighlight?.activeLine === lineNumber &&
-            (activeTab.searchHighlight.activeColumn
-              ? sp.start + 1 === activeTab.searchHighlight.activeColumn ||
-                (ranges.length === 0 && activeTab.searchHighlight.activeColumn <= sp.end + 1)
-              : ranges.length === 0);
-        occs.push({ lineNumber, start: sp.start, end: sp.end });
-        ranges.push({ start: sp.start, end: sp.end, active: isActive });
-      }
-      map.set(lineNumber, ranges);
-    }
-
-    return { occurrences: occs, lineHighlightsMap: map };
-  }, [
-    activeRegex,
-    lines,
-    findOpen,
-    activeMatchIdx,
-    dismissedTabHighlight,
-    activeTab?.searchHighlight,
-  ]);
 
   // 索引越界保护
   useEffect(() => {
@@ -670,7 +623,7 @@ export const FilePreviewPage = React.memo(function FilePreviewPage({
                       const isTargetRow = findOpen
                         ? activeFindMatch?.lineNumber === lineNumber
                         : !dismissedTabHighlight && targetLine === lineNumber;
-                      const lineHighlights = lineHighlightsMap.get(lineNumber);
+                      const lineHighlights = highlightsForLine(lineNumber);
                       return (
                         <div
                           key={idx}

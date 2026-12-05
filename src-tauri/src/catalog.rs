@@ -11,7 +11,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::error::{AppError, AppResult};
 use crate::model::{CatalogGroup, CatalogRepo, RepositoryCatalog, WorktreeInfo};
-use crate::operations::run_git_cli;
 
 /// 路径规范化：反斜杠转正斜杠、移除末尾斜杠、统一驱动器盘符大小写
 pub fn normalize_path(path: &str) -> String {
@@ -434,73 +433,18 @@ pub fn discover_worktrees(repo_path: &str) -> AppResult<Vec<WorktreeInfo>> {
         }
     }
 
-    let sync_res = match run_git_cli(&norm, &["worktree", "list", "--porcelain"]) {
-        Ok(res) => res,
+    // The catalog keeps its existing best-effort behavior; creation uses the
+    // same NUL parser through the strict list API and propagates errors.
+    let records = match crate::worktrees::list(Path::new(&norm)) {
+        Ok(records) => records,
         Err(_) => return Ok(Vec::new()),
     };
-
-    let mut list = Vec::new();
-    let mut current_path: Option<String> = None;
-    let mut current_oid: Option<String> = None;
-    let mut current_branch: Option<String> = None;
-
-    let flush_entry = |list: &mut Vec<WorktreeInfo>,
-                       path: &mut Option<String>,
-                       oid: &mut Option<String>,
-                       branch: &mut Option<String>| {
-        if let Some(p) = path.take() {
-            let is_main = list.is_empty();
-            let name = extract_basename(&p);
-            list.push(WorktreeInfo {
-                path: normalize_path(&p),
-                name,
-                head_oid: oid.take().unwrap_or_default(),
-                branch: branch.take(),
-                is_main,
-            });
-        }
-    };
-
-    for line in sync_res.stdout.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            flush_entry(
-                &mut list,
-                &mut current_path,
-                &mut current_oid,
-                &mut current_branch,
-            );
-            continue;
-        }
-
-        if let Some(rest) = trimmed.strip_prefix("worktree ") {
-            flush_entry(
-                &mut list,
-                &mut current_path,
-                &mut current_oid,
-                &mut current_branch,
-            );
-            current_path = Some(rest.trim().to_string());
-        } else if let Some(rest) = trimmed.strip_prefix("HEAD ") {
-            current_oid = Some(rest.trim().to_string());
-        } else if let Some(rest) = trimmed.strip_prefix("branch ") {
-            let refname = rest.trim();
-            let clean_b = refname
-                .strip_prefix("refs/heads/")
-                .unwrap_or(refname)
-                .to_string();
-            current_branch = Some(clean_b);
-        } else if trimmed == "detached" {
-            current_branch = Some("(detached)".to_string());
-        }
-    }
-
-    flush_entry(
-        &mut list,
-        &mut current_path,
-        &mut current_oid,
-        &mut current_branch,
-    );
-
-    Ok(list)
+    Ok(records.into_iter().enumerate().map(|(index, record)| WorktreeInfo {
+        name: extract_basename(&record.path),
+        path: normalize_path(&record.path),
+        head_oid: record.head_oid,
+        branch: record.branch_ref.map(|name| name.trim_start_matches("refs/heads/").to_owned())
+            .or_else(|| if record.bare { None } else { Some("(detached)".into()) }),
+        is_main: index == 0,
+    }).collect())
 }

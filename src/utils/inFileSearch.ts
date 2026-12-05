@@ -64,8 +64,8 @@ export function compileFindRegex(opts: FindQueryOptions): {
   }
 }
 
-/** 检索单行中全部非零宽匹配片段（UTF-16 字符索引）。 */
-export function findMatchesInLine(lineText: string, re: RegExp | null): LineMatchSpan[] {
+/** 检索用于行高亮的非零宽匹配片段，并保留指定跳转目标（UTF-16 索引）。 */
+export function findMatchesInLine(lineText: string, re: RegExp | null, focusStart?: number): LineMatchSpan[] {
   if (!re || !lineText) return [];
   re.lastIndex = 0;
   const spans: LineMatchSpan[] = [];
@@ -85,6 +85,14 @@ export function findMatchesInLine(lineText: string, re: RegExp | null): LineMatc
     });
   }
 
+  // Keep dense-line rendering bounded while retaining a global-search target.
+  if (focusStart !== undefined && !spans.some(span => span.start === focusStart)) {
+    re.lastIndex = focusStart;
+    const focused = re.exec(lineText);
+    if (focused && focused.index === focusStart && focused[0].length > 0) {
+      spans.push({ start: focusStart, end: focusStart + focused[0].length });
+    }
+  }
   return spans;
 }
 

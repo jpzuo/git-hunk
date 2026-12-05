@@ -58,6 +58,7 @@ pub fn start(app: AppHandle, running: Arc<AtomicBool>) {
             sample += 1;
             let active = state.current_path().ok();
             for path in open_paths {
+                if !state.ready_for_poll(&path) { continue; }
                 if active.as_deref() != Some(&path) && sample % 7 != 1 {
                     continue;
                 }

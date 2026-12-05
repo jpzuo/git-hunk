@@ -6,23 +6,23 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   ChevronDown,
   ChevronRight,
+  X,
   ChevronsDownUp,
   ChevronsUpDown,
-  Copy,
   Eraser,
   Filter,
   RefreshCw,
   Search,
   ShieldCheck,
   Square,
-  X,
 } from "lucide-react";
 import { createApi } from "../api";
-import { FileTypeIcon } from "./FileIcon";
+import { ContentSearchResults } from "./ContentSearchResults";
+import { useContentSearch } from "../hooks/useContentSearch";
 import { IconButton } from "./IconButton";
 import type {
-  ContentSearchResult,
-  FileContentMatch,
+  ContentSearchFile,
+  ContentSearchIssue,
   LineContentMatch,
   MatchRange,
   SearchHighlightSpec,
@@ -122,302 +122,69 @@ export const GlobalSearchPanel = React.memo(function GlobalSearchPanel({
 }: Props) {
   const api = useMemo(() => createApi(workdir), [workdir]);
   const inputRef = useRef<HTMLInputElement>(null);
-  const seqRef = useRef(0);
   const debounceRef = useRef<number | null>(null);
-
-  const [loading, setLoading] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [result, setResult] = useState<ContentSearchResult | null>(null);
-  const [lastExecutedKey, setLastExecutedKey] = useState<string>("");
-  const [collapsedFiles, setCollapsedFiles] = useState<Set<string>>(new Set());
+  const search = useContentSearch(api);
+  const { progress: result, loading, error: errorMsg } = search;
+  const [lastExecutedKey, setLastExecutedKey] = useState("");
+  const [collapseAll, setCollapseAll] = useState(false);
+  const [collapseExceptions, setCollapseExceptions] = useState<Set<string>>(new Set());
   const [dismissedFiles, setDismissedFiles] = useState<Set<string>>(new Set());
-  const [selectedRowKey, setSelectedRowKey] = useState<string | null>(null);
+  const [issues, setIssues] = useState<ContentSearchIssue[] | null>(null);
+  const [issueError, setIssueError] = useState<string | null>(null);
+  const [issueOffset, setIssueOffset] = useState(0);
+  const taskIdRef = useRef<string | null>(null);
+  taskIdRef.current = result?.search_id ?? null;
+  const currentStateKey = JSON.stringify([workdir, searchState.query, searchState.caseSensitive, searchState.wholeWord, searchState.useRegex, searchState.includePattern, searchState.excludePattern, searchState.useIgnoreFiles]);
+  const effectiveLength = (searchState.useRegex ? searchState.query : searchState.query.trim()).length;
+  const patchState = useCallback((patch: Partial<GlobalSearchState>) => onSearchStateChange({ ...searchState, ...patch }), [onSearchStateChange, searchState]);
+  useEffect(() => { inputRef.current?.focus(); if (inputRef.current?.value) inputRef.current.select(); }, [focusNonce]);
 
-  const patchState = useCallback(
-    (patch: Partial<GlobalSearchState>) => {
-      onSearchStateChange({ ...searchState, ...patch });
-    },
-    [onSearchStateChange, searchState],
-  );
-
-  // 切到搜索视图 / Ctrl+Shift+F 时自动聚焦输入框并选中文本
-  useEffect(() => {
-    const el = inputRef.current;
-    if (!el) return;
-    el.focus();
-    if (el.value) {
-      el.select();
-    }
-  }, [focusNonce]);
-
-  const executeSearch = useCallback(
-    async (state: GlobalSearchState) => {
-      if (debounceRef.current !== null) {
-        window.clearTimeout(debounceRef.current);
-        debounceRef.current = null;
-      }
-
-      const raw = state.query;
-      const effectiveQuery = state.useRegex ? raw : raw.trim();
-      if (!workdir || effectiveQuery.length === 0) {
-        seqRef.current += 1;
-        setLoading(false);
-        setErrorMsg(null);
-        setResult(null);
-        setLastExecutedKey("");
-        void api.cancelContentSearch().catch(() => {});
-        return;
-      }
-
-      const key = JSON.stringify([
-        workdir,
-        state.query,
-        state.caseSensitive,
-        state.wholeWord,
-        state.useRegex,
-        state.includePattern,
-        state.excludePattern,
-        state.useIgnoreFiles,
-      ]);
-
-      const reqSeq = ++seqRef.current;
-      setLoading(true);
-      setErrorMsg(null);
-
-      try {
-        const res = await api.searchContent({
-          query: state.query,
-          case_sensitive: state.caseSensitive,
-          whole_word: state.wholeWord,
-          use_regex: state.useRegex,
-          include_pattern: state.includePattern.trim() || undefined,
-          exclude_pattern: state.excludePattern.trim() || undefined,
-          use_ignore_files: state.useIgnoreFiles,
-        });
-        if (!api.isCurrent() || reqSeq !== seqRef.current) return;
-        setResult(res);
-        setLastExecutedKey(key);
-        setDismissedFiles(new Set());
-        // 默认全部展开（超过 120 个文件时默认折叠以保持流畅）
-        if (res.files.length > 120) {
-          setCollapsedFiles(new Set(res.files.slice(40).map((f) => f.path)));
-        } else {
-          setCollapsedFiles(new Set());
-        }
-      } catch (e) {
-        if (!api.isCurrent() || reqSeq !== seqRef.current) return;
-        setErrorMsg(String(e));
-        setResult(null);
-      } finally {
-        if (reqSeq === seqRef.current) {
-          setLoading(false);
-        }
-      }
-    },
-    [api, workdir],
-  );
-
-  // 工作区切换或条件变化时的防抖检索
-  const currentStateKey = useMemo(
-    () =>
-      JSON.stringify([
-        workdir,
-        searchState.query,
-        searchState.caseSensitive,
-        searchState.wholeWord,
-        searchState.useRegex,
-        searchState.includePattern,
-        searchState.excludePattern,
-        searchState.useIgnoreFiles,
-      ]),
-    [
-      workdir,
-      searchState.query,
-      searchState.caseSensitive,
-      searchState.wholeWord,
-      searchState.useRegex,
-      searchState.includePattern,
-      searchState.excludePattern,
-      searchState.useIgnoreFiles,
-    ],
-  );
-
-  const effectiveLength = useMemo(
-    () => Array.from(searchState.useRegex ? searchState.query : searchState.query.trim()).length,
-    [searchState.query, searchState.useRegex],
-  );
-
-  useEffect(() => {
-    if (debounceRef.current !== null) {
-      window.clearTimeout(debounceRef.current);
-      debounceRef.current = null;
-    }
-
-    if (!workdir || effectiveLength === 0) {
-      seqRef.current += 1;
-      setLoading(false);
-      setErrorMsg(null);
-      setResult(null);
-      setLastExecutedKey("");
-      return;
-    }
-
-    // 普通搜索至少 2 个字符或正则模式下非空时自动防抖；1 个字符可按 Enter 强制检索
-    if (!searchState.useRegex && effectiveLength < MIN_AUTO_SEARCH_LEN) {
-      return;
-    }
-
-    if (currentStateKey === lastExecutedKey) {
-      return;
-    }
-
-    debounceRef.current = window.setTimeout(() => {
-      debounceRef.current = null;
-      void executeSearch(searchState);
-    }, CONTENT_SEARCH_DEBOUNCE_MS);
-
-    return () => {
-      if (debounceRef.current !== null) {
-        window.clearTimeout(debounceRef.current);
-        debounceRef.current = null;
-      }
-    };
-  }, [
-    workdir,
-    currentStateKey,
-    lastExecutedKey,
-    effectiveLength,
-    searchState,
-    executeSearch,
-  ]);
-
-  const visibleFiles = useMemo(() => {
-    if (!result) return [];
-    if (dismissedFiles.size === 0) return result.files;
-    return result.files.filter((f) => !dismissedFiles.has(f.path));
-  }, [result, dismissedFiles]);
-
-  const visibleMatchCount = useMemo(
-    () => visibleFiles.reduce((acc, f) => acc + f.match_count, 0),
-    [visibleFiles],
-  );
-
-  // 计算扁平化键盘导航列表
-  const flatItems = useMemo(() => {
-    const list: Array<{
-      key: string;
-      file: FileContentMatch;
-      match: LineContentMatch;
-    }> = [];
-    for (const file of visibleFiles) {
-      if (collapsedFiles.has(file.path)) continue;
-      for (const m of file.matches) {
-        list.push({
-          key: `${file.path}:${m.line_number}:${m.column}`,
-          file,
-          match: m,
-        });
-      }
-    }
-    return list;
-  }, [visibleFiles, collapsedFiles]);
-
-  const highlightSpec: SearchHighlightSpec = useMemo(
-    () => ({
-      query: searchState.query,
-      caseSensitive: searchState.caseSensitive,
-      wholeWord: searchState.wholeWord,
-      useRegex: searchState.useRegex,
-    }),
-    [
-      searchState.query,
-      searchState.caseSensitive,
-      searchState.wholeWord,
-      searchState.useRegex,
-    ],
-  );
-
-  const triggerJump = useCallback(
-    (file: FileContentMatch, match: LineContentMatch) => {
-      const key = `${file.path}:${match.line_number}:${match.column}`;
-      setSelectedRowKey(key);
-      onSelectMatch(file.path, match.line_number, match.column, {
-        ...highlightSpec,
-        activeLine: match.line_number,
-        activeColumn: match.column,
-      });
-    },
-    [highlightSpec, onSelectMatch],
-  );
-
-  const allCollapsed =
-    visibleFiles.length > 0 && visibleFiles.every((f) => collapsedFiles.has(f.path));
-
-  const toggleCollapseAll = useCallback(() => {
-    if (allCollapsed) {
-      setCollapsedFiles(new Set());
-    } else {
-      setCollapsedFiles(new Set(visibleFiles.map((f) => f.path)));
-    }
-  }, [allCollapsed, visibleFiles]);
-
-  const handleClear = useCallback(() => {
-    if (debounceRef.current !== null) {
-      window.clearTimeout(debounceRef.current);
-      debounceRef.current = null;
-    }
-    seqRef.current += 1;
-    setLoading(false);
-    setErrorMsg(null);
-    setResult(null);
-    setLastExecutedKey("");
-    setCollapsedFiles(new Set());
+  const executeSearch = useCallback((state: GlobalSearchState) => {
+    if (debounceRef.current !== null) { window.clearTimeout(debounceRef.current); debounceRef.current = null; }
+    if (!workdir || !(state.useRegex ? state.query : state.query.trim())) { search.clear(); return; }
+    setLastExecutedKey(JSON.stringify([workdir, state.query, state.caseSensitive, state.wholeWord, state.useRegex, state.includePattern, state.excludePattern, state.useIgnoreFiles]));
     setDismissedFiles(new Set());
-    setSelectedRowKey(null);
-    void api.cancelContentSearch().catch(() => {});
-    onSearchStateChange({
-      ...searchState,
-      query: "",
-    });
-    inputRef.current?.focus();
-  }, [api, onSearchStateChange, searchState]);
+    setCollapseAll(false); setCollapseExceptions(new Set()); setIssues(null); setIssueOffset(0); setIssueError(null);
+    void search.start({ query: state.query, case_sensitive: state.caseSensitive, whole_word: state.wholeWord, use_regex: state.useRegex, include_pattern: state.includePattern.trim() || undefined, exclude_pattern: state.excludePattern.trim() || undefined, use_ignore_files: state.useIgnoreFiles });
+  }, [workdir, search.start, search.clear]);
 
+  useEffect(() => {
+    if (currentStateKey === lastExecutedKey) return;
+    setLastExecutedKey("");
+    search.clear();
+    setIssues(null); setIssueError(null);
+    if (!workdir || effectiveLength === 0 || (!searchState.useRegex && effectiveLength < MIN_AUTO_SEARCH_LEN)) return;
+    debounceRef.current = window.setTimeout(() => { debounceRef.current = null; executeSearch(searchState); }, CONTENT_SEARCH_DEBOUNCE_MS);
+    return () => { if (debounceRef.current !== null) { window.clearTimeout(debounceRef.current); debounceRef.current = null; } };
+  }, [currentStateKey, lastExecutedKey, workdir, effectiveLength, executeSearch, search.clear]);
+
+  const isCollapsed = useCallback((path: string) => collapseExceptions.has(path) ? !collapseAll : collapseAll, [collapseAll, collapseExceptions]);
+  const visibleFiles = useMemo(() => search.files.filter(file => !dismissedFiles.has(file.path)), [search.files, dismissedFiles]);
+  const allCollapsed = useMemo(() => visibleFiles.length > 0 && visibleFiles.every(file => isCollapsed(file.path)), [visibleFiles, isCollapsed]);
+  const toggleCollapseAll = useCallback(() => { setCollapseAll(!allCollapsed); setCollapseExceptions(new Set()); }, [allCollapsed]);
+  const toggleFile = useCallback((path: string) => setCollapseExceptions(old => {
+    const next = new Set(old); if (next.has(path)) next.delete(path); else next.add(path); return next;
+  }), []);
+  const dismissFile = useCallback((path: string) => setDismissedFiles(old => new Set(old).add(path)), []);
+  const renderSnippet = useCallback((match: LineContentMatch, active: boolean) => renderMatchedSnippet(match.line_text, match.ranges, active), []);
+  const highlightSpec: SearchHighlightSpec = useMemo(() => ({ query: searchState.query, caseSensitive: searchState.caseSensitive, wholeWord: searchState.wholeWord, useRegex: searchState.useRegex }), [searchState.query, searchState.caseSensitive, searchState.wholeWord, searchState.useRegex]);
+  const triggerJump = useCallback((file: ContentSearchFile, match: LineContentMatch) => onSelectMatch(file.path, match.line_number, match.column, { ...highlightSpec, activeLine: match.line_number, activeColumn: match.column }), [highlightSpec, onSelectMatch]);
+  const handleClear = useCallback(() => {
+    if (debounceRef.current !== null) { window.clearTimeout(debounceRef.current); debounceRef.current = null; }
+    search.clear(); setLastExecutedKey(""); setIssues(null); setIssueError(null); setIssueOffset(0);
+    setDismissedFiles(new Set()); setCollapseExceptions(new Set()); setCollapseAll(false);
+    onSearchStateChange({ ...searchState, query: "" }); inputRef.current?.focus();
+  }, [search.clear, onSearchStateChange, searchState]);
   const handleStopSearch = useCallback(() => {
-    if (debounceRef.current !== null) {
-      window.clearTimeout(debounceRef.current);
-      debounceRef.current = null;
-    }
-    seqRef.current += 1;
-    setLoading(false);
-    void api.cancelContentSearch().catch(() => {});
-  }, [api]);
-
-  const handleKeyDownTree = useCallback(
-    (e: React.KeyboardEvent<HTMLDivElement>) => {
-      if (flatItems.length === 0) return;
-      if (e.key !== "ArrowDown" && e.key !== "ArrowUp" && e.key !== "Enter") return;
-
-      const curIdx = selectedRowKey
-        ? flatItems.findIndex((it) => it.key === selectedRowKey)
-        : -1;
-
-      if (e.key === "ArrowDown") {
-        e.preventDefault();
-        const next = flatItems[Math.min(flatItems.length - 1, curIdx + 1)];
-        if (next) triggerJump(next.file, next.match);
-      } else if (e.key === "ArrowUp") {
-        e.preventDefault();
-        const prevIdx = curIdx <= 0 ? 0 : curIdx - 1;
-        const prev = flatItems[prevIdx];
-        if (prev) triggerJump(prev.file, prev.match);
-      } else if (e.key === "Enter" && curIdx >= 0) {
-        e.preventDefault();
-        const cur = flatItems[curIdx];
-        triggerJump(cur.file, cur.match);
-      }
-    },
-    [flatItems, selectedRowKey, triggerJump],
-  );
+    if (debounceRef.current !== null) { window.clearTimeout(debounceRef.current); debounceRef.current = null; }
+    setLastExecutedKey(currentStateKey); search.stop();
+  }, [currentStateKey, search.stop]);
+  const readIssues = async (offset: number) => {
+    if (!result) return;
+    const id = result.search_id;
+    try { const page = await api.contentSearchIssues(id, offset, 20); if (api.isCurrent() && taskIdRef.current === id) { setIssues(page); setIssueOffset(offset); setIssueError(null); } }
+    catch (error) { if (taskIdRef.current === id) setIssueError(String(error)); }
+  };
 
   const hasExtraFilters =
     Boolean(searchState.includePattern.trim()) ||
@@ -439,7 +206,6 @@ export const GlobalSearchPanel = React.memo(function GlobalSearchPanel({
   return (
     <div
       className="flex h-full min-h-0 flex-col bg-[#181818]"
-      onKeyDown={handleKeyDownTree}
     >
       {/* 头部标题 + 纯图标工具栏 */}
       <div className="flex min-h-[35px] shrink-0 items-center justify-between px-3 py-2">
@@ -645,158 +411,30 @@ export const GlobalSearchPanel = React.memo(function GlobalSearchPanel({
         )}
       </div>
 
-      {/* 结果统计栏 */}
-      {result && !errorMsg && (
-        <div className="flex shrink-0 items-center justify-between bg-[#181818] px-3 py-1 text-[11px] text-[#868686]">
-          <span>
-            {visibleFiles.length > 0
-              ? `在 ${visibleFiles.length} 个文件中找到 ${visibleMatchCount} 个结果`
-              : "未找到匹配结果"}
-          </span>
-          {result.truncated && (
-            <span
-              className="text-[#e2c08d]"
-              title={
-                result.timed_out
-                  ? "已达 15 秒扫描保护上限，仅展示已扫描结果，建议补充包含/排除过滤条件"
-                  : "已达到最大返回数量上限，请缩小包含范围或增加过滤条件"
-              }
-            >
-              {result.timed_out ? "已限时截断" : "已截断"}
-            </span>
-          )}
-        </div>
-      )}
-
-      {/* 按文件树分组的命中列表 */}
-      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
-        {!workdir ? (
-          <div className="px-4 py-9 text-center text-[12px] text-[#868686]">请先打开一个工作区</div>
-        ) : effectiveLength === 0 ? (
-          <div className="px-4 py-9 text-center text-[12px] leading-relaxed text-[#868686]">
-            输入关键词、正则表达式，或展开「包含 / 排除文件」精准搜索工作区文件内容
-          </div>
-        ) : loading && !result ? (
-          <div className="px-4 py-9 text-center text-[12px] text-[#868686]">
-            正在全局搜索工作区文件内容…
-          </div>
-        ) : result && visibleFiles.length === 0 ? (
-          <div className="px-4 py-9 text-center text-[12px] text-[#868686]">
-            {result.files.length > 0
-              ? "已移除全部搜索结果条目"
-              : `未找到包含 "${searchState.query}" 的文件内容`}
-          </div>
-        ) : result ? (
-          <div className="py-1">
-            {visibleFiles.map((file) => {
-              const isCollapsed = collapsedFiles.has(file.path);
-              const lastSlash = file.path.lastIndexOf("/");
-              const dirPart = lastSlash >= 0 ? file.path.slice(0, lastSlash) : "";
-
-              return (
-                <div key={file.path} className="select-none">
-                  {/* 文件分组头 */}
-                  <div
-                    className="group flex h-[24px] cursor-pointer items-center gap-1 px-2 text-[12px] text-[#cccccc] hover:bg-[#2a2d2e]"
-                    title={file.path}
-                    onClick={() => {
-                      setCollapsedFiles((prev) => {
-                        const next = new Set(prev);
-                        if (next.has(file.path)) next.delete(file.path);
-                        else next.add(file.path);
-                        return next;
-                      });
-                    }}
-                  >
-                    <span className="flex h-4 w-4 shrink-0 items-center justify-center text-[#9d9d9d]">
-                      {isCollapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
-                    </span>
-                    <FileTypeIcon
-                      name={file.name}
-                      isMarkdown={file.is_markdown}
-                      isImage={file.is_image}
-                    />
-                    <span className="ml-0.5 shrink-0 font-medium text-[#cccccc]">
-                      {file.name}
-                    </span>
-                    {dirPart && (
-                      <span className="min-w-0 flex-1 truncate text-[11px] text-[#868686]">
-                        {dirPart}
-                      </span>
-                    )}
-                    {!dirPart && <span className="flex-1" />}
-
-                    <div className="hidden shrink-0 items-center gap-0.5 group-hover:flex">
-                      {onCopyPath && (
-                        <button
-                          type="button"
-                          title="复制相对路径"
-                          className="flex h-[18px] w-[18px] cursor-pointer items-center justify-center rounded-[2px] border-none bg-transparent text-[#9d9d9d] hover:bg-[#3c3c3c] hover:text-white"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onCopyPath(file.path);
-                          }}
-                        >
-                          <Copy size={11} />
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        title="从结果中移除"
-                        className="flex h-[18px] w-[18px] cursor-pointer items-center justify-center rounded-[2px] border-none bg-transparent text-[#9d9d9d] hover:bg-[#3c3c3c] hover:text-white"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setDismissedFiles((prev) => new Set(prev).add(file.path));
-                        }}
-                      >
-                        <X size={11} />
-                      </button>
-                    </div>
-                    <span className="shrink-0 rounded-full bg-[#333333] px-1.5 py-px text-[10px] tabular-nums text-[#cccccc]">
-                      {file.match_count}
-                    </span>
-                  </div>
-
-                  {/* 命中行明细 */}
-                  {!isCollapsed && (
-                    <div>
-                      {file.matches.map((m) => {
-                        const rowKey = `${file.path}:${m.line_number}:${m.column}`;
-                        const isActiveRow =
-                          selectedRowKey === rowKey ||
-                          (activePath === file.path && activeLine === m.line_number);
-                        return (
-                          <div
-                            key={rowKey}
-                            className={`flex h-[22px] cursor-pointer items-center gap-1.5 pr-2 pl-5 font-mono text-[11.5px] transition-colors ${
-                              isActiveRow
-                                ? "bg-[#04395e] text-white"
-                                : "text-[#cccccc] hover:bg-[#2a2d2e]"
-                            }`}
-                            title={`${file.path}:${m.line_number}:${m.column}`}
-                            onClick={() => triggerJump(file, m)}
-                          >
-                            <span
-                              className={`w-[32px] shrink-0 text-right text-[10.5px] tabular-nums ${
-                                isActiveRow ? "text-white/75" : "text-[#6e7681]"
-                              }`}
-                            >
-                              {m.line_number}
-                            </span>
-                            <span className="min-w-0 flex-1 truncate whitespace-pre">
-                              {renderMatchedSnippet(m.line_text, m.ranges, isActiveRow)}
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        ) : null}
-      </div>
+      {/* Progress reports the entire scan, independently of loaded result pages. */}
+      {result && <div className="shrink-0 px-3 py-1 text-[11px] text-[#868686]" data-testid="content-search-progress">
+        <div>在 {result.total_files} 个文件中找到 {result.total_matches} 个结果{dismissedFiles.size > 0 ? `（隐藏 ${dismissedFiles.size} 个文件）` : ""}</div>
+        <div>{({ running: "搜索中", completed: "搜索完成", stopped: "已停止，保留部分结果", partial: "扫描结束，部分文件未能搜索", failed: "搜索失败，保留部分结果" })[result.state]} · 已扫描 {result.searched_files} 个文件</div>
+        {(result.skipped_binary > 0 || result.skipped_encoding > 0 || result.failed_files > 0) && <div>跳过二进制 {result.skipped_binary} · 编码不支持 {result.skipped_encoding} · 读取失败 {result.failed_files}
+          {(result.skipped_encoding + result.failed_files > 0) && <button className="ml-2 text-[#75beff]" onClick={() => void readIssues(0)}>查看详情</button>}
+        </div>}
+        {issueError && <div className="text-[#f48771]">{issueError}</div>}
+        {issues && <div className="mt-1 max-h-32 overflow-auto">
+          {issues.map((issue, index) => <div className="break-all" key={index}>{issue.path || "目录遍历"}：{issue.reason}</div>)}
+          <button className="mr-2 text-[#75beff]" onClick={() => setIssues(null)}>收起</button>
+          {issueOffset > 0 && <button className="mr-2 text-[#75beff]" onClick={() => void readIssues(Math.max(0, issueOffset - 20))}>上一页</button>}
+          {issueOffset + issues.length < result.skipped_encoding + result.failed_files && <button className="text-[#75beff]" onClick={() => void readIssues(issueOffset + 20)}>下一页</button>}
+        </div>}
+      </div>}
+      {!workdir ? <div className="px-4 py-9 text-center text-xs text-[#868686]">请先打开一个工作区</div>
+        : effectiveLength === 0 ? <div className="px-4 py-9 text-center text-xs text-[#868686]">输入关键词或正则表达式搜索工作区文件内容</div>
+        : result ? <>
+          {result.total_files === 0 && <div className="px-4 py-4 text-center text-xs text-[#868686]">{loading ? "正在扫描工作区…" : "未找到匹配结果"}</div>}
+          <ContentSearchResults key={result.search_id} api={api} searchId={result.search_id} files={search.files} collapsed={isCollapsed} dismissed={dismissedFiles} activePath={activePath} activeLine={activeLine} onSelect={triggerJump} onCopyPath={onCopyPath}
+            onCollapse={toggleFile}
+            onDismiss={dismissFile}
+            renderSnippet={renderSnippet} />
+        </> : loading ? <div className="px-4 py-9 text-center text-xs text-[#868686]">正在启动搜索…</div> : null}
     </div>
   );
 });

@@ -73,7 +73,11 @@
 
 **A4 常用 Git 工作流**
 - P0：Commit / Amend / 多文件选择性暂存后提交；Push / Pull / Fetch（rebase vs merge 策略可选）
+
+Pull / Push 现有能力的进一步完善见 [远程工作流规划](./PULL_PUSH_PLAN.md)：明确目标、策略、发布与强推版本确认，并复用现有冲突解决流程。
 - P1：Branch（创建/切换/删除/重命名/合并）；Merge（fast-forward / no-ff / squash）
+
+分支合并首版详见 [分支合并功能规划](./BRANCH_MERGE_PLAN.md)：先交付普通合并、强制生成合并提交和仅快进，Squash 后续单独扩展。
 - P1：Stash（create/apply/pop/drop + stash list）；Tag（annotated/lightweight）
 - P1：Cherry-pick / Revert；远程管理（add/remove/rename、查看 url）
 - P2：Rebase（先支持非交互；交互式 rebase 可视化留到 v2，复杂场景回退系统 git）

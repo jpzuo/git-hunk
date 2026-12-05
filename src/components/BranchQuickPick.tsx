@@ -1,23 +1,12 @@
-/**
- * 集成式分支快捷切换与管理浮层（VS Code Quick Pick + 分支增删改一体）
- */
-
-import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  GitBranch,
-  Cloud,
-  Plus,
-  Check,
-  Pencil,
-  Trash2,
-  RefreshCw,
-  X,
-} from "lucide-react";
-import type { BranchInfo } from "../types";
+/** 分支管理与按操作意图打开的分步选择器。 */
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { GitBranch, GitMerge, Cloud, Plus, Pencil, Trash2, RefreshCw, X } from "lucide-react";
+import type { BranchActionMode, BranchInfo } from "../types";
 import { IconButton } from "./IconButton";
 
 interface Props {
   open: boolean;
+  mode?: BranchActionMode;
   branches: BranchInfo[];
   currentBranch: string | null;
   loading?: boolean;
@@ -27,469 +16,286 @@ interface Props {
   onCreateBranch?: (name: string, checkoutImmediately: boolean) => Promise<void>;
   onCreateAndCheckout: (name: string) => Promise<void>;
   onRenameBranch?: (oldName: string, newName: string) => Promise<void>;
-  onDeleteBranch?: (
-    name: string,
-    force: boolean,
-    deleteRemote?: boolean,
-  ) => Promise<void>;
+  onDeleteBranch?: (name: string, force: boolean, deleteRemote?: boolean) => Promise<void>;
+  onMergeBranch?: (sourceRef: string) => void;
+  mergeDisabledReason?: string;
 }
 
 type ScopeTab = "all" | "local" | "remote";
+const titles: Record<BranchActionMode, string> = {
+  manage: "分支管理", checkout: "切换分支", create: "创建分支", rename: "重命名分支", delete: "删除分支",
+};
+const inputClass = "w-full bg-[#313131] text-[#cccccc] border border-[#3c3c3c] focus:border-[#0078d4] outline-none rounded-[2px] px-2.5 py-1.5 text-[12.5px]";
+const buttonBase = "px-3 py-1 text-[12px] rounded-[2px] border border-[#454545] cursor-pointer disabled:opacity-45 disabled:cursor-default";
+const buttonClass = `${buttonBase} bg-[#313131] text-[#cccccc]`;
+const primaryClass = `${buttonBase} bg-[#0078d4] text-white`;
 
 export function BranchQuickPick({
-  open,
-  branches,
-  currentBranch,
-  loading = false,
-  onClose,
-  onRefresh,
-  onCheckout,
-  onCreateBranch,
-  onCreateAndCheckout,
-  onRenameBranch,
-  onDeleteBranch,
+  open, mode = "manage", branches, currentBranch, loading = false,
+  onClose, onRefresh, onCheckout, onCreateBranch, onCreateAndCheckout, onRenameBranch, onDeleteBranch,
+  onMergeBranch, mergeDisabledReason,
 }: Props) {
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState<ScopeTab>("all");
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const [creating, setCreating] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [checkoutImmediately, setCheckoutImmediately] = useState(true);
   const [renamingBranch, setRenamingBranch] = useState<BranchInfo | null>(null);
   const [renameInput, setRenameInput] = useState("");
   const [deletingBranch, setDeletingBranch] = useState<BranchInfo | null>(null);
   const [forceDelete, setForceDelete] = useState(false);
   const [deleteRemote, setDeleteRemote] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const confirmRef = useRef<HTMLButtonElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const listId = useId();
+  const formOpen = creating || !!renamingBranch || !!deletingBranch;
+  const blocked = busy || loading;
+  const isCurrent = (branch: BranchInfo) => branch.is_head || branch.name === currentBranch;
 
   useEffect(() => {
-    if (open) {
-      setQuery("");
-      setScope("all");
-      setSelectedIndex(0);
-      setRenamingBranch(null);
-      setDeletingBranch(null);
-      setForceDelete(false);
-      setDeleteRemote(false);
-      window.setTimeout(() => inputRef.current?.focus(), 40);
-    }
-  }, [open]);
+    setBusy(false);
+    setQuery("");
+    setScope("all");
+    setSelectedIndex(0);
+    setCreating(mode === "create");
+    setNewName("");
+    setCheckoutImmediately(true);
+    setRenamingBranch(null);
+    setDeletingBranch(null);
+    setForceDelete(false);
+    setDeleteRemote(false);
+    setError(null);
+  }, [open, mode]);
 
-  const localBranches = useMemo(
-    () => branches.filter((b) => !b.is_remote),
-    [branches],
-  );
-  const remoteBranches = useMemo(
-    () => branches.filter((b) => b.is_remote),
-    [branches],
-  );
-
-  const scopedBranches = useMemo(() => {
-    if (scope === "local") return localBranches;
-    if (scope === "remote") return remoteBranches;
-    return branches;
-  }, [branches, localBranches, remoteBranches, scope]);
+  useEffect(() => {
+    if (!open) return;
+    if (creating || renamingBranch) nameRef.current?.focus();
+    else if (deletingBranch) confirmRef.current?.focus();
+    else inputRef.current?.focus();
+  }, [open, creating, renamingBranch, deletingBranch]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return scopedBranches;
-    return scopedBranches.filter(
-      (b) =>
-        b.name.toLowerCase().includes(q) ||
-        b.target_summary.toLowerCase().includes(q),
-    );
-  }, [scopedBranches, query]);
-
-  const exactMatch = useMemo(() => {
-    const q = query.trim();
-    return branches.some((b) => b.name === q);
-  }, [branches, query]);
-
-  const canCreate = query.trim().length > 0 && !exactMatch;
-  const totalItems = filtered.length + (canCreate ? 1 : 0);
+    return branches.filter(branch => {
+      if ((mode === "rename" || mode === "delete") && branch.is_remote) return false;
+      if (mode === "delete" && (branch.is_head || branch.name === currentBranch)) return false;
+      if ((scope === "local" && branch.is_remote) || (scope === "remote" && !branch.is_remote)) return false;
+      return !q || branch.name.toLowerCase().includes(q) || branch.target_summary.toLowerCase().includes(q);
+    });
+  }, [branches, query, scope, mode, currentBranch]);
+  const activeIndex = Math.min(selectedIndex, Math.max(filtered.length - 1, 0));
+  useEffect(() => {
+    listRef.current?.querySelector<HTMLElement>(`[data-index="${activeIndex}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [activeIndex, query]);
 
   const targetRemoteForDelete = useMemo(() => {
-    if (!deletingBranch || deletingBranch.is_remote) return null;
-    if (
-      deletingBranch.upstream &&
-      branches.some((b) => b.is_remote && b.name === deletingBranch.upstream)
-    ) {
-      return deletingBranch.upstream;
-    }
+    if (!deletingBranch) return null;
+    const upstream = deletingBranch.upstream;
+    if (upstream && branches.some(branch => branch.is_remote && branch.name === upstream)) return upstream;
     const candidate = `origin/${deletingBranch.name}`;
-    return branches.some((b) => b.is_remote && b.name === candidate)
-      ? candidate
-      : null;
+    return branches.some(branch => branch.is_remote && branch.name === candidate) ? candidate : null;
   }, [deletingBranch, branches]);
 
-  const handleSelect = async (idx: number) => {
+  const execute = async (action: () => Promise<void>, after: () => void) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await action();
+      after();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const beginRename = (branch: BranchInfo) => {
+    if (blocked) return;
+    setRenamingBranch(branch);
+    setRenameInput(branch.name);
+    setError(null);
+  };
+  const beginDelete = (branch: BranchInfo) => {
+    if (blocked || isCurrent(branch)) return;
+    setDeletingBranch(branch);
+    setForceDelete(false);
+    setDeleteRemote(false);
+    setError(null);
+  };
+  const selectBranch = (branch: BranchInfo) => {
+    if (blocked) return;
+    if (mode === "rename") beginRename(branch);
+    else if (mode === "delete") beginDelete(branch);
+    else void execute(() => onCheckout(branch.name), onClose);
+  };
+  const back = () => {
     if (busy) return;
-    if (canCreate && idx === 0) {
-      setBusy(true);
-      try {
-        await onCreateAndCheckout(query.trim());
-        onClose();
-      } finally {
-        setBusy(false);
-      }
-      return;
-    }
-    const branchIdx = canCreate ? idx - 1 : idx;
-    const target = filtered[branchIdx];
-    if (target) {
-      setBusy(true);
-      try {
-        await onCheckout(target.name);
-        onClose();
-      } finally {
-        setBusy(false);
-      }
-    }
+    if (creating && mode === "create") { onClose(); return; }
+    setCreating(false);
+    setRenamingBranch(null);
+    setDeletingBranch(null);
+    setError(null);
   };
-
-  const handleRenameConfirm = async () => {
-    if (!renamingBranch || !onRenameBranch) return;
-    const next = renameInput.trim();
-    if (!next || next === renamingBranch.name) return;
-    setBusy(true);
-    try {
-      await onRenameBranch(renamingBranch.name, next);
+  const nameIncomplete = creating ? !newName.trim()
+    : renamingBranch ? !renameInput.trim() || renameInput.trim() === renamingBranch.name : false;
+  const finishEdit = () => {
+    if (mode !== "manage") onClose();
+    else {
       setRenamingBranch(null);
-      setRenameInput("");
-      void onRefresh?.();
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleDeleteConfirm = async () => {
-    if (!deletingBranch || !onDeleteBranch) return;
-    const name = deletingBranch.name;
-    const force = forceDelete;
-    const delRemote = deleteRemote && !!targetRemoteForDelete;
-    setBusy(true);
-    try {
-      await onDeleteBranch(name, force, delRemote);
       setDeletingBranch(null);
-      setForceDelete(false);
-      setDeleteRemote(false);
-      void onRefresh?.();
-    } finally {
-      setBusy(false);
     }
   };
-
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (renamingBranch || deletingBranch) {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        setRenamingBranch(null);
-        setDeletingBranch(null);
-      }
-      return;
-    }
-    if (e.key === "Escape") {
-      e.preventDefault();
-      onClose();
-    } else if (e.key === "ArrowDown") {
-      e.preventDefault();
-      setSelectedIndex((prev) => (totalItems > 0 ? (prev + 1) % totalItems : 0));
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      setSelectedIndex((prev) =>
-        totalItems > 0 ? (prev - 1 + totalItems) % totalItems : 0,
-      );
-    } else if (e.key === "Enter") {
-      e.preventDefault();
-      void handleSelect(selectedIndex);
+  const submit = () => {
+    if (blocked) return;
+    if (nameIncomplete) return;
+    if (creating) {
+      const name = newName.trim();
+      void execute(() => onCreateBranch
+        ? onCreateBranch(name, checkoutImmediately) : onCreateAndCheckout(name), onClose);
+    } else if (renamingBranch && onRenameBranch) {
+      void execute(() => onRenameBranch(renamingBranch.name, renameInput.trim()), finishEdit);
+    } else if (deletingBranch && onDeleteBranch) {
+      void execute(() => onDeleteBranch(deletingBranch.name, forceDelete, deleteRemote && !!targetRemoteForDelete), finishEdit);
     }
   };
 
   if (!open) return null;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center pt-[48px] bg-black/50"
-      onClick={onClose}
-    >
-      <div
-        className="w-[620px] max-w-[92vw] bg-[#252526] border border-[#454545] rounded-[6px] shadow-[0_12px_36px_rgba(0,0,0,0.7)] overflow-hidden flex flex-col"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* 搜索输入栏 */}
-        <div className="flex items-center gap-2 p-2.5 border-b border-[#2b2b2b]">
-          <div className="flex items-center flex-1 bg-[#313131] border border-[#3c3c3c] focus-within:border-[#0078d4] rounded-[2px] px-2.5 py-1">
-            <GitBranch size={14} strokeWidth={1.75} className="text-[#9d9d9d] mr-2 shrink-0" />
-            <input
-              ref={inputRef}
-              className="flex-1 bg-transparent border-none outline-none text-[#cccccc] placeholder-[#868686] text-[12.5px]"
-              placeholder="搜索分支名 / 提交，或输入新分支名称回车直接创建并检出..."
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                setSelectedIndex(0);
-              }}
-              onKeyDown={handleKeyDown}
-            />
-            {query && (
-              <IconButton
-                size="xs"
-                tooltip="清空搜索"
-                icon={<X size={12} />}
-                onClick={() => {
-                  setQuery("");
-                  setSelectedIndex(0);
-                  inputRef.current?.focus();
-                }}
-              />
-            )}
-          </div>
-          {onRefresh && (
-            <IconButton
-              tooltip="刷新分支列表"
+    <div className="fixed inset-0 z-50 flex items-start justify-center pt-[48px] bg-black/50"
+      onMouseDown={() => { if (!busy) onClose(); }}>
+      <div role="dialog" aria-modal="true" aria-label={titles[mode]} aria-busy={busy}
+        className="w-[620px] max-w-[92vw] bg-[#252526] border border-[#454545] rounded-[6px] shadow-[0_12px_36px_rgba(0,0,0,0.7)] overflow-hidden flex flex-col text-[#cccccc]"
+        onMouseDown={e => e.stopPropagation()}
+        onKeyDown={e => {
+          if (e.nativeEvent.isComposing || e.keyCode === 229) {
+            if (e.key === "Enter") e.preventDefault();
+            e.stopPropagation();
+            return;
+          }
+          if (e.key === "Escape") {
+            e.preventDefault(); e.stopPropagation();
+            if (!busy) { if (formOpen) back(); else onClose(); }
+          }
+        }}>
+        <div className="flex items-center justify-between px-3 py-2 border-b border-[#2b2b2b] text-[13px]">
+          <span className="flex items-center gap-2"><GitBranch size={14} />{titles[mode]}</span>
+          <div className="flex gap-1">
+            {!formOpen && onRefresh && <IconButton tooltip="刷新分支列表" disabled={blocked}
               icon={<RefreshCw size={12.5} className={loading ? "animate-spin" : ""} />}
-              onClick={() => void onRefresh()}
-            />
-          )}
-          <IconButton tooltip="关闭 (Esc)" align="right" icon={<X size={13} />} onClick={onClose} />
+              onClick={() => void execute(onRefresh, () => {})} />}
+            <IconButton tooltip="关闭 (Esc)" disabled={busy} icon={<X size={13} />} onClick={onClose} />
+          </div>
         </div>
-
-        {/* 范围标签切换 */}
-        <div className="flex items-center justify-between px-3 py-1.5 bg-[#1f1f1f] border-b border-[#2b2b2b] text-[11px] select-none">
-          <div className="flex items-center gap-1">
-            {(
-              [
-                { id: "all", label: `全部 (${branches.length})` },
-                { id: "local", label: `本地 (${localBranches.length})` },
-                { id: "remote", label: `远程 (${remoteBranches.length})` },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                className={`px-2 py-0.5 rounded-[3px] border-none cursor-pointer transition-colors ${
-                  scope === tab.id
-                    ? "bg-[#37373d] text-white font-medium"
-                    : "bg-transparent text-[#9d9d9d] hover:bg-[#2a2d2e] hover:text-[#cccccc]"
-                }`}
-                onClick={() => {
-                  setScope(tab.id);
-                  setSelectedIndex(0);
-                }}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-          <span className="text-[#868686]">点击或回车切换 · 悬浮管理分支</span>
-        </div>
-
-        {/* 主体区域：重命名 / 删除确认 / 分支列表 */}
-        {renamingBranch ? (
-          <div className="p-4 flex flex-col gap-3">
-            <div className="text-[13px] font-semibold text-white">
-              重命名分支 <span className="font-mono text-[#9d9d9d] font-normal">{renamingBranch.name}</span>
-            </div>
-            <input
-              autoFocus
-              type="text"
-              className="h-[28px] bg-[#313131] text-[#cccccc] border border-[#3c3c3c] focus:border-[#0078d4] outline-none rounded-[2px] px-2.5 text-[12.5px]"
-              placeholder="输入新的分支名称"
-              value={renameInput}
-              onChange={(e) => setRenameInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") void handleRenameConfirm();
-                if (e.key === "Escape") setRenamingBranch(null);
-              }}
-            />
+        {error && <div role="alert" className="px-3 py-2 text-[12px] text-[#f48771] whitespace-pre-wrap">{error}</div>}
+        {formOpen ? (
+          <form className="p-4 flex flex-col gap-3 text-[12px]" onSubmit={e => { e.preventDefault(); submit(); }}>
+            {creating ? <>
+              <label className="flex flex-col gap-2">新分支名称
+                <input ref={nameRef} className={inputClass} value={newName} placeholder="例如 feature/login"
+                  disabled={busy} onChange={e => { setNewName(e.target.value); setError(null); }} />
+              </label>
+              <p className="m-0 text-[#9d9d9d]">基于当前 {currentBranch ? `分支 ${currentBranch}` : "HEAD"} 创建</p>
+              {onCreateBranch && <label className="flex items-center gap-2">
+                <input type="checkbox" checked={checkoutImmediately} disabled={busy}
+                  onChange={e => setCheckoutImmediately(e.target.checked)} />创建后切换到新分支
+              </label>}
+            </> : renamingBranch ? <>
+              <p className="m-0">重命名本地分支 <strong>{renamingBranch.name}</strong></p>
+              <label className="flex flex-col gap-2">新的分支名称
+                <input ref={nameRef} className={inputClass} value={renameInput} disabled={busy}
+                  placeholder="输入新的分支名称" onChange={e => { setRenameInput(e.target.value); setError(null); }} />
+              </label>
+            </> : deletingBranch && <>
+              <p className="m-0">确定要删除本地分支 <strong>{deletingBranch.name}</strong> 吗？</p>
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={forceDelete} disabled={busy} onChange={e => setForceDelete(e.target.checked)} />
+                强制删除（允许删除尚未合并的分支）
+              </label>
+              <label className={`flex items-center gap-2 ${!targetRemoteForDelete ? "opacity-45" : ""}`}>
+                <input type="checkbox" disabled={busy || !targetRemoteForDelete} checked={deleteRemote && !!targetRemoteForDelete}
+                  onChange={e => setDeleteRemote(e.target.checked)} />
+                {targetRemoteForDelete ? `同时删除远程分支 (${targetRemoteForDelete})` : "同时删除远程分支（未检测到对应远端分支）"}
+              </label>
+            </>}
             <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                className="px-3 py-1 text-[12px] rounded-[2px] bg-[#313131] hover:bg-[#3c3c3c] text-[#cccccc] border border-[#3c3c3c] cursor-pointer"
-                onClick={() => setRenamingBranch(null)}
-              >
-                取消
+              <button type="button" className={buttonClass} disabled={busy} onClick={back}>
+                {creating && mode === "create" ? "取消" : "返回分支列表"}
               </button>
-              <button
-                type="button"
-                disabled={busy || !renameInput.trim() || renameInput.trim() === renamingBranch.name}
-                className="px-3 py-1 text-[12px] rounded-[2px] bg-[#0078d4] hover:bg-[#026ec1] text-white border-none cursor-pointer disabled:opacity-45"
-                onClick={() => void handleRenameConfirm()}
-              >
-                确认重命名
+              <button ref={confirmRef} type="submit" disabled={blocked || nameIncomplete}
+                className={deletingBranch ? `${buttonBase} bg-[#c74e39] text-white` : primaryClass}>
+                {busy ? "正在执行…" : creating ? (checkoutImmediately ? "创建并切换" : "创建分支")
+                  : renamingBranch ? "确认重命名" : "确认删除"}
               </button>
             </div>
+          </form>
+        ) : <>
+          <div className="p-2.5">
+            <input ref={inputRef} className={inputClass} role="combobox" aria-label="搜索分支"
+              aria-expanded="true" aria-controls={listId}
+              aria-activedescendant={filtered.length ? `${listId}-${activeIndex}` : undefined}
+              placeholder={mode === "rename" ? "搜索要重命名的本地分支…" : mode === "delete" ? "搜索要删除的本地分支…" : "搜索已有分支名或提交摘要…"}
+              value={query} onChange={e => { setQuery(e.target.value); setSelectedIndex(0); setError(null); }}
+              onKeyDown={e => {
+                if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                  e.preventDefault();
+                  const step = e.key === "ArrowDown" ? 1 : -1;
+                  setSelectedIndex(filtered.length ? (activeIndex + step + filtered.length) % filtered.length : 0);
+                } else if (e.key === "Enter") {
+                  e.preventDefault();
+                  if (filtered[activeIndex]) selectBranch(filtered[activeIndex]);
+                }
+              }} />
           </div>
-        ) : deletingBranch ? (
-          <div className="p-4 flex flex-col gap-3">
-            <div className="text-[13px] font-semibold text-white">删除本地分支</div>
-            <p className="m-0 text-[12px] text-[#cccccc]">
-              确定要删除本地分支 <strong className="text-white">{deletingBranch.name}</strong> 吗？
-            </p>
-            <label className="flex items-start gap-2 text-[12px] text-[#cccccc] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={forceDelete}
-                onChange={(e) => setForceDelete(e.target.checked)}
-                className="mt-0.5 accent-[#0078d4]"
-              />
-              <span>强制删除（丢弃尚未合并到上游的提交）</span>
-            </label>
-            <label
-              className={`flex items-start gap-2 text-[12px] ${
-                !targetRemoteForDelete ? "opacity-45 cursor-default" : "text-[#cccccc] cursor-pointer"
-              }`}
-            >
-              <input
-                type="checkbox"
-                disabled={!targetRemoteForDelete}
-                checked={deleteRemote && !!targetRemoteForDelete}
-                onChange={(e) => setDeleteRemote(e.target.checked)}
-                className="mt-0.5 accent-[#0078d4]"
-              />
-              <span>
-                {targetRemoteForDelete
-                  ? `同时删除远程分支 (${targetRemoteForDelete})`
-                  : "同时删除远程分支（未检测到对应远端分支）"}
-              </span>
-            </label>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                className="px-3 py-1 text-[12px] rounded-[2px] bg-[#313131] hover:bg-[#3c3c3c] text-[#cccccc] border border-[#3c3c3c] cursor-pointer"
-                onClick={() => setDeletingBranch(null)}
-              >
-                取消
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                className="px-3 py-1 text-[12px] rounded-[2px] bg-[#c74e39] hover:bg-[#e45b43] text-white border-none cursor-pointer font-medium disabled:opacity-45"
-                onClick={() => void handleDeleteConfirm()}
-              >
-                确认删除
-              </button>
-            </div>
+          <div className="flex items-center justify-between px-3 py-1.5 bg-[#1f1f1f] text-[11px]">
+            {mode === "rename" || mode === "delete" ? <span>{mode === "rename" ? "选择要重命名的本地分支" : "选择要删除的本地分支（不含当前分支）"}</span>
+              : <div className="flex gap-1">{(["all", "local", "remote"] as const).map(tab => (
+                <button key={tab} type="button" className={`${buttonBase} ${scope === tab ? "bg-[#37373d] text-white" : "bg-[#313131] text-[#cccccc]"}`}
+                  onClick={() => { setScope(tab); setSelectedIndex(0); }}>
+                  {{ all: "全部", local: "本地", remote: "远程" }[tab]}
+                </button>
+              ))}</div>}
+            <span>↑↓ 选择 · Enter {mode === "rename" || mode === "delete" ? "下一步" : "切换"}</span>
           </div>
-        ) : (
-          <div className="max-h-[400px] overflow-y-auto py-1">
-            {canCreate && (
-              <div
-                className={`flex items-center gap-2 px-3 py-1.5 cursor-pointer text-[12.5px] border-b border-[#2b2b2b] ${
-                  selectedIndex === 0
-                    ? "bg-[#04395e] text-white"
-                    : "bg-[#1f1f1f] text-[#cccccc] hover:bg-[#2a2d2e]"
-                }`}
-                onClick={() => void handleSelect(0)}
-              >
-                <span className="inline-flex items-center gap-1 text-[#73c991] font-medium text-[12px]">
-                  <Plus size={12} strokeWidth={2} />
-                  <span>创建并检出</span>
-                </span>
-                <span className="font-mono font-semibold text-white">“{query.trim()}”</span>
-                <span className="ml-auto flex items-center gap-2 text-[11px] text-[#9d9d9d]">
-                  {onCreateBranch && (
-                    <button
-                      type="button"
-                      className="px-1.5 py-0.5 rounded-[2px] bg-[#313131] hover:bg-[#3c3c3c] border border-[#454545] text-[#cccccc] text-[10.5px] cursor-pointer"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void onCreateBranch(query.trim(), false).then(onClose);
-                      }}
-                    >
-                      仅创建不切换
-                    </button>
-                  )}
-                  <span>Enter 检出</span>
-                </span>
+          <div id={listId} role="listbox" aria-label="分支列表" ref={listRef} className="max-h-[400px] overflow-y-auto py-1">
+            {filtered.map((branch, index) => (
+              <div key={`${branch.is_remote}:${branch.name}`} id={`${listId}-${index}`} role="option"
+                aria-selected={index === activeIndex} aria-disabled={blocked} data-index={index}
+                className={`group flex items-center gap-2 px-3 py-1.5 text-[12px] cursor-pointer ${index === activeIndex ? "bg-[#04395e] text-white" : "hover:bg-[#2a2d2e]"}`}
+                onClick={() => selectBranch(branch)}>
+                {branch.is_remote ? <Cloud size={13} /> : <GitBranch size={13} />}
+                <span className="font-medium truncate">{branch.name}</span>
+                {isCurrent(branch) && <span className="text-[10px] text-[#73c991]">当前</span>}
+                {branch.ahead > 0 && <span className="text-[#73c991]">↑{branch.ahead}</span>}
+                {branch.behind > 0 && <span className="text-[#e2c08d]">↓{branch.behind}</span>}
+                <span className="ml-auto text-[11px] text-[#868686] truncate max-w-[180px]">{branch.target_summary}</span>
+                {mode === "manage" && !isCurrent(branch) && onMergeBranch && <span onClick={e => e.stopPropagation()}>
+                  <IconButton size="xs" tooltip={mergeDisabledReason ?? `将 ${branch.name} 合并到当前分支`} disabled={blocked || !!mergeDisabledReason}
+                    icon={<GitMerge size={12} />} onClick={() => onMergeBranch(`${branch.is_remote ? "refs/remotes/" : "refs/heads/"}${branch.name}`)} />
+                </span>}
+                {mode === "manage" && !branch.is_remote && <span className="inline-flex opacity-0 group-hover:opacity-100 focus-within:opacity-100" onClick={e => e.stopPropagation()}>
+                  {onRenameBranch && <IconButton size="xs" tooltip={`重命名分支 ${branch.name}`} disabled={blocked}
+                    icon={<Pencil size={11} />} onClick={() => beginRename(branch)} />}
+                  {!isCurrent(branch) && onDeleteBranch && <IconButton size="xs" variant="danger" tooltip={`删除分支 ${branch.name}`} disabled={blocked}
+                    icon={<Trash2 size={11} />} onClick={() => beginDelete(branch)} />}
+                </span>}
               </div>
-            )}
-
-            {filtered.map((b, idx) => {
-              const itemIndex = canCreate ? idx + 1 : idx;
-              const isSelected = itemIndex === selectedIndex;
-              const isCurrent = b.is_head || b.name === currentBranch;
-
-              return (
-                <div
-                  key={b.name}
-                  className={`group flex items-center gap-2 px-3 py-1.5 cursor-pointer text-[12px] transition-colors ${
-                    isSelected
-                      ? "bg-[#04395e] text-white"
-                      : "text-[#cccccc] hover:bg-[#2a2d2e]"
-                  }`}
-                  onClick={() => void handleSelect(itemIndex)}
-                >
-                  <span className="text-[#9d9d9d] shrink-0">
-                    {b.is_remote ? (
-                      <Cloud size={13} strokeWidth={1.75} />
-                    ) : (
-                      <GitBranch size={13} strokeWidth={1.75} />
-                    )}
-                  </span>
-                  <span className={`font-medium truncate ${isCurrent ? "text-white" : ""}`}>
-                    {b.name}
-                  </span>
-                  {isCurrent && (
-                    <span className="px-1.5 py-0.5 text-[10px] rounded-[3px] bg-[#73c991]/20 text-[#73c991] font-medium shrink-0">
-                      当前
-                    </span>
-                  )}
-                  {b.ahead > 0 && (
-                    <span className="text-[11px] font-mono text-[#73c991]">↑{b.ahead}</span>
-                  )}
-                  {b.behind > 0 && (
-                    <span className="text-[11px] font-mono text-[#e2c08d]">↓{b.behind}</span>
-                  )}
-                  <span className="ml-auto text-[11px] text-[#868686] truncate max-w-[180px] group-hover:max-w-[110px]">
-                    {b.target_summary}
-                  </span>
-
-                  <span
-                    className="hidden group-hover:inline-flex items-center gap-0.5 shrink-0"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    {!isCurrent && (
-                      <IconButton
-                        size="xs"
-                        tooltip={b.is_remote ? "检出并跟踪远程分支" : "切换到此分支"}
-                        icon={<Check size={12} strokeWidth={2} />}
-                        onClick={() => void handleSelect(itemIndex)}
-                      />
-                    )}
-                    {!b.is_remote && onRenameBranch && (
-                      <IconButton
-                        size="xs"
-                        tooltip="重命名分支"
-                        icon={<Pencil size={11} strokeWidth={1.75} />}
-                        onClick={() => {
-                          setRenamingBranch(b);
-                          setRenameInput(b.name);
-                        }}
-                      />
-                    )}
-                    {!isCurrent && !b.is_remote && onDeleteBranch && (
-                      <IconButton
-                        size="xs"
-                        variant="danger"
-                        align="right"
-                        tooltip="删除分支"
-                        icon={<Trash2 size={11} strokeWidth={1.75} />}
-                        onClick={() => {
-                          setDeletingBranch(b);
-                          setForceDelete(false);
-                          setDeleteRemote(false);
-                        }}
-                      />
-                    )}
-                  </span>
-                </div>
-              );
-            })}
-
-            {totalItems === 0 && (
-              <div className="py-8 text-center text-[#868686] text-[12px]">未找到匹配的分支</div>
-            )}
+            ))}
+            {!filtered.length && <div role="status" className="py-8 text-center text-[#868686] text-[12px]">
+              {loading ? "正在读取分支…" : mode === "delete" ? "没有匹配的可删除本地分支" : "未找到匹配的分支"}
+            </div>}
           </div>
-        )}
+          {mode === "manage" && <button type="button" className={`${buttonClass} flex items-center gap-2 m-2`} disabled={blocked}
+            onClick={() => { setNewName(query.trim()); setCreating(true); setError(null); }}>
+            <Plus size={12} />创建新分支…
+          </button>}
+        </>}
       </div>
     </div>
   );

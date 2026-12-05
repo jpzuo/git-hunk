@@ -256,6 +256,7 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
       const list = await api.readDir();
       if (!api.isCurrent() || reqSeq !== rootLoadSeqRef.current) return;
       setRootEntries(list);
+      performance.mark("workspace-files-ready");
     } catch (e) {
       if (!api.isCurrent() || reqSeq !== rootLoadSeqRef.current) return;
       console.error("加载根目录失败:", e);

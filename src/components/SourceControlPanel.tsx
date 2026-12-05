@@ -645,7 +645,7 @@ export const SourceControlPanel = React.memo(function SourceControlPanel(props: 
       </div>}
       {conflictedFiles.length > 0 && (
         <div className="px-3 py-1.5 text-[11px] text-[#858585]">
-          {conflictedFiles.length} 个冲突文件，{conflictedFiles.reduce((total, file) => total + file.conflict_count, 0)} 个冲突
+          {conflictedFiles.length} 个冲突文件{status.details_loaded !== false && `，${conflictedFiles.reduce((total, file) => total + file.conflict_count, 0)} 个冲突`}
         </div>
       )}
 

@@ -203,7 +203,7 @@ fn state_no_lock_inversion_stress() {
                         branch,
                         detached: false,
                         is_active,
-                        has_changes: false,
+                        has_changes: None,
                     }
                 });
                 let _ = st.get_catalog_summaries();

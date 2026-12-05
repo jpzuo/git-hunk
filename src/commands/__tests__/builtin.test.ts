@@ -15,6 +15,7 @@ const { api, confirmGitCommand } = vi.hoisted(() => ({
 vi.mock("../../api", () => ({ createApi: () => api }));
 vi.mock("../confirmation", () => ({ confirmGitCommand }));
 
+import type { RepoStatus } from "../../types";
 import { buildCommands } from "../builtin";
 import { CommandRegistry, matchCommands, type CommandContext } from "../registry";
 
@@ -24,6 +25,15 @@ function setup() {
   const ctx: CommandContext = {
     repoPath: "/repo",
     hasChanges: true,
+    status: {
+      workdir: "/repo", branch: "main", has_head: true, detached: false,
+      operation: null, upstream: "origin/main", ahead: 0, behind: 0,
+      staged: [{ path: "staged.ts", status: "modified" }],
+      unstaged: [{ path: "tracked.ts", status: "modified" }],
+      untracked: [{ path: "new.ts", status: "untracked" }],
+    } as RepoStatus,
+    stashCount: 1,
+    operationRunning: false,
     refresh: vi.fn(async () => {}),
     reloadHistory: vi.fn(async () => {}),
     openDiff: vi.fn(),
@@ -33,6 +43,8 @@ function setup() {
     openBranchQuickPick: vi.fn(),
     openTagManager: vi.fn(),
     openUpdaterDialog: vi.fn(),
+    openRemoteWorkflow: vi.fn(),
+    publishBranch: vi.fn(async () => {}),
   };
   return { registry, ctx };
 }
@@ -89,10 +101,6 @@ describe("command identity and compatibility", () => {
   });
 
   it.each([
-    ["git.checkout", "git.viewBranches", "检出到", "openBranchQuickPick"],
-    ["git.branch", "git.viewBranches", "创建分支", "openBranchQuickPick"],
-    ["git.deleteBranch", "git.viewBranches", "删除分支", "openBranchQuickPick"],
-    ["git.renameBranch", "git.viewBranches", "重命名分支", "openBranchQuickPick"],
     ["git.deleteTag", "git.viewTags", "删除标签", "openTagManager"],
     ["app.checkUpdates", "app.showAbout", "检查更新", "openUpdaterDialog"],
   ] as const)("maps shared manager entry %s to one command", async (alias, id, query, callback) => {
@@ -153,5 +161,106 @@ describe("commit scope", () => {
       expect(api.stagePaths).not.toHaveBeenCalled();
     }
     expect(ctx.setCommitMessage).toHaveBeenCalledExactlyOnceWith("");
+  });
+});
+
+
+describe("Git command availability", () => {
+  it.each([
+    ["git.commit", { staged: [] }, "暂存区为空"],
+    ["git.unstageAll", { staged: [] }, "暂存区为空"],
+    ["git.stageAll", { unstaged: [], untracked: [] }, "没有待暂存"],
+    ["git.stageAllTracked", { unstaged: [] }, "已跟踪"],
+    ["git.stageAllUntracked", { untracked: [] }, "未跟踪"],
+    ["git.cleanUntracked", { untracked: [] }, "未跟踪"],
+    ["git.commitAmend", { has_head: false }, "尚无提交"],
+    ["git.commitAmend", { operation: "merge" }, "当前 Git 操作"],
+    ["git.commitAllAmend", { operation: "rebase" }, "当前 Git 操作"],
+    ["git.undoCommit", { has_head: false }, "尚无提交"],
+    ["git.stash", { staged: [], unstaged: [] }, "没有可储藏"],
+    ["git.stashIncludeUntracked", { has_head: false }, "尚无提交"],
+    ["git.continueOperation", { operation: null }, "没有可以"],
+    ["git.abortOperation", { operation: "bisect" }, "没有可以"],
+    ["git.mergeAbort", { operation: "rebase" }, "不匹配"],
+    ["git.rebaseAbort", { operation: "merge" }, "不匹配"],
+    ["git.cherryPickAbort", { operation: null }, "不匹配"],
+    ["git.push", { detached: true }, "detached HEAD"],
+    ["git.pull", { upstream: null }, "请先提交"],
+    ["git.pullRebase", { operation: "rebase" }, "当前 Git 操作"],
+  ] as const)("blocks %s for incompatible repository state", async (id, patch, reason) => {
+    const { registry, ctx } = setup();
+    ctx.status = { ...ctx.status!, ...patch } as RepoStatus;
+    const result = matchCommands(registry.all(), id, ctx).find(m => m.command.id === id);
+    expect(result?.disabledReason).toContain(reason);
+    await expect(registry.execute(id, ctx)).rejects.toThrow(reason);
+    expect(confirmGitCommand).not.toHaveBeenCalled();
+  });
+
+  it.each(["git.stashPop", "git.stashPopLatest", "git.stashApplyLatest", "git.stashDropAll"])(
+    "rejects %s without Stash, including legacy aliases", async id => {
+      const { registry, ctx } = setup();
+      ctx.stashCount = 0;
+      await expect(registry.execute(id, ctx)).rejects.toThrow("没有 Stash");
+      expect(api.stashPop).not.toHaveBeenCalled();
+      expect(confirmGitCommand).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["git.commit", "git.commitAll", "git.continueOperation", "git.stashPop", "git.pull"])(
+    "blocks %s with unresolved conflicts", async id => {
+      const { registry, ctx } = setup();
+      ctx.status = { ...ctx.status!, operation: "merge", unstaged: [{ ...ctx.status!.unstaged[0], status: "conflicted" }] };
+      await expect(registry.execute(id, ctx)).rejects.toThrow("解决并暂存");
+    },
+  );
+
+  it("keeps disabled commands searchable without a repository", () => {
+    const { registry, ctx } = setup();
+    const matches = matchCommands(registry.all(), "git.commit", { ...ctx, repoPath: null });
+    expect(matches.find(m => m.command.id === "git.commit")?.disabledReason).toBe("请先打开 Git 仓库");
+  });
+
+  it("distinguishes cancelling a task from aborting a Git operation", async () => {
+    const { registry, ctx } = setup();
+    expect(registry.get("git.cancelOperation")!.enabled!(ctx)).toBe(false);
+    ctx.operationRunning = true;
+    expect(registry.get("git.cancelOperation")!.enabled!(ctx)).toBe(true);
+    await expect(registry.execute("git.fetch", ctx)).rejects.toThrow("任务正在执行");
+    expect(registry.get("git.viewHistory")!.enabled!(ctx)).toBe(true);
+  });
+
+  it.each(["merge", "rebase", "cherry_pick", "revert"])("allows continuing and aborting %s after staging conflicts", operation => {
+    const { registry, ctx } = setup();
+    ctx.status = { ...ctx.status!, operation };
+    expect(registry.get("git.continueOperation")!.enabled!(ctx)).toBe(true);
+    expect(registry.get("git.abortOperation")!.enabled!(ctx)).toBe(true);
+  });
+
+  it("allows an empty-diff merge commit and a message-only amend", () => {
+    const { registry, ctx } = setup();
+    ctx.status = { ...ctx.status!, staged: [], unstaged: [], untracked: [], operation: "merge" };
+    ctx.hasChanges = false;
+    expect(registry.get("git.commit")!.enabled!(ctx)).toBe(true);
+    expect(registry.get("git.commitAll")!.enabled!(ctx)).toBe(true);
+    ctx.status.operation = null;
+    expect(registry.get("git.commitAmend")!.enabled!(ctx)).toBe(true);
+  });
+
+  it("revalidates stale state before opening a confirmation", async () => {
+    const { registry, ctx } = setup();
+    ctx.revalidate = vi.fn(async current => ({ ...current, stashCount: 0 }));
+    await expect(registry.execute("git.stashPopLatest", ctx)).rejects.toThrow("没有 Stash");
+    expect(api.stashPop).not.toHaveBeenCalled();
+    expect(confirmGitCommand).not.toHaveBeenCalled();
+  });
+
+  it("revalidates state after confirmation before writing", async () => {
+    const { registry, ctx } = setup();
+    let operation: string | null = null;
+    ctx.revalidate = vi.fn(async current => ({ ...current, status: { ...current.status!, operation } }));
+    confirmGitCommand.mockImplementationOnce(async () => { operation = "rebase"; return true; });
+    await expect(registry.execute("git.commitStagedAmend", ctx)).rejects.toThrow("当前 Git 操作");
+    expect(ctx.revalidate).toHaveBeenCalledTimes(2);
+    expect(api.amend).not.toHaveBeenCalled();
   });
 });

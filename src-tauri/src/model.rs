@@ -69,6 +69,9 @@ pub struct ChangedFile {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RepoStatus {
     #[serde(default)]
+    pub details_loaded: bool,
+    pub repository_id: String,
+    #[serde(default)]
     pub needs_publish: bool,
     #[serde(default)]
     pub upstream: Option<String>,
@@ -442,7 +445,16 @@ pub struct WorkspaceSummary {
     pub branch: Option<String>,
     pub detached: bool,
     pub is_active: bool,
-    pub has_changes: bool,
+    pub has_changes: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WorkspaceInfo {
+    pub workdir: String,
+    pub repository_id: String,
+    pub branch: Option<String>,
+    pub detached: bool,
+    pub summary: WorkspaceSummary,
 }
 
 // ---------------------------------------------------------------------------

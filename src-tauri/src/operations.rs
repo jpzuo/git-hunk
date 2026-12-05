@@ -13,6 +13,12 @@ use git2::{BranchType, ObjectType, Oid, Repository};
 use crate::error::{AppError, AppResult};
 use crate::model::{BranchInfo, RemoteInfo, StashInfo, SyncResult, TagInfo};
 
+#[path = "branch_merge.rs"]
+mod branch_merge;
+pub use branch_merge::{
+    MergeMode, MergePlan, MergeResult, execute_merge, prepare_merge, read_merge_result,
+};
+
 const LOCAL_GIT_CLI_TIMEOUT: Duration = Duration::from_secs(30);
 const NETWORK_GIT_CLI_TIMEOUT: Duration = Duration::from_secs(120);
 
@@ -342,16 +348,39 @@ pub fn pull(
     branch: Option<&str>,
     rebase: bool,
 ) -> AppResult<SyncResult> {
-    let workdir = repo.workdir().ok_or(AppError::NoRepo)?;
-    let mut args = vec!["pull"];
-    if rebase {
-        args.push("--rebase");
+    let defaults = crate::remote_sync::options(repo)?;
+    let target = remote
+        .map(str::to_owned)
+        .or(defaults.pull_remote)
+        .ok_or_else(|| AppError::State("请选择拉取远端".into()))?;
+    let source = branch
+        .map(str::to_owned)
+        .or(defaults.pull_branch)
+        .unwrap_or_else(|| {
+            defaults
+                .local
+                .reference
+                .trim_start_matches("refs/heads/")
+                .into()
+        });
+    let strategy = if rebase {
+        crate::remote_sync::PullStrategy::Rebase
+    } else {
+        crate::remote_sync::PullStrategy::Merge
+    };
+    let plan = crate::remote_sync::prepare_pull(repo, &target, &source, strategy)?;
+    let result = crate::remote_sync::apply_pull(repo, &plan)?;
+    if !["up_to_date", "fast_forwarded", "merged", "rebased"].contains(&result.outcome.as_str()) {
+        return Err(AppError::State(format!(
+            "远端已获取，整合暂停：{}",
+            result.error.unwrap_or(result.outcome)
+        )));
     }
-    if let (Some(r), Some(b)) = (remote, branch) {
-        args.push(r);
-        args.push(b);
-    }
-    run_git_cli_network(workdir, &args)
+    Ok(SyncResult {
+        success: true,
+        stdout: result.stdout,
+        stderr: String::new(),
+    })
 }
 
 /// 撤销上一次提交 (保留暂存区与工作区，对应 VS Code 的 Git: Undo Last Commit / git reset --soft HEAD~1)
@@ -363,45 +392,29 @@ pub fn undo_commit(repo: &Repository) -> AppResult<SyncResult> {
 /// 放弃工作区所有更改 (恢复已跟踪修改，并清理未跟踪文件，对应 VS Code 的 Git: Discard All Changes)
 /// 同步变更 (Fetch -> Pull --rebase -> Push)
 pub fn sync(repo: &Repository) -> AppResult<SyncResult> {
-    let workdir = repo.workdir().ok_or(AppError::NoRepo)?;
-    let fetch_res = run_git_cli_network(workdir, &["fetch", "--all", "--prune"])
-        .map_err(|e| AppError::State(format!("同步在 fetch 阶段停止: {e}")))?;
-    let pull_res = run_git_cli_network(workdir, &["pull", "--rebase"]).map_err(|e| {
-        AppError::State(format!("fetch 已完成；同步在 pull --rebase 阶段停止: {e}"))
-    })?;
-    let branch = repo.head()?.peel_to_commit()?;
-    drop(branch);
-    let head = repo.head()?;
-    let name = head
-        .shorthand()
-        .ok_or_else(|| AppError::State("detached HEAD 无法同步".into()))?;
-    let has_upstream = repo
-        .find_branch(name, BranchType::Local)?
-        .upstream()
-        .is_ok();
-    let push_res = if has_upstream {
-        run_git_cli_network(workdir, &["push"])
-    } else {
-        let remote = resolve_default_remote(repo, None)?;
-        run_git_cli_network(workdir, &["push", "-u", &remote, name])
+    let defaults = crate::remote_sync::options(repo)?;
+    if !defaults.has_upstream {
+        return publish_branch(repo, defaults.push_remote.as_deref());
     }
-    .map_err(|e| AppError::State(format!("fetch/pull 已完成；同步在 push 阶段停止: {e}")))?;
-    let stdout = format!(
-        "{}\n{}\n{}",
-        fetch_res.stdout, pull_res.stdout, push_res.stdout
+    let pull_result = pull(
+        repo,
+        defaults.pull_remote.as_deref(),
+        defaults.pull_branch.as_deref(),
+        false,
     )
-    .trim()
-    .to_string();
-    let stderr = format!(
-        "{}\n{}\n{}",
-        fetch_res.stderr, pull_res.stderr, push_res.stderr
+    .map_err(|error| AppError::State(format!("同步在 Fetch/整合阶段停止：{error}")))?;
+    let push_result = push(
+        repo,
+        defaults.push_remote.as_deref(),
+        defaults.push_branch.as_deref(),
+        false,
+        false,
     )
-    .trim()
-    .to_string();
+    .map_err(|error| AppError::State(format!("Fetch/整合已完成，同步在 Push 阶段停止：{error}")))?;
     Ok(SyncResult {
         success: true,
-        stdout,
-        stderr,
+        stdout: format!("{}\n{}", pull_result.stdout, push_result.stdout),
+        stderr: String::new(),
     })
 }
 
@@ -478,18 +491,7 @@ pub fn needs_publish(repo: &Repository) -> bool {
     else {
         return true;
     };
-    let Some(reference) = upstream.get().name() else {
-        return true;
-    };
-    let Ok(remotes) = repo.remotes() else {
-        return true;
-    };
-    // A new feature branch can still be tracking origin/main. With Git's
-    // default "simple" policy, that is not a published feature branch.
-    !remotes
-        .iter()
-        .flatten()
-        .any(|remote| reference == format!("refs/remotes/{remote}/{name}"))
+    upstream.get().name().is_none()
 }
 
 pub fn push(
@@ -499,25 +501,28 @@ pub fn push(
     set_upstream: bool,
     force: bool,
 ) -> AppResult<SyncResult> {
-    if needs_publish(repo) {
-        if force {
-            return Err(AppError::State("请先发布当前分支，再进行强制推送".into()));
-        }
-        return publish_branch(repo, remote);
-    }
-    let workdir = repo.workdir().ok_or(AppError::NoRepo)?;
-    let mut args = vec!["push"];
-    if set_upstream {
-        args.push("-u");
-    }
-    if force {
-        args.push("--force-with-lease");
-    }
-    if let (Some(r), Some(b)) = (remote, branch) {
-        args.push(r);
-        args.push(b);
-    }
-    run_git_cli_network(workdir, &args)
+    let defaults = crate::remote_sync::options(repo)?;
+    let target = remote
+        .map(str::to_owned)
+        .or(defaults.push_remote)
+        .ok_or_else(|| AppError::State("请选择推送远端".into()))?;
+    let branch = branch
+        .map(str::to_owned)
+        .or(defaults.push_branch)
+        .ok_or_else(|| AppError::State("请选择推送目标分支".into()))?;
+    let mode = if force {
+        crate::remote_sync::PushMode::Force
+    } else {
+        crate::remote_sync::PushMode::Normal
+    };
+    let plan = crate::remote_sync::prepare_push(
+        repo,
+        &target,
+        &branch,
+        mode,
+        set_upstream || !defaults.has_upstream,
+    )?;
+    push_sync_result(crate::remote_sync::apply_push(repo, &plan)?)
 }
 
 // ---------------------------------------------------------------------------
@@ -818,9 +823,33 @@ pub fn publish_branch(repo: &Repository, remote: Option<&str>) -> AppResult<Sync
         None => return Err(AppError::State("存在多个远程仓库，请选择发布目标".into())),
     };
     repo.find_remote(&target)?;
-    let refspec = format!("HEAD:refs/heads/{branch}");
-    run_git_cli_network(
-        repo.workdir().ok_or(AppError::NoRepo)?,
-        &["push", "--set-upstream", &target, &refspec],
-    )
+    let plan = crate::remote_sync::prepare_push(
+        repo,
+        &target,
+        branch,
+        crate::remote_sync::PushMode::Normal,
+        true,
+    )?;
+    push_sync_result(crate::remote_sync::apply_push(repo, &plan)?)
+}
+
+fn push_sync_result(result: crate::remote_sync::PushResult) -> AppResult<SyncResult> {
+    if result.outcome != "pushed" {
+        return Err(AppError::State(format!(
+            "{}：{} {}",
+            result.outcome,
+            result.stdout,
+            result.error.unwrap_or_default()
+        )));
+    }
+    if let Some(error) = result.local_error {
+        return Err(AppError::State(format!(
+            "远端推送已成功，本地更新失败：{error}"
+        )));
+    }
+    Ok(SyncResult {
+        success: true,
+        stdout: result.stdout,
+        stderr: String::new(),
+    })
 }

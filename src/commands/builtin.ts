@@ -3,6 +3,8 @@
  * 相同操作只展示一个主命令，旧 ID 通过 aliases 兼容。
  */
 
+import { gitCommandAvailability, gitStateCommands } from "./availability";
+import { buildFileCommands } from "./fileActions";
 import { createApi } from "../api";
 import type { Command, CommandContext } from "./registry";
 
@@ -11,7 +13,18 @@ export function buildCommands(): Command[] {
   const requireChanges = (ctx: CommandContext) =>
     ctx.repoPath !== null && ctx.hasChanges;
 
-  return [
+  const commands: Command[] = [
+    ...buildFileCommands(),
+    {
+      id: "git.mergeBranch", title: "Git: Merge Branch into Current Branch (合并分支到当前分支)", category: "Git",
+      keywords: ["merge", "合并分支", "合入"],
+      run: ctx => ctx.openMergeBranchDialog?.(),
+    },
+    {
+      id: "git.createWorktree", title: "Git: Create Worktree (创建工作树)", category: "Git",
+      keywords: ["worktree", "工作树", "创建工作树", "多工作区"],
+      run: ctx => ctx.openCreateWorktreeDialog?.(),
+    },
     {
       id: "git.cancelOperation", title: "Git: Cancel Running Operation (取消正在执行的操作)", category: "Git",
       keywords: ["cancel", "取消操作", "停止推送"], enabled: requireRepo,
@@ -298,63 +311,27 @@ export function buildCommands(): Command[] {
       category: "Git",
       keywords: ["pull", "拉取", "更新", "git pull"],
       enabled: requireRepo,
-      run: async (ctx) => {
-        const api = createApi(ctx.repoPath);
-        await api.pull();
-        await ctx.reloadHistory();
-        await ctx.refresh();
-        ctx.showToast?.("info", "已完成拉取 (Pull)");
-      },
+      run: ctx => ctx.openRemoteWorkflow?.("pull"),
     },
     {
-      id: "git.pullRebase",
-      title: "Git: Pull (Rebase) (变基拉取)",
-      category: "Git",
+      id: "git.pullRebase", title: "Git: Pull (Rebase) (变基拉取)", category: "Git",
       keywords: ["pull rebase", "拉取变基", "变基拉取", "pull --rebase"],
-      enabled: requireRepo,
-      run: async (ctx) => {
-        const api = createApi(ctx.repoPath);
-        await api.pull(undefined, undefined, true);
-        await ctx.reloadHistory();
-        await ctx.refresh();
-        ctx.showToast?.("info", "已完成变基拉取 (Pull --rebase)");
-      },
+      run: ctx => ctx.openRemoteWorkflow?.("pullRebase"),
     },
     {
-      id: "git.push",
-      title: "Git: Push (推送)",
-      category: "Git",
+      id: "git.pullFastForward", title: "Git: Pull (Fast Forward Only) (仅快进拉取)", category: "Git",
+      keywords: ["pull ff only", "仅快进拉取"],
+      run: ctx => ctx.openRemoteWorkflow?.("pullFastForward"),
+    },
+    {
+      id: "git.push", title: "Git: Push (推送)", category: "Git",
       keywords: ["push", "推送", "上传代码", "git push"],
-      enabled: requireRepo,
-      run: async (ctx) => {
-        const api = createApi(ctx.repoPath);
-        const status = await api.status();
-        if ((status.needs_publish || !status.upstream) && ctx.publishBranch) { await ctx.publishBranch(); return; }
-        await api.push();
-        await ctx.reloadHistory();
-        await ctx.refresh();
-        ctx.showToast?.("info", "已完成推送 (Push)");
-      },
+      run: ctx => ctx.openRemoteWorkflow?.("push"),
     },
     {
-      id: "git.pushForce",
-      title: "Git: Push (Force with Lease) (强制推送，检查远端版本)",
-      category: "Git",
-      keywords: [
-        "push force",
-        "Git: Push (Force)",
-        "强制推送",
-        "force with lease",
-        "git push -f",
-      ],
-      enabled: requireRepo,
-      run: async (ctx) => {
-        const api = createApi(ctx.repoPath);
-        await api.push(undefined, undefined, true, true);
-        await ctx.reloadHistory();
-        await ctx.refresh();
-        ctx.showToast?.("info", "已完成强制推送 (Push --force-with-lease)");
-      },
+      id: "git.pushForce", title: "Git: Push (Force with Lease) (强制推送，检查远端版本)", category: "Git",
+      keywords: ["push force", "Git: Push (Force)", "强制推送", "force with lease", "git push -f"],
+      run: ctx => ctx.openRemoteWorkflow?.("pushForce"),
     },
     {
       id: "git.pushTags",
@@ -606,21 +583,28 @@ export function buildCommands(): Command[] {
     },
     {
       id: "git.viewBranches",
-      aliases: ["git.checkout", "git.branch", "git.deleteBranch", "git.renameBranch"],
       title: "Git: Manage Branches... (切换、创建、重命名或删除分支…)",
       category: "Git",
-      keywords: [
-        "branches", "分支管理", "分支列表", "切换分支",
-        "checkout", "switch", "检出到", "分支切换", "Git: Checkout to",
-        "create branch", "new branch", "新建分支", "创建分支", "Git: Create Branch",
-        "delete branch", "删除分支", "移除分支", "Git: Delete Branch",
-        "rename branch", "重命名分支", "修改分支名", "Git: Rename Branch",
-      ],
+      keywords: ["branches", "分支管理", "分支列表"],
       enabled: requireRepo,
       run: (ctx) => {
-        ctx.openBranchQuickPick?.();
+        ctx.openBranchQuickPick?.("manage");
       },
     },
+    ...([
+      { id: "git.checkout", mode: "checkout", title: "Git: Switch Branch... (切换分支…)",
+        keywords: ["checkout", "switch", "检出到", "分支切换", "切换分支", "Git: Checkout to"] },
+      { id: "git.branch", mode: "create", title: "Git: Create Branch... (创建分支…)",
+        keywords: ["create branch", "new branch", "新建分支", "创建分支"] },
+      { id: "git.renameBranch", mode: "rename", title: "Git: Rename Branch... (重命名分支…)",
+        keywords: ["rename branch", "重命名分支", "修改分支名"] },
+      { id: "git.deleteBranch", mode: "delete", title: "Git: Delete Branch... (删除分支…)",
+        keywords: ["delete branch", "删除分支", "移除分支"] },
+    ] as const).map(({ id, mode, title, keywords }): Command => ({
+      id, title, category: "Git", keywords: [...keywords], enabled: requireRepo,
+      keybindingHint: mode === "checkout" ? "Ctrl+B" : undefined,
+      run: ctx => ctx.openBranchQuickPick?.(mode),
+    })),
     {
       id: "git.viewTags",
       aliases: ["git.deleteTag"],
@@ -774,4 +758,13 @@ export function buildCommands(): Command[] {
       },
     },
   ];
+  return commands.map(command => {
+    if (!command.id.startsWith("git.")) return command;
+    return {
+      ...command,
+      revalidate: gitStateCommands.has(command.id) || command.id === "git.cancelOperation",
+      disabledReason: ctx => gitCommandAvailability(command.id, ctx),
+      enabled: ctx => !gitCommandAvailability(command.id, ctx),
+    };
+  });
 }

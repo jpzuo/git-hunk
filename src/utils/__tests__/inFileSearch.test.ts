@@ -16,6 +16,12 @@ describe("inFileSearch", () => {
       { start: 11, end: 14 },
     ]);
 
+    const dense = "foo ".repeat(320);
+    expect(findMatchesInLine(dense, plain.regex)).toHaveLength(200);
+    const targeted = findMatchesInLine(dense, plain.regex, 300 * 4);
+    expect(targeted).toHaveLength(201);
+    expect(targeted[targeted.length - 1]).toEqual({ start: 1200, end: 1203 });
+
     const bad = compileFindRegex({
       query: "(unclosed",
       caseSensitive: false,

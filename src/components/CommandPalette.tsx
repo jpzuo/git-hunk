@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { isCancelledAction } from "../utils/actionErrors";
 import {
   matchCommands,
+  getCommandDisabledReason,
   type CommandContext,
   type CommandRegistry,
 } from "../commands/registry";
@@ -14,9 +15,10 @@ interface Props {
   ctx: CommandContext;
   onClose: () => void;
   onError: (message: string) => void;
+  onInspectCommand?: (id: string) => void;
 }
 
-export function CommandPalette({ open, registry, ctx, onClose, onError }: Props) {
+export function CommandPalette({ open, registry, ctx, onClose, onError, onInspectCommand }: Props) {
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -26,6 +28,11 @@ export function CommandPalette({ open, registry, ctx, onClose, onError }: Props)
     () => matchCommands(registry.all(), query, ctx),
     [registry, query, ctx, open],
   );
+
+  const activeId = matches[active]?.command.id;
+  useEffect(() => {
+    if (open && activeId) onInspectCommand?.(activeId);
+  }, [open, activeId, onInspectCommand]);
 
   useEffect(() => {
     if (open) {
@@ -48,6 +55,8 @@ export function CommandPalette({ open, registry, ctx, onClose, onError }: Props)
   if (!open) return null;
 
   const run = async (id: string) => {
+    const command = registry.get(id);
+    if (!command || getCommandDisabledReason(command, ctx)) return;
     onClose();
     try {
       await registry.execute(id, ctx);
@@ -102,6 +111,9 @@ export function CommandPalette({ open, registry, ctx, onClose, onError }: Props)
             <button
               key={m.command.id}
               data-index={i}
+              disabled={!!m.disabledReason}
+              aria-disabled={!!m.disabledReason}
+              title={m.disabledReason}
               className={`flex items-center justify-between w-full px-3 py-1.5 text-left text-[12.5px] border-none cursor-pointer transition-colors ${
                 i === active
                   ? "bg-[#04395e] text-white"
@@ -110,7 +122,10 @@ export function CommandPalette({ open, registry, ctx, onClose, onError }: Props)
               onMouseEnter={() => setActive(i)}
               onClick={() => void run(m.command.id)}
             >
-              <span className="truncate">{m.command.title}</span>
+              <span className={`min-w-0 flex-1 ${m.disabledReason ? "text-[#868686]" : ""}`}>
+                <span className="block truncate">{m.command.title}</span>
+                {m.disabledReason && <span className="block text-[11px] mt-0.5">{m.disabledReason}</span>}
+              </span>
               <span className="flex items-center gap-2 shrink-0 ml-3">
                 {m.command.keybindingHint && (
                   <kbd className="px-1.5 py-0.5 text-[10.5px] font-mono bg-[#181818] border border-[#3c3c3c] rounded-[3px] text-[#cccccc]">

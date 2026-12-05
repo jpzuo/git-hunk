@@ -815,8 +815,6 @@ fn test_search_content_vscode_modes_and_filters() {
             include_pattern: None,
             exclude_pattern: None,
             use_ignore_files: true,
-            max_files: None,
-            max_matches: None,
         },
     )
     .unwrap();
@@ -848,8 +846,6 @@ fn test_search_content_vscode_modes_and_filters() {
             include_pattern: None,
             exclude_pattern: None,
             use_ignore_files: true,
-            max_files: None,
-            max_matches: None,
         },
     )
     .unwrap();
@@ -868,8 +864,6 @@ fn test_search_content_vscode_modes_and_filters() {
             include_pattern: Some("src".into()),
             exclude_pattern: Some("*.vue".into()),
             use_ignore_files: true,
-            max_files: None,
-            max_matches: None,
         },
     )
     .unwrap();
@@ -887,8 +881,6 @@ fn test_search_content_vscode_modes_and_filters() {
             include_pattern: None,
             exclude_pattern: None,
             use_ignore_files: false,
-            max_files: None,
-            max_matches: None,
         },
     )
     .unwrap();
@@ -908,8 +900,6 @@ fn test_search_content_vscode_modes_and_filters() {
             include_pattern: None,
             exclude_pattern: None,
             use_ignore_files: true,
-            max_files: None,
-            max_matches: None,
         },
     )
     .unwrap_err();
@@ -1041,7 +1031,7 @@ fn test_script_runner_streaming_and_command_exec() {
 
 #[test]
 fn content_search_parallel_and_cancellation() {
-    use crate::content_search::{search_content_cancellable, search_content_internal, ContentSearchOptions};
+    use crate::content_search::{scan, search_content_internal, ContentSearchOptions};
 
     let tmp = tempdir();
     let repo = init_repo(&tmp);
@@ -1065,14 +1055,11 @@ fn content_search_parallel_and_cancellation() {
             include_pattern: None,
             exclude_pattern: None,
             use_ignore_files: true,
-            max_files: None,
-            max_matches: None,
         },
     )
     .unwrap();
     let paths: Vec<&str> = res.files.iter().map(|f| f.path.as_str()).collect();
     assert_eq!(paths, vec!["src/a.ts", "src/b.ts"]);
-    assert!(!res.timed_out);
 
     // 2. 显式包含 dist 时仍可搜索构建目录
     let explicit_dist = search_content_internal(
@@ -1085,8 +1072,6 @@ fn content_search_parallel_and_cancellation() {
             include_pattern: Some("dist/**".into()),
             exclude_pattern: None,
             use_ignore_files: true,
-            max_files: None,
-            max_matches: None,
         },
     )
     .unwrap();
@@ -1096,7 +1081,8 @@ fn content_search_parallel_and_cancellation() {
     );
 
     // 3. 取消令牌置位时立即提前退出
-    let cancelled = search_content_cancellable(
+    let messages = std::sync::atomic::AtomicUsize::new(0);
+    scan(
         workdir,
         &ContentSearchOptions {
             query: "needle".into(),
@@ -1106,14 +1092,12 @@ fn content_search_parallel_and_cancellation() {
             include_pattern: None,
             exclude_pattern: None,
             use_ignore_files: true,
-            max_files: None,
-            max_matches: None,
         },
         || true,
+        |_| { messages.fetch_add(1, std::sync::atomic::Ordering::Relaxed); true },
     )
     .unwrap();
-    assert!(cancelled.files.is_empty());
-    assert_eq!(cancelled.total_matches, 0);
+    assert_eq!(messages.load(std::sync::atomic::Ordering::Relaxed), 0);
 }
 
 #[test]

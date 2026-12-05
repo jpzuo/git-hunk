@@ -23,7 +23,7 @@ const status: RepoStatus = {
     : query.has("published")
       ? "origin/feature/publish"
       : null,
-  needs_publish: query.has("tracks-main") || !query.has("published"),
+  needs_publish: !query.has("tracks-main") && !query.has("published"),
   has_head: !query.has("unborn"),
   operation: null,
   detached: query.has("detached"),
@@ -45,6 +45,7 @@ const calls: Array<{ command: string; args: Record<string, unknown> }> = [];
 const clone = <T,>(value: T): T => structuredClone(value);
 const callbacks = new Map<number, (payload: unknown) => void>();
 let callbackId = 0;
+let revealCount = 0;
 
 Object.assign(window, {
   isTauri: true,
@@ -73,6 +74,11 @@ Object.assign(window, {
       )
         throw new Error(`Wrong workspace: ${command} ${JSON.stringify(args)}`);
       if (command === "repo_discover") return path;
+      if (command === "workspace_activate") return {
+        workdir: path, repository_id: "/fixture/repo/.git", branch: status.branch, detached: status.detached,
+        summary: { path, name: "repo", original_name: "repo", project_name: "repo", branch: status.branch, detached: status.detached, is_active: true, has_changes: null },
+      };
+
       if (
         ["workspace_open", "workspace_switch", "repo_status"].includes(command)
       )
@@ -89,6 +95,60 @@ Object.assign(window, {
           },
         ];
       if (command === "repo_remotes") return clone(remotes);
+      if (command === "repo_remote_options") return {
+        local: { repository_id: "/fixture/repo/.git", reference: `refs/heads/${status.branch}`, oid: "commit1" },
+        remotes: remotes.map(remote => ({ name: remote.name, fetch_url: remote.url, push_urls: [remote.push_url ?? remote.url] })),
+        pull_remote: status.upstream?.split("/")[0] ?? null,
+        pull_branch: status.upstream?.split("/").slice(1).join("/") ?? null,
+        push_remote: status.upstream?.split("/")[0] ?? (remotes.length === 1 ? remotes[0].name : null),
+        push_branch: query.has("tracks-main") ? "main" : status.branch, has_upstream: !!status.upstream,
+      };
+      if (command === "repo_pull_prepare") return {
+        remote: args.remote, branch: args.branch, endpoint: `/local/${args.remote}.git`, strategy: args.strategy,
+        merge: { repository_id: "/fixture/repo/.git", target_ref: `refs/heads/${status.branch}`, target_oid: "commit1",
+          source_ref: `refs/remotes/${args.remote}/${args.branch}`, source_oid: "remote123456", mode: args.strategy === "ff_only" ? "ff_only" : "normal", relation: "diverged", incoming_count: 2 },
+        outgoing_count: 1, rebase_has_merges: false,
+      };
+      if (command === "repo_pull_apply") return {
+        outcome: "rebased", before_oid: "commit1", after_oid: "rebased123456", conflict_count: 0, stdout: "Rebased", error: null,
+      };
+      if (command === "repo_push_prepare") return {
+        local: { repository_id: "/fixture/repo/.git", reference: `refs/heads/${status.branch}`, oid: "commit1" },
+        remote: args.remote, branch: args.branch, endpoint: `/local/${args.remote}.git`, mode: args.mode,
+        set_upstream: args.setUpstream, remote_oid: status.upstream ? "remote123456" : null, ahead: 1, behind: 0,
+      };
+      if (command === "repo_push_apply") {
+        const plan = args.plan as { remote: string; branch: string; set_upstream: boolean };
+        if (query.has("push-error")) return { outcome: "rejected", stdout: "remote rejected publishing", error: null, local_error: null };
+        if (plan.set_upstream) status.upstream = `${plan.remote}/${plan.branch}`;
+        status.needs_publish = false; status.ahead = 0;
+        return { outcome: "pushed", stdout: "Pushed", error: null, local_error: null };
+      }
+      if (command === "repo_push_check") return { outcome: "pushed", stdout: "Confirmed", error: null, local_error: null };
+
+      if (command === "repo_merge_prepare") return {
+        repository_id: "/fixture/repo/.git", target_ref: `refs/heads/${status.branch}`, target_oid: "commit1",
+        source_ref: args.sourceRef, source_oid: "topic12345678", mode: args.mode, relation: "diverged", incoming_count: 2,
+      };
+      if (command === "repo_merge_branch") return {
+        outcome: "merged", before_oid: "commit1", after_oid: "merge12345678", conflict_count: 0, stdout: "Merge made", error: null,
+      };
+      if (command === "repo_worktree_options") return {
+        repository_id: "/fixture/repo/.git", main_path: path, head_oid: "abc123456789",
+        branches: [
+          { name: "main", reference: "refs/heads/main", oid: "abc123456789", occupied_path: path },
+          { name: "available", reference: "refs/heads/available", oid: "abc123456789", occupied_path: null },
+        ],
+        groups: ["project"], default_group: "project",
+      };
+      if (command === "repo_worktree_prepare") {
+        const input = args.input as { branch: string };
+        return { input: args.input, repository_id: "/fixture/repo/.git", reference: `refs/heads/${input.branch}`, oid: "abc123456789" };
+      }
+      if (command === "repo_worktree_create") {
+        const plan = args.plan as { input: { path: string; branch: string } };
+        return { state: "created", path: plan.input.path, branch: plan.input.branch, error: null, catalog_error: null };
+      }
       if (command === "repo_publish_branch") {
         if (query.has("push-error"))
           throw new Error("remote rejected publishing");
@@ -159,6 +219,18 @@ Object.assign(window, {
             },
           ],
         };
+      if (query.has("reveal") && command === "repo_read_dir") {
+        return args.path
+          ? [{ name: "测试 文件.txt", path: "目录 #1/测试 文件.txt", is_dir: false, is_markdown: false, is_image: false, size: 7 }]
+          : [{ name: "目录 #1", path: "目录 #1", is_dir: true, is_markdown: false, is_image: false, size: 0 }];
+      }
+      if (query.has("reveal") && command === "repo_read_file") return {
+        path: args.path, name: "测试 文件.txt", text_content: "preview", is_binary: false, is_image: false, is_markdown: false, size: 7, line_count: 1, mime_type: null, base64_content: null,
+      };
+      if (query.has("reveal") && command === "system_reveal_in_explorer") {
+        if (revealCount++ > 0) throw new Error("无法在文件管理器中显示文件：文件不存在");
+        return null;
+      }
       if (command === "repo_history")
         return { commits: [], lane_count: 1, has_more: false };
       if (command === "repo_branches")
@@ -173,6 +245,10 @@ Object.assign(window, {
             ahead: 0,
             behind: 0,
           },
+          ...(query.has("merge") ? [
+            { name: "topic", is_head: false, is_remote: false, upstream: null, target_oid: "topic12345678", target_summary: "topic", ahead: 0, behind: 0 },
+            { name: "origin/topic", is_head: false, is_remote: true, upstream: null, target_oid: "topic12345678", target_summary: "remote topic", ahead: 0, behind: 0 },
+          ] : []),
         ];
       if (
         [

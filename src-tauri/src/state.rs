@@ -16,7 +16,6 @@ use git2::Repository;
 
 use crate::catalog::{discover_worktrees, extract_basename, force_remove_dir_all, normalize_path};
 use crate::error::{AppError, AppResult};
-use crate::git;
 use crate::model::{CatalogItemSummary, RepositoryCatalog, WorkspaceSummary};
 use crate::operations::run_git_cli;
 
@@ -24,6 +23,10 @@ pub struct WorkspaceEntry {
     pub path: String,
     pub name: String,
     pub repo: Repository,
+    pub branch: Option<String>,
+    pub detached: bool,
+    pub has_changes: Option<bool>,
+    pub status_read_at: Option<std::time::Instant>,
 }
 
 #[derive(Default)]
@@ -94,7 +97,7 @@ pub struct AppState {
     pub catalog_warning: Mutex<Option<String>>,
     pub catalog_path: Mutex<Option<PathBuf>>,
     pub script_runner: crate::script_runner::ScriptRunnerManager,
-    pub content_search_gen: Arc<AtomicU64>,
+    pub content_searches: crate::search_session::SearchSessions,
     pub file_search_gen: Arc<AtomicU64>,
     pub history_search_gen: Arc<AtomicU64>,
     pub visibility: Arc<WindowVisibilitySignal>,
@@ -116,7 +119,7 @@ impl Default for AppState {
             catalog: Mutex::new(catalog),
             catalog_path: Mutex::new(Some(path)),
             script_runner: crate::script_runner::ScriptRunnerManager::default(),
-            content_search_gen: Arc::new(AtomicU64::new(0)),
+            content_searches: crate::search_session::SearchSessions::default(),
             file_search_gen: Arc::new(AtomicU64::new(0)),
             history_search_gen: Arc::new(AtomicU64::new(0)),
             visibility: Arc::new(WindowVisibilitySignal::default()),
@@ -145,7 +148,7 @@ impl AppState {
             catalog: Mutex::new(catalog),
             catalog_path: Mutex::new(path),
             script_runner: crate::script_runner::ScriptRunnerManager::default(),
-            content_search_gen: Arc::new(AtomicU64::new(0)),
+            content_searches: crate::search_session::SearchSessions::default(),
             file_search_gen: Arc::new(AtomicU64::new(0)),
             history_search_gen: Arc::new(AtomicU64::new(0)),
             visibility: Arc::new(WindowVisibilitySignal::default()),
@@ -181,11 +184,28 @@ impl AppState {
     }
 
     pub fn workspace_gate(&self, path: &str) -> AppResult<Arc<Mutex<()>>> {
+        // Linked worktrees share refs and must use the same write lock. Missing
+        // catalog paths can still be removed from the catalog without opening Git.
+        let identity = match Repository::open(path) {
+            Ok(repo) => crate::worktrees::repository_id(&repo)?,
+            Err(_) => normalize_path(path),
+        };
         let mut gates = self
             .repo_gates
             .lock()
             .map_err(|_| AppError::State("state poisoned".into()))?;
-        Ok(gates.entry(normalize_path(path)).or_default().clone())
+        Ok(gates.entry(identity).or_default().clone())
+    }
+
+    pub fn register_worktree(&self, path: &str, group: &str) -> AppResult<()> {
+        {
+            let mut catalog = self
+                .catalog
+                .lock()
+                .map_err(|_| AppError::State("catalog poisoned".into()))?;
+            catalog.touch_repo(path, None, Some(group.to_owned()));
+        }
+        self.save_catalog()
     }
 
     pub fn search_generation(&self, workspace: &str, kind: &str) -> AppResult<Arc<AtomicU64>> {
@@ -197,14 +217,6 @@ impl AppState {
             .entry((normalize_path(workspace), kind.to_string()))
             .or_default()
             .clone())
-    }
-
-    pub fn next_content_search_token(&self) -> u64 {
-        self.content_search_gen.fetch_add(1, Ordering::SeqCst) + 1
-    }
-
-    pub fn cancel_content_search(&self) {
-        self.content_search_gen.fetch_add(1, Ordering::SeqCst);
     }
 
     pub fn next_file_search_token(&self) -> u64 {
@@ -255,29 +267,8 @@ impl AppState {
 
     /// 打开或新增工作区并设为当前活跃项（杜绝 manager 与 catalog 嵌套持锁）
     pub fn open_workspace(&self, path: String, repo: Repository) -> AppResult<()> {
+        self.activate_workspace(path.clone(), repo)?;
         let norm_path = normalize_path(&path);
-        let name = extract_repo_name(&path);
-
-        {
-            let mut guard = self
-                .manager
-                .lock()
-                .map_err(|_| AppError::State("state poisoned".into()))?;
-
-            if !guard.workspaces.contains_key(&path) {
-                guard.order.push(path.clone());
-            }
-
-            guard.workspaces.insert(
-                path.clone(),
-                WorkspaceEntry {
-                    path: path.clone(),
-                    name,
-                    repo,
-                },
-            );
-            guard.active_path = Some(path);
-        }
 
         // 先检查是否已有有效分组，缺失时在无锁状态下解析项目名称
         let has_group = self
@@ -309,6 +300,151 @@ impl AppState {
         }
 
         Ok(())
+    }
+
+    /// Register and activate without filesystem status, worktree discovery or catalog writes.
+    pub fn activate_workspace(&self, path: String, repo: Repository) -> AppResult<()> {
+        let branch = repo
+            .head()
+            .ok()
+            .and_then(|head| head.shorthand().map(str::to_owned));
+        let detached = repo.head_detached().unwrap_or(false);
+        let mut manager = self
+            .manager
+            .lock()
+            .map_err(|_| AppError::State("state poisoned".into()))?;
+        if !manager.workspaces.contains_key(&path) {
+            manager.order.push(path.clone());
+        }
+        manager.workspaces.insert(
+            path.clone(),
+            WorkspaceEntry {
+                name: extract_repo_name(&path),
+                path: path.clone(),
+                repo,
+                branch,
+                detached,
+                has_changes: None,
+                status_read_at: None,
+            },
+        );
+        manager.active_path = Some(path);
+        Ok(())
+    }
+
+    pub fn cache_status(&self, status: &crate::model::RepoStatus) -> AppResult<()> {
+        let mut manager = self
+            .manager
+            .lock()
+            .map_err(|_| AppError::State("state poisoned".into()))?;
+        if let Some(entry) = manager.workspaces.get_mut(&status.workdir) {
+            entry.branch = status.branch.clone();
+            entry.detached = status.detached;
+            entry.has_changes = Some(status.total_changes() > 0);
+            entry.status_read_at = Some(std::time::Instant::now());
+        }
+        Ok(())
+    }
+
+    pub fn record_workspace_visit(&self, path: &str) -> AppResult<()> {
+        let repo = Repository::open(self.workspace_path(path)?)?;
+        let norm = normalize_path(path);
+        let group = {
+            let catalog = self
+                .catalog
+                .lock()
+                .map_err(|_| AppError::State("catalog poisoned".into()))?;
+            catalog
+                .repos
+                .iter()
+                .find(|entry| entry.path == norm)
+                .map(|entry| entry.group.clone())
+        }
+        .unwrap_or_else(|| {
+            extract_basename(
+                &repo
+                    .commondir()
+                    .parent()
+                    .unwrap_or(repo.commondir())
+                    .to_string_lossy(),
+            )
+        });
+        {
+            let mut catalog = self
+                .catalog
+                .lock()
+                .map_err(|_| AppError::State("catalog poisoned".into()))?;
+            catalog.touch_repo(&norm, None, Some(group));
+        }
+        self.save_catalog()
+    }
+
+    pub fn ready_for_poll(&self, path: &str) -> bool {
+        self.manager
+            .lock()
+            .ok()
+            .and_then(|manager| {
+                manager
+                    .workspaces
+                    .get(path)
+                    .and_then(|entry| entry.status_read_at)
+            })
+            .is_some_and(|read| read.elapsed() >= Duration::from_millis(1500))
+    }
+
+    /// Snapshot label metadata only. Never opens repositories or scans workdirs.
+    pub fn workspace_summaries(&self) -> AppResult<Vec<WorkspaceSummary>> {
+        let (items, active) = {
+            let manager = self
+                .manager
+                .lock()
+                .map_err(|_| AppError::State("state poisoned".into()))?;
+            (
+                manager
+                    .order
+                    .iter()
+                    .filter_map(|path| {
+                        manager.workspaces.get(path).map(|entry| {
+                            (
+                                path.clone(),
+                                entry.name.clone(),
+                                entry.branch.clone(),
+                                entry.detached,
+                                entry.has_changes,
+                            )
+                        })
+                    })
+                    .collect::<Vec<_>>(),
+                manager.active_path.clone(),
+            )
+        };
+        let catalog = self
+            .catalog
+            .lock()
+            .map_err(|_| AppError::State("catalog poisoned".into()))?;
+        Ok(items
+            .into_iter()
+            .map(|(path, original_name, branch, detached, has_changes)| {
+                let meta = catalog
+                    .repos
+                    .iter()
+                    .find(|repo| repo.path == normalize_path(&path));
+                let alias = meta.and_then(|repo| repo.alias.clone());
+                let group = meta.map(|repo| repo.group.clone());
+                WorkspaceSummary {
+                    is_active: active.as_ref() == Some(&path),
+                    name: alias.clone().unwrap_or_else(|| original_name.clone()),
+                    project_name: group.clone().unwrap_or_else(|| original_name.clone()),
+                    original_name,
+                    path,
+                    branch,
+                    detached,
+                    has_changes,
+                    alias,
+                    group,
+                }
+            })
+            .collect())
     }
 
     /// 检查指定路径的工作区是否已在内存中打开
@@ -377,11 +513,12 @@ impl AppState {
             guard.active_path.clone()
         };
 
-        for kind in ["history", "file", "content"] {
+        for kind in ["history", "file"] {
             if let Ok(generation) = self.search_generation(raw_path, kind) {
                 generation.fetch_add(1, Ordering::SeqCst);
             }
         }
+        self.content_searches.close_workspace(raw_path);
         crate::history::close_readers(raw_path);
         self.script_runner.stop_for_workdir(raw_path);
         Ok(next_active)
@@ -537,7 +674,7 @@ impl AppState {
                     branch: None,
                     detached: false,
                     is_active,
-                    has_changes: false,
+                    has_changes: None,
                 });
             }
         }
@@ -618,6 +755,12 @@ impl AppState {
             cat.repos.clone()
         };
 
+        let known_changes: HashMap<_, _> = self
+            .workspace_summaries()?
+            .into_iter()
+            .map(|item| (normalize_path(&item.path), item.has_changes))
+            .collect();
+        let mut worktree_lists = HashMap::new();
         let mut result = Vec::with_capacity(repos.len());
         for repo in &repos {
             let original_name = extract_basename(&repo.path);
@@ -630,23 +773,27 @@ impl AppState {
                     .head()
                     .ok()
                     .and_then(|h| h.shorthand().map(|s| s.to_string()));
-                let ch = if is_open {
-                    git::read_status(&r)
-                        .map(|st| {
-                            !st.staged.is_empty()
-                                || !st.unstaged.is_empty()
-                                || !st.untracked.is_empty()
-                        })
-                        .unwrap_or(false)
-                } else {
-                    false
-                };
+                let ch = known_changes
+                    .get(&repo.path)
+                    .copied()
+                    .flatten()
+                    .unwrap_or(false);
                 (b, ch)
             } else {
                 (None, false)
             };
 
-            let linked_worktrees = discover_worktrees(&repo.path).unwrap_or_default();
+            let identity = git2::Repository::open(&repo.path)
+                .ok()
+                .and_then(|repo| crate::worktrees::repository_id(&repo).ok());
+            let linked_worktrees = if let Some(identity) = identity {
+                worktree_lists
+                    .entry(identity)
+                    .or_insert_with(|| discover_worktrees(&repo.path).unwrap_or_default())
+                    .clone()
+            } else {
+                Vec::new()
+            };
             let worktree_count = linked_worktrees.len();
             let is_worktree = worktree_count > 1;
             let is_main_worktree = linked_worktrees

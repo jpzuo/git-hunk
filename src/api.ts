@@ -1,5 +1,6 @@
 /** Tauri invoke 的类型化封装。所有后端调用都从这里走，便于集中处理错误。 */
 
+import { beginGitOperation, gitWriteCommands, registerRepositoryIdentity } from "./utils/gitOperationState";
 import { WorkspaceSession } from "./utils/workspaceIdentity";
 import { StaleWorkspaceError, isCancelledAction } from "./utils/actionErrors";
 import { invoke, Channel } from "@tauri-apps/api/core";
@@ -15,12 +16,28 @@ import type {
   SyncResult,
   TagInfo,
   WorkspaceSummary,
+  WorkspaceInfo,
   WorktreeInfo,
+  WorktreeOptions,
+  WorktreeInput,
+  WorktreePlan,
+  WorktreeResult,
+  MergeMode,
+  MergePlan,
+  MergeResult,
+  RemoteOptions,
+  PullStrategy,
+  PullPlan,
+  PushPlan,
+  PushResult,
   FileEntry,
   FilePreviewResult,
   FileSearchResult,
   ContentSearchOptions,
-  ContentSearchResult,
+  ContentSearchProgress,
+  ContentSearchFile,
+  ContentSearchIssue,
+  LineContentMatch,
   ConflictResolution,
   ScriptGroup,
   ScriptItem,
@@ -48,6 +65,8 @@ export interface FetchOptions {
 const session = new WorkspaceSession();
 let transitions: Promise<unknown> = Promise.resolve();
 let transitionSequence = 0;
+let writeEpoch = 0;
+let contentSearchStarts: Promise<unknown> = Promise.resolve();
 const globalRepoCommands = new Set([
   "repo_open",
   "repo_discover",
@@ -57,19 +76,25 @@ const globalRepoCommands = new Set([
 
 export function createApi(workspace: string | null) {
   const isCurrent = session.capture(workspace);
+  let sharedStatus: { epoch: number; promise: Promise<RepoStatus> } | null = null;
   async function call<T>(
     cmd: string,
     args?: Record<string, unknown>,
+    retainResult = false,
   ): Promise<T> {
     const scoped = cmd.startsWith("repo_") && !globalRepoCommands.has(cmd);
     const transition = [
       "repo_open",
       "workspace_open",
+      "workspace_activate",
       "workspace_switch",
       "workspace_close",
     ].includes(cmd);
     const sequence = transition ? ++transitionSequence : 0;
     if (scoped && !isCurrent()) throw new StaleWorkspaceError();
+    const finishOperation = scoped && workspace && gitWriteCommands.has(cmd)
+      ? beginGitOperation(workspace) : undefined;
+    if (finishOperation) writeEpoch++;
     try {
       const invokeArgs = scoped ? { ...args, workspace } : args;
       let result: T;
@@ -80,14 +105,18 @@ export function createApi(workspace: string | null) {
         transitions = pending;
         result = await pending;
         if (sequence !== transitionSequence) throw new StaleWorkspaceError();
-        session.activate((result as RepoStatus | null)?.workdir ?? null);
+        session.activate((result as { workdir: string } | null)?.workdir ?? null);
       } else {
         result = await invoke<T>(cmd, invokeArgs);
       }
-      if (scoped && !isCurrent()) throw new StaleWorkspaceError();
+      if (transition || cmd === "repo_status") {
+        const status = result as { workdir: string; repository_id?: string } | null;
+        if (status?.repository_id) registerRepositoryIdentity(status.workdir, status.repository_id);
+      }
+      if (scoped && !isCurrent() && !retainResult) throw new StaleWorkspaceError();
       return result;
     } catch (error) {
-      if (scoped && !isCurrent()) throw new StaleWorkspaceError();
+      if (scoped && !isCurrent() && !retainResult) throw new StaleWorkspaceError();
       if (isCancelledAction(error)) throw error;
       throw new GitHunkError(
         typeof error === "string"
@@ -96,17 +125,31 @@ export function createApi(workspace: string | null) {
             ? error.message
             : String(error),
       );
+    } finally {
+      if (finishOperation) writeEpoch++;
+      finishOperation?.();
     }
   }
 
   return {
     isCurrent,
+    captureNavigation: () => {
+      const sequence = transitionSequence;
+      return () => sequence === transitionSequence && isCurrent();
+    },
     forWorkspace: createApi,
 
     openRepo: (path: string) => call<RepoStatus>("repo_open", { path }),
     discoverRepo: (path: string) =>
       call<string | null>("repo_discover", { path }),
     status: () => call<RepoStatus>("repo_status"),
+    sharedStatus: () => {
+      if (sharedStatus?.epoch === writeEpoch) return sharedStatus.promise;
+      const pending = { epoch: writeEpoch, promise: call<RepoStatus>("repo_status") };
+      sharedStatus = pending;
+      void pending.promise.finally(() => { if (sharedStatus === pending) sharedStatus = null; }).catch(() => {});
+      return pending.promise;
+    },
     fileDiff: (path: string, area: StageArea) =>
       call<FileDiff>("repo_diff_file", { path, area }),
     workdirFilePair: (path: string, area: StageArea) =>
@@ -286,6 +329,8 @@ export function createApi(workspace: string | null) {
     // ---------------- 多工作区 ----------------
     openWorkspace: (path: string) =>
       call<RepoStatus>("workspace_open", { path }),
+    activateWorkspace: (path: string) => call<WorkspaceInfo>("workspace_activate", { path }),
+    recordWorkspaceVisit: () => call<void>("repo_record_visit"),
     switchWorkspace: (path: string) =>
       call<RepoStatus>("workspace_switch", { path }),
     closeWorkspace: (path: string) =>
@@ -311,6 +356,26 @@ export function createApi(workspace: string | null) {
       call<WorktreeInfo[]>("catalog_discover_worktrees", { path }),
     importWorktrees: (path: string, targetGroup: string) =>
       call<number>("catalog_import_worktrees", { path, targetGroup }),
+    worktreeOptions: () => call<WorktreeOptions>("repo_worktree_options"),
+    prepareMerge: (sourceRef: string, mode: MergeMode) =>
+      call<MergePlan>("repo_merge_prepare", { sourceRef, mode }),
+    mergeBranch: (plan: MergePlan, message: string) =>
+      call<MergeResult>("repo_merge_branch", { plan, message }, true),
+    remoteOptions: () => call<RemoteOptions>("repo_remote_options"),
+    preparePull: (remote: string, branch: string, strategy: PullStrategy) =>
+      call<PullPlan>("repo_pull_prepare", { remote, branch, strategy }, true),
+    applyPull: (plan: PullPlan) => call<MergeResult>("repo_pull_apply", { plan }, true),
+    preparePush: (remote: string, branch: string, mode: "normal" | "force", setUpstream: boolean) =>
+      call<PushPlan>("repo_push_prepare", { remote, branch, mode, setUpstream }, true),
+    applyPush: (plan: PushPlan) => call<PushResult>("repo_push_apply", { plan }, true),
+    checkPush: (plan: PushPlan, repairLocal: boolean) =>
+      call<PushResult>("repo_push_check", { plan, repairLocal }, true),
+    prepareWorktree: (input: WorktreeInput) => call<WorktreePlan>("repo_worktree_prepare", { input }),
+    // Keep the outcome of a dispatched creation even if its source workspace changes.
+    createWorktree: (plan: WorktreePlan, group: string) =>
+      call<WorktreeResult>("repo_worktree_create", { plan, group }, true),
+    registerWorktree: (plan: WorktreePlan, group: string) =>
+      call<void>("catalog_register_worktree", { plan, group }),
 
     // ---------------- 原生窗口控制 ----------------
     windowMinimize: () => call<void>("window_minimize"),
@@ -324,9 +389,22 @@ export function createApi(workspace: string | null) {
       call<FileEntry[]>("repo_read_dir", { path: path ?? null }),
     searchFiles: (query: string) =>
       call<FileSearchResult>("repo_search_files", { query }),
-    searchContent: (options: ContentSearchOptions) =>
-      call<ContentSearchResult>("repo_search_content", { options }),
-    cancelContentSearch: () => call<void>("repo_cancel_content_search"),
+    startContentSearch: (options: ContentSearchOptions, onProgress: (progress: ContentSearchProgress) => void) => {
+      const channel = new Channel<ContentSearchProgress>();
+      channel.onmessage = onProgress;
+      // Preserve query order when filesystem setup delays a previous start.
+      const request = contentSearchStarts.catch(() => {}).then(() => call<string>("repo_search_content_start", { options, onEvent: channel }, true));
+      contentSearchStarts = request;
+      return request;
+    },
+    contentSearchFiles: (searchId: string, offset: number, limit = 128, sinceVersion = 0) =>
+      call<ContentSearchFile[]>("repo_search_content_files", { searchId, offset, limit, sinceVersion }),
+    contentSearchMatches: (searchId: string, fileId: number, offset: number, limit = 128) =>
+      call<LineContentMatch[]>("repo_search_content_matches", { searchId, fileId, offset, limit }),
+    contentSearchIssues: (searchId: string, offset: number, limit = 128) =>
+      call<ContentSearchIssue[]>("repo_search_content_issues", { searchId, offset, limit }),
+    cancelContentSearch: (searchId: string) => invoke<void>("repo_cancel_content_search", { workspace, searchId }),
+    releaseContentSearch: (searchId: string) => invoke<void>("repo_release_content_search", { workspace, searchId }),
     cancelHistorySearch: () => call<void>("repo_cancel_history_search"),
     readFile: (path: string) =>
       call<FilePreviewResult>("repo_read_file", { path }),

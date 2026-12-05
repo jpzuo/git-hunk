@@ -8,7 +8,7 @@
  * - 提交图在上、选中提交的详情与 diff 在下，形成「历史 → 变更 → 内容」的阅读动线
  */
 
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import {
   FolderGit2,
@@ -35,16 +35,21 @@ import "./index.css";
 import { useScriptRuns } from "./hooks/useScriptRuns";
 import { useRepositoryLists } from "./hooks/useRepositoryLists";
 import { useRepositoryWatcher } from "./hooks/useRepositoryWatcher";
-import { createApi, GitHunkError } from "./api";
+import { useStartupRestore } from "./hooks/useStartupRestore";
+import { mergeWorkspaceLabels, pendingWorkspace, SESSION_LABELS } from "./utils/workspaceSession";
+import { isGitOperationRunning, subscribeGitOperations } from "./utils/gitOperationState";
+import { createApi, GitHunkError, type RepositoryApi } from "./api";
 import { confirmGitAction } from "./commands/confirmation";
 import { ActionCancelledError, isCancelledAction } from "./utils/actionErrors";
-import { useRemotePicker } from "./components/RemotePicker";
 import { sameWorkspace } from "./utils/workspaceIdentity";
 import type { Command, CommandContext } from "./commands/registry";
 import { CommandRegistry } from "./commands/registry";
 import { buildCommands } from "./commands/builtin";
 import { CommandPalette } from "./components/CommandPalette";
-import { SideBySideDiff, CommitGraph, BranchQuickPick, RepositoriesPanel, ScriptsPanel, ScriptRunnerConsole, StashReviewPage, UpdateDialog } from "./components/DeferredPanels";
+import { GitFileActionPicker } from "./components/GitFileActionPicker";
+import { fileActionCandidates } from "./commands/fileActions";
+import { SideBySideDiff, CommitGraph, BranchQuickPick, CreateWorktreeDialog, MergeBranchDialog, PullDialog, PushDialog, RepositoriesPanel, ScriptsPanel, ScriptRunnerConsole, StashReviewPage, UpdateDialog } from "./components/DeferredPanels";
+import { gitCommandAvailability } from "./commands/availability";
 import { SourceControlPanel } from "./components/SourceControlPanel";
 import { IconButton } from "./components/IconButton";
 import { StashPanel } from "./components/StashPanel";
@@ -65,15 +70,21 @@ import { useZoom } from "./zoom/useZoom";
 import { formatZoom, isDefaultZoom } from "./zoom/zoomUtils";
 import { CommitDetailSidebar } from "./components/CommitDetailSidebar";
 import type {
+  BranchActionMode,
+  RemoteAction,
   CatalogItemSummary,
   EditorTab,
+  FileAction,
   FileStatus,
+  GitFileTarget,
+  GitHunkTarget,
   RepoStatus,
   SearchHighlightSpec,
   StageArea,
   StashInfo,
   TagInfo,
   WorkspaceSummary,
+  WorkspaceInfo,
 } from "./types";
 import type {
   CommitDetail,
@@ -155,12 +166,36 @@ export default function App() {
   const registryRef = useRef<CommandRegistry | null>(null);
   if (!registryRef.current) registryRef.current = new CommandRegistry();
   const registry = registryRef.current;
-  const { chooseRemote, picker: remotePicker } = useRemotePicker();
 
   // ---------------- 仓库与变更状态 ----------------
-  const [status, setStatus] = useState<RepoStatus | null>(null);
-  const api = useMemo(() => createApi(status?.workdir ?? null), [status?.workdir]);
-  const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>([]);
+  const startup = useStartupRestore();
+  const [activeWorkspacePath, setActiveWorkspacePath] = useState<string | null>(null);
+  const activePathRef = useRef<string | null>(null);
+  const [workspaceInfo, setWorkspaceInfo] = useState<WorkspaceInfo | null>(null);
+  const [status, setRepoStatus] = useState<RepoStatus | null>(null);
+  const api = useMemo(() => createApi(activeWorkspacePath), [activeWorkspacePath]);
+  const [workspaces, setSessionWorkspaces] = useState<WorkspaceSummary[]>(() => startup.session.paths.map(path => {
+    const meta = startup.session.labels.find(item => sameWorkspace(item.path, path));
+    return { ...meta, ...pendingWorkspace(path), name: meta?.name ?? pendingWorkspace(path).name };
+  }));
+  const workspacesRef = useRef(workspaces);
+  const replaceWorkspaceLabels = useCallback((list: WorkspaceSummary[]) => {
+    workspacesRef.current = list; setSessionWorkspaces(list);
+  }, []);
+  const setWorkspaces = useCallback((loaded: WorkspaceSummary[]) => {
+    replaceWorkspaceLabels(mergeWorkspaceLabels(workspacesRef.current, loaded, activePathRef.current));
+  }, [replaceWorkspaceLabels]);
+  const setStatus = useCallback((next: RepoStatus | null) => {
+    setRepoStatus(next);
+    activePathRef.current = next?.workdir ?? null;
+    setActiveWorkspacePath(next?.workdir ?? null);
+    if (!next) setWorkspaceInfo(null);
+    if (next) {
+      const old = workspacesRef.current.find(item => sameWorkspace(item.path, next.workdir)) ?? pendingWorkspace(next.workdir);
+      setWorkspaces([{ ...old, branch: next.branch, detached: next.detached, has_changes: next.staged.length + next.unstaged.length + next.untracked.length > 0, restore_state: "ready" }]);
+    }
+  }, [setWorkspaces]);
+  const activationRequest = useRef(0);
   const workspaceCacheRef = useRef<Map<string, WorkspaceViewCache>>(new Map());
   const [catalog, setCatalog] = useState<CatalogItemSummary[]>([]);
   const [catalogLoading, setCatalogLoading] = useState(false);
@@ -168,8 +203,6 @@ export default function App() {
   const reposDropdownOpenRef = useRef(false);
   reposDropdownOpenRef.current = reposDropdownOpen;
   const reposDropdownRef = useRef<HTMLDivElement>(null);
-  const hasStatusRef = useRef(false);
-  hasStatusRef.current = !!status;
   const [tabRenameModal, setTabRenameModal] = useState<{
     path: string;
     alias: string;
@@ -223,6 +256,8 @@ export default function App() {
   const [workdirPair, setWorkdirPair] = useState<FilePair | null>(null);
   const [diffLoading, setDiffLoading] = useState(false);
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
+  const [fileActionPicker, setFileActionPicker] = useState<FileAction | null>(null);
+  const [currentHunk, setCurrentHunk] = useState<(GitHunkTarget & { tabId: string }) | null>(null);
   const [workdirSelection, setWorkdirSelection] = useState<{
     path: string;
     area: StageArea;
@@ -279,7 +314,11 @@ export default function App() {
   const [branchingTagModal, setBranchingTagModal] = useState<TagInfo | null>(null);
   const [branchFromTagInput, setBranchFromTagInput] = useState("");
   const [branchQuickPickOpen, setBranchQuickPickOpen] = useState(false);
+  const [worktreeDialog, setWorktreeDialog] = useState<{ workspace: string; client: RepositoryApi } | null>(null);
+  const [mergeDialog, setMergeDialog] = useState<{ workspace: string; client: RepositoryApi; targetBranch: string; sourceRef?: string } | null>(null);
+  const [branchQuickPickMode, setBranchQuickPickMode] = useState<BranchActionMode>("manage");
   const [syncLoading, setSyncLoading] = useState(false);
+  const [remoteDialog, setRemoteDialog] = useState<{ workspace: string; client: RepositoryApi; action: RemoteAction; targetBranch: string } | null>(null);
 
   // ---------------- 项目可执行脚本与并发控制台 ----------------
 
@@ -287,7 +326,10 @@ export default function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const busyRef = useRef(false);
 
-  const repoPath = status?.workdir ?? null;
+  const repoPath = activeWorkspacePath;
+  const operationRunning = useSyncExternalStore(
+    subscribeGitOperations, () => isGitOperationRunning(repoPath),
+  );
   const hasChanges = useMemo(
     () =>
       !!status &&
@@ -333,7 +375,7 @@ export default function App() {
     [showToast],
   );
 
-  const { branches, setBranches, branchesLoading, loadBranches, stashes, setStashes, stashesLoading, loadStashes, tags, setTags, tagsLoading, loadTags, scriptGroups, setScriptGroups, scriptsLoading, loadScripts } = useRepositoryLists(api, handleError);
+  const { ensureBranches, ensureStashes, ensureTags, ensureScripts, invalidateLists, branches, setBranches, branchesLoading, loadBranches, stashes, setStashes, stashesLoading, stashesLoaded, loadStashes, tags, setTags, tagsLoading, loadTags, scriptGroups, setScriptGroups, scriptsLoading, loadScripts } = useRepositoryLists(api, handleError);
   const onRunStarted = useCallback(() => { if (nav === "scripts") setActiveTabId(null); }, [nav]);
   const { scriptRuns, activeRunId, setActiveRunId, handleRunScript, handleStopRun, handleRestartScript, handleClearScriptLogs, handleCloseScriptRunTab } = useScriptRuns(api, handleError, onRunStarted);
 
@@ -424,11 +466,11 @@ export default function App() {
     const request = ++statusRequest.current;
     setLoading(true);
     try {
-      const st = await api.status();
+      const st = await api.sharedStatus();
       if (request !== statusRequest.current) throw new ActionCancelledError();
       setStatus(st);
       void api.listWorkspaces().then(setWorkspaces).catch(() => {});
-      if (reposDropdownOpenRef.current || !hasStatusRef.current) {
+      if (reposDropdownOpenRef.current) {
         void api.catalogList().then(setCatalog).catch(() => {});
       }
       return st;
@@ -871,7 +913,6 @@ export default function App() {
       }
       historyReqSeqRef.current += 1;
       void api.cancelHistorySearch().catch(() => {});
-      void api.cancelContentSearch().catch(() => {});
       setTabPairs({});
       setTabLoadingMap({});
       setBranches([]);
@@ -946,6 +987,7 @@ export default function App() {
           RECENT_WORKSPACES_KEY,
           JSON.stringify(list.map((w) => w.path)),
         );
+        localStorage.setItem(SESSION_LABELS, JSON.stringify(list.map(({ path, name, alias, group, original_name, project_name }) => ({ path, name, alias, group, original_name, project_name }))));
         if (active) {
           localStorage.setItem(ACTIVE_WORKSPACE_KEY, active);
           localStorage.setItem(RECENT_REPO_KEY, active);
@@ -959,153 +1001,98 @@ export default function App() {
     [],
   );
 
-  const switchWorkspace = useCallback(
-    async (path: string) => {
-      if (status?.workdir && sameWorkspace(path, status.workdir)) return;
-      saveCurrentWorkspaceState();
-      setLoading(true);
-      try {
-        const isAlreadyOpen = workspaces.some(
-          (w) => sameWorkspace(w.path, path),
-        );
-        const st = isAlreadyOpen
-          ? await api.switchWorkspace(path)
-          : await api.openWorkspace(path);
+  const adoptWorkspace = useCallback((info: WorkspaceInfo, requested: string) => {
+    const current = workspacesRef.current;
+    const labels = current.map(item => sameWorkspace(item.path, requested) ? { ...info.summary, restore_state: "ready" as const } : item);
+    const unique = labels.filter((item, index) => labels.findIndex(other => sameWorkspace(other.path, item.path)) === index);
+    activePathRef.current = info.workdir;
+    replaceWorkspaceLabels(mergeWorkspaceLabels(unique, [info.summary], info.workdir));
+    setActiveWorkspacePath(info.workdir);
+    setWorkspaceInfo(info);
+    setRepoStatus(null);
+    restoreWorkspaceState(info.workdir);
+    persistWorkspaces(workspacesRef.current, info.workdir);
+    performance.mark("workspace-identity-ready");
+  }, [replaceWorkspaceLabels, setWorkspaces, restoreWorkspaceState, persistWorkspaces]);
 
-        setStatus(st);
-        restoreWorkspaceState(path);
-        const list = await api.listWorkspaces();
-        setWorkspaces(list);
-        persistWorkspaces(list, st.workdir);
-        void loadCatalog();
-      } catch (e) {
-        handleError(e);
-      } finally {
-        setLoading(false);
+  const switchWorkspace = useCallback(async (path: string) => {
+    if (status?.workdir && sameWorkspace(path, status.workdir)) return;
+    startup.stop();
+    const request = ++activationRequest.current;
+    statusRequest.current++;
+    saveCurrentWorkspaceState(); setLoading(true);
+    const old = workspacesRef.current.find(item => sameWorkspace(item.path, path)) ?? pendingWorkspace(path);
+    setWorkspaces([{ ...old, restore_state: "opening" }]);
+    try {
+      const info = await api.activateWorkspace(path);
+      if (request === activationRequest.current) adoptWorkspace(info, path);
+    } catch (error) {
+      if (!isCancelledAction(error) && request === activationRequest.current) {
+        replaceWorkspaceLabels(workspacesRef.current.map(item => sameWorkspace(item.path, path) ? { ...item, restore_state: "unavailable", restore_error: String(error) } : item));
+        handleError(error);
       }
-    },
-    [api,
-      status?.workdir,
-      workspaces,
-      saveCurrentWorkspaceState,
-      restoreWorkspaceState,
-      persistWorkspaces,
-      loadHistory,
-      loadBranches,
-      loadStashes,
-      loadTags,
-      loadCatalog,
-      handleError,
-    ],
-  );
+    } finally { if (request === activationRequest.current) setLoading(false); }
+  }, [api, status?.workdir, startup.stop, saveCurrentWorkspaceState, setWorkspaces, adoptWorkspace, replaceWorkspaceLabels, handleError]);
 
-  const closeWorkspace = useCallback(
-    async (path: string) => {
-      try {
-        workspaceCacheRef.current.delete(path);
-        const nextStatus = await api.closeWorkspace(path);
-        const list = await api.listWorkspaces();
-        setWorkspaces(list);
-        if (nextStatus) {
-          setStatus(nextStatus);
-          restoreWorkspaceState(nextStatus.workdir);
-          persistWorkspaces(list, nextStatus.workdir);
+  const closeWorkspace = useCallback(async (path: string) => {
+    const entry = workspacesRef.current.find(item => sameWorkspace(item.path, path));
+    const isActive = !!activePathRef.current && sameWorkspace(path, activePathRef.current);
+    const isStarting = startup.restoring && !!startup.attempting && sameWorkspace(path, startup.attempting);
+    if (isActive || isStarting) { startup.stop(); activationRequest.current++; statusRequest.current++; }
+    const remaining = workspacesRef.current.filter(item => !sameWorkspace(item.path, path));
+    replaceWorkspaceLabels(remaining);
+    workspaceCacheRef.current.delete(path);
+    const preferred = activePathRef.current ?? startup.session.active;
+    const keptActive = preferred && remaining.some(item => sameWorkspace(item.path, preferred)) ? preferred : remaining[0]?.path ?? null;
+    persistWorkspaces(remaining, keptActive);
+    if (entry?.restore_state !== "ready" && entry?.restore_state !== "opening" && !isStarting) return;
+    try {
+      const next = await api.closeWorkspace(path);
+      if (isActive || isStarting) {
+        if (next && remaining.some(item => sameWorkspace(item.path, next.workdir))) {
+          restoreWorkspaceState(next.workdir); setStatus(next);
+          persistWorkspaces(workspacesRef.current, next.workdir);
+        } else if (remaining.length) {
+          const info = await api.activateWorkspace(remaining[0].path);
+          adoptWorkspace(info, remaining[0].path);
         } else {
-          if (historyDebounceRef.current !== null) {
-            window.clearTimeout(historyDebounceRef.current);
-            historyDebounceRef.current = null;
-          }
-          historyReqSeqRef.current += 1;
-          void api.cancelHistorySearch().catch(() => {});
-          void api.cancelContentSearch().catch(() => {});
-          setStatus(null);
-          setSelectedOid(null);
-          setReviewingOid(null);
-          setDetail(null);
-          setWorkdirPair(null);
-          setSelectedFile(null);
-          setWorkdirSelection(null);
-          setTabs([]);
-          setActiveTabId(null);
-          setTabPairs({});
-          setTabLoadingMap({});
-          setCommits([]);
-          setBranches([]);
-          setStashes([]);
-          setTags([]);
-          setScriptGroups([]);
-          graphScrollTopRef.current = 0;
-          setHistoryBranchScope("HEAD");
-          setHistoryFilterQuery("");
-          setAppliedHistoryQuery("");
-          appliedHistoryQueryRef.current = "";
-          setGlobalSearchState(createDefaultGlobalSearchState());
-          setHistoryScopeOpen(false);
-          setTagsPopoverOpen(false);
+          restoreWorkspaceState(""); setStatus(null); setLoading(false);
           persistWorkspaces([], null);
         }
-      } catch (e) {
-        handleError(e);
       }
-    },
-    [api,
-      restoreWorkspaceState,
-      persistWorkspaces,
-      loadHistory,
-      loadBranches,
-      loadStashes,
-      loadTags,
-      handleError,
-    ],
-  );
+      setWorkspaces(await api.listWorkspaces());
+    } catch (error) { handleError(error); }
+  }, [api, startup.restoring, startup.attempting, startup.stop, startup.session.active, replaceWorkspaceLabels, persistWorkspaces, restoreWorkspaceState, setStatus, adoptWorkspace, setWorkspaces, handleError]);
 
-  const openWorkspace = useCallback(
-    async (path: string) => {
-      setLoading(true);
-      try {
-        saveCurrentWorkspaceState();
-        const st = await api.openWorkspace(path);
-        setStatus(st);
-        restoreWorkspaceState(st.workdir);
-        const list = await api.listWorkspaces();
-        setWorkspaces(list);
-        persistWorkspaces(list, st.workdir);
-        void loadCatalog();
-        showToast("info", `已打开工作区 ${st.workdir}`);
-      } catch (e) {
-        handleError(e);
-      } finally {
-        setLoading(false);
-      }
-    },
-    [api,
-      saveCurrentWorkspaceState,
-      restoreWorkspaceState,
-      persistWorkspaces,
-      loadHistory,
-      loadBranches,
-      loadStashes,
-      loadTags,
-      loadCatalog,
-      showToast,
-      handleError,
-    ],
-  );
+  const openWorkspace = useCallback(async (path: string, propagateError = false) => {
+    startup.stop();
+    const request = ++activationRequest.current;
+    statusRequest.current++;
+    saveCurrentWorkspaceState(); setLoading(true);
+    try {
+      const info = await api.activateWorkspace(path);
+      if (request === activationRequest.current) adoptWorkspace(info, path);
+    } catch (error) {
+      if (propagateError) throw error;
+      handleError(error);
+    } finally { if (request === activationRequest.current) setLoading(false); }
+  }, [api, startup.stop, saveCurrentWorkspaceState, adoptWorkspace, handleError]);
 
-  const closeOtherWorkspaces = useCallback(
-    async (keepPath: string) => {
-      const toClose = workspaces.filter((w) => w.path !== keepPath);
-      for (const ws of toClose) {
-        workspaceCacheRef.current.delete(ws.path);
-        await api.closeWorkspace(ws.path);
-      }
-      const list = await api.listWorkspaces();
-      setWorkspaces(list);
-      persistWorkspaces(list, keepPath);
-      showToast("info", "已关闭其他工作区");
-    },
-    [api, workspaces, persistWorkspaces, showToast],
-  );
+  const closeOtherWorkspaces = useCallback(async (keepPath: string) => {
+    startup.stop(); activationRequest.current++;
+    const toClose = workspacesRef.current.filter(item => !sameWorkspace(item.path, keepPath));
+    replaceWorkspaceLabels(workspacesRef.current.filter(item => sameWorkspace(item.path, keepPath)));
+    for (const ws of toClose) {
+      workspaceCacheRef.current.delete(ws.path);
+      if (ws.restore_state === "ready" || ws.restore_state === "opening" || (startup.attempting && sameWorkspace(ws.path, startup.attempting))) await api.closeWorkspace(ws.path);
+    }
+    if (!activePathRef.current || !sameWorkspace(activePathRef.current, keepPath)) {
+      const info = await api.activateWorkspace(keepPath); adoptWorkspace(info, keepPath);
+    }
+    setWorkspaces(await api.listWorkspaces());
+    persistWorkspaces(workspacesRef.current, keepPath);
+    showToast("info", "已关闭其他工作区");
+  }, [api, startup.stop, startup.attempting, replaceWorkspaceLabels, adoptWorkspace, setWorkspaces, persistWorkspaces, showToast]);
 
   // ---------------- 仓库管理中心 CRUD 回调 ----------------
 
@@ -1113,6 +1100,9 @@ export default function App() {
     async (path: string, alias: string | null) => {
       try {
         await api.renameCatalogRepo(path, alias);
+        replaceWorkspaceLabels(workspacesRef.current.map(item => sameWorkspace(item.path, path)
+          ? { ...item, alias, name: alias || item.original_name || pendingWorkspace(path).name } : item));
+        persistWorkspaces(workspacesRef.current, activePathRef.current);
         await loadCatalog();
         const list = await api.listWorkspaces();
         setWorkspaces(list);
@@ -1128,16 +1118,16 @@ export default function App() {
     async (path: string, deleteDiskFiles: boolean) => {
       try {
         await api.removeCatalogRepo(path, deleteDiskFiles);
+        replaceWorkspaceLabels(workspacesRef.current.filter(item => !sameWorkspace(item.path, path)));
         await loadCatalog();
         const list = await api.listWorkspaces();
         setWorkspaces(list);
-        const remainingActive =
-          list.find((w) => !sameWorkspace(w.path, path))
-            ?.path ?? null;
-        persistWorkspaces(list, remainingActive);
+        const remainingActive = activePathRef.current && workspacesRef.current.some(item => sameWorkspace(item.path, activePathRef.current!))
+          ? activePathRef.current : workspacesRef.current[0]?.path ?? null;
+        persistWorkspaces(workspacesRef.current, remainingActive);
 
         // 如果被删除的工作区是当前活跃工作区，则自动切换或清空状态
-        if (status?.workdir && sameWorkspace(path, status.workdir)) {
+        if (activePathRef.current && sameWorkspace(path, activePathRef.current)) {
           if (remainingActive) {
             void switchWorkspace(remainingActive);
           } else {
@@ -1200,30 +1190,30 @@ export default function App() {
 
   const nextWorkspace = useCallback(() => {
     if (workspaces.length <= 1) return;
-    const idx = workspaces.findIndex((w) => w.path === status?.workdir);
+    const idx = workspaces.findIndex((w) => w.path === activeWorkspacePath);
     const nextIdx = (idx + 1) % workspaces.length;
     void switchWorkspace(workspaces[nextIdx].path);
-  }, [workspaces, status?.workdir, switchWorkspace]);
+  }, [workspaces, activeWorkspacePath, switchWorkspace]);
 
   const prevWorkspace = useCallback(() => {
     if (workspaces.length <= 1) return;
-    const idx = workspaces.findIndex((w) => w.path === status?.workdir);
+    const idx = workspaces.findIndex((w) => w.path === activeWorkspacePath);
     const prevIdx = (idx - 1 + workspaces.length) % workspaces.length;
     void switchWorkspace(workspaces[prevIdx].path);
-  }, [workspaces, status?.workdir, switchWorkspace]);
+  }, [workspaces, activeWorkspacePath, switchWorkspace]);
 
   const closeCurrentWorkspace = useCallback(() => {
-    if (status?.workdir) {
-      void closeWorkspace(status.workdir);
+    if (activeWorkspacePath) {
+      void closeWorkspace(activeWorkspacePath);
     }
-  }, [status?.workdir, closeWorkspace]);
+  }, [activeWorkspacePath, closeWorkspace]);
 
   /** 轻量只读状态刷新：可选择是否显示 loading 遮罩（高频操作静默刷新以防掉帧） */
   const refreshStatus = useCallback(async (silent = true) => {
     const request = ++statusRequest.current;
     if (!silent) setLoading(true);
     try {
-      const st = await api.status();
+      const st = await api.sharedStatus();
       if (request !== statusRequest.current) throw new ActionCancelledError();
       setStatus(st);
       return st;
@@ -1462,56 +1452,34 @@ export default function App() {
     loadTags,
   ]);
 
-  // ---------------- 启动会话恢复 ----------------
-
+  // Restore one identity only; the hook owns a single task across StrictMode subscriptions.
+  const startupAccepted = useRef(false);
   useEffect(() => {
-    void (async () => {
-      let savedPaths: string[] = [];
-      try {
-        const raw = localStorage.getItem(RECENT_WORKSPACES_KEY);
-        if (raw) savedPaths = JSON.parse(raw);
-      } catch {
-        /* ignore json parse error */
-      }
-      if (!savedPaths || savedPaths.length === 0) {
-        const legacy = localStorage.getItem(RECENT_REPO_KEY);
-        if (legacy) savedPaths = [legacy];
-      }
-      if (savedPaths.length === 0) return;
-
-      const savedActive =
-        localStorage.getItem(ACTIVE_WORKSPACE_KEY) ?? savedPaths[0];
-
-      let restoredStatus: RepoStatus | null = null;
-      // 按序打开所有保存的工作区
-      for (const p of savedPaths) {
-        try {
-          const found = await api.discoverRepo(p);
-          if (found) restoredStatus = await api.openWorkspace(found);
-        } catch {
-          /* 忽略失效路径 */
-        }
-      }
-
-      // 切换至上次活跃的工作区
-      if (savedActive) {
-        try {
-          restoredStatus = await api.switchWorkspace(savedActive);
-        } catch {}
-      }
-
-      try {
-        const st = restoredStatus;
-        if (!st) return;
-        setStatus(st);
-        const list = await api.listWorkspaces();
-        setWorkspaces(list);
-      } catch {}
-      // 总是加载管理清单
-      void loadCatalog();
-    })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api]);
+    if (!startup.restored || startupAccepted.current || !startup.isCurrent()) return;
+    startupAccepted.current = true;
+    adoptWorkspace(startup.restored.info, startup.restored.requested);
+  }, [startup.restored, startup.isCurrent, adoptWorkspace]);
+  useEffect(() => {
+    if (!startup.failures.length) return;
+    replaceWorkspaceLabels(workspacesRef.current.map(item => {
+      const failed = startup.failures.find(failure => sameWorkspace(failure.path, item.path));
+      return failed ? { ...item, restore_state: "unavailable", restore_error: failed.error } : item;
+    }));
+  }, [startup.failures, replaceWorkspaceLabels]);
+  useEffect(() => {
+    if (!workspaceInfo || workspaceInfo.workdir !== activeWorkspacePath || status?.workdir === activeWorkspacePath) return;
+    const client = api;
+    const request = ++statusRequest.current;
+    setLoading(true);
+    void client.sharedStatus().then(next => {
+      if (!client.isCurrent() || request !== statusRequest.current) return;
+      setStatus(next);
+      performance.mark("workspace-status-ready");
+      void client.recordWorkspaceVisit().catch(handleError);
+    }).catch(handleError).finally(() => {
+      if (client.isCurrent() && request === statusRequest.current) setLoading(false);
+    });
+  }, [api, workspaceInfo, activeWorkspacePath]);
 
   // 点击外部关闭仓库管理悬浮框
   useEffect(() => {
@@ -1556,31 +1524,16 @@ export default function App() {
     return () => window.removeEventListener("mousedown", handleClickOutside);
   }, [historyScopeOpen, tagsPopoverOpen]);
 
-  // A workspace gets its own client, request generation and initial data load.
-  useEffect(() => {
-    if (!status?.workdir) return;
-    void loadHistory(0, false, historyBranchScope, appliedHistoryQueryRef.current);
-    void loadBranches();
-    void loadStashes();
-    void loadTags();
-    if (reviewingOid) void loadCommitDetail(reviewingOid, false);
-    // Scope/query restoration is batched with the workspace status change.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status?.workdir]);
-
-  // ---------------- 导航切换时按需拉取数据 ----------------
-
+  // Load only the visible view. Menus request their own candidates on demand.
   useEffect(() => {
     if (!status) return;
     if (nav === "history") {
-      void loadBranches();
-      void loadTags();
-    } else if (nav === "stash") {
-      void loadStashes();
-    } else if (nav === "scripts") {
-      void loadScripts();
-    }
-  }, [nav, status?.workdir, loadBranches, loadTags, loadStashes, loadScripts]);
+      void loadHistory(0, false, historyBranchScope, appliedHistoryQueryRef.current);
+      void ensureBranches(); void ensureTags();
+      if (reviewingOid) void loadCommitDetail(reviewingOid, false);
+    } else if (nav === "stash") void ensureStashes();
+    else if (nav === "scripts") void ensureScripts();
+  }, [nav, status?.workdir]);
 
   useEffect(() => {
     if (nav === "stash") {
@@ -1598,12 +1551,14 @@ export default function App() {
   }, [nav, stashes, selectedStash, loadStashDetail]);
 
   useRepositoryWatcher(status?.workdir ?? null, busyRef, async () => {
+    invalidateLists();
     setExplorerRefreshNonce(n => n + 1);
     const st = await refresh();
     await syncWorkdirTabs(st);
     if (nav === "history") { await loadHistory(0, false); void loadBranches(); void loadTags(); }
     if (reposDropdownOpenRef.current) void loadCatalog();
   }, async () => {
+    invalidateLists();
     setWorkspaces(await api.listWorkspaces());
     if (reposDropdownOpenRef.current) void loadCatalog();
   }, handleError);
@@ -1635,24 +1590,87 @@ export default function App() {
     setGlobalSearchFocusNonce((n) => n + 1);
   }, []);
 
-  const publishCurrentBranch = useCallback(async () => {
-    if (!status?.workdir) return;
-    const client = createApi(status.workdir);
-    const remotes = await client.remotes();
-    if (!remotes.length) throw new Error("尚未配置远程仓库，请先添加 remote 后再发布分支");
-    const remote = remotes.length === 1 ? remotes[0].name : await chooseRemote(status.workdir, remotes);
-    await client.publishBranch(remote);
-    await reloadAfterWrite();
-    showToast("info", `已发布分支 ${status.branch} 到 ${remote}，并设置上游`);
-  }, [status?.workdir, status?.branch, chooseRemote, reloadAfterWrite, showToast]);
+  const openRemoteWorkflow = useCallback((action: RemoteAction) => {
+    if (status?.workdir && status.branch) setRemoteDialog({ workspace: status.workdir, client: api, action, targetBranch: status.branch });
+  }, [api, status?.workdir, status?.branch]);
+  const publishCurrentBranch = useCallback(async () => openRemoteWorkflow("publish"), [openRemoteWorkflow]);
 
+
+  useEffect(() => {
+    if (paletteOpen && repoPath) {
+      void refreshCtx().catch(handleError);
+    }
+  }, [paletteOpen, repoPath, refreshCtx, handleError]);
 
   // ---------------- 命令注册 ----------------
+
+  const applyFileAction = useCallback(async (action: FileAction, files: GitFileTarget[]) => {
+    const paths = files.map(file => file.path);
+    if (action === "stage") await api.stagePaths(paths);
+    else if (action === "unstage") await api.unstagePaths(paths);
+    else {
+      if (!await confirmGitAction(repoPath!, "丢弃所选文件更改？", paths,
+        "将丢弃所选文件的未暂存修改，并删除所选未跟踪文件；已暂存内容保留。")) throw new ActionCancelledError();
+      const tracked = files.filter(file => file.area === "unstaged").map(file => file.path);
+      const untracked = files.filter(file => file.area === "untracked").map(file => file.path);
+      if (tracked.length) await api.discardPaths(tracked);
+      if (untracked.length) await api.cleanUntrackedPaths(untracked);
+    }
+    await reloadAfterStaging();
+  }, [api, repoPath, reloadAfterStaging]);
+
+  const applyHunkAction = useCallback(async (action: FileAction, hunk: GitHunkTarget) => {
+    if (action === "discard" && !await confirmGitAction(repoPath!, "丢弃此变更块？", [hunk.path],
+      `仅丢弃当前显示的第 ${hunk.index + 1} 个变更块。此操作无法撤销。`)) throw new ActionCancelledError();
+    const actions = { stage: api.stageHunk, unstage: api.unstageHunk, discard: api.discardHunk };
+    await actions[action](hunk.path, hunk.index, hunk.expectedVersion);
+    setCurrentHunk(null);
+    await reloadAfterStaging();
+  }, [api, repoPath, reloadAfterStaging]);
+
+  const commandFile: GitFileTarget | undefined = activeTab?.kind === "workdir-diff"
+    ? { path: activeTab.path, area: activeTab.workdirArea! }
+    : activeTab?.kind === "preview"
+      ? [...(status?.unstaged ?? []), ...(status?.untracked ?? []), ...(status?.staged ?? [])].find(file => file.path === activeTab.path)
+      : undefined;
+  const commandPair = activeTabId ? tabPairs[activeTabId] ?? (workdirPair?.path === activeTab?.path ? workdirPair : null) : null;
+  const commandHunk = currentHunk && currentHunk.tabId === activeTabId && currentHunk.expectedVersion === commandPair?.version_token
+    ? currentHunk : undefined;
+
+  const openBranchPicker = useCallback((mode: BranchActionMode = "manage") => {
+    setBranchQuickPickMode(mode);
+    setBranchQuickPickOpen(true);
+    void ensureBranches();
+  }, [ensureBranches]);
 
   const ctx: CommandContext = useMemo(
     () => ({
       repoPath,
+      status,
+      stashCount: stashesLoading || !stashesLoaded ? null : stashes.length,
+      operationRunning,
+      activeFile: commandFile,
+      activeHunk: commandHunk,
+      applyFileAction,
+      applyHunkAction,
+      openFileActionPicker: setFileActionPicker,
+      revalidate: async (context, commandId) => {
+        // 使用本次上下文捕获的 client，切换工作区后由 API 拒绝过期请求。
+        if (!api.isCurrent()) throw new ActionCancelledError();
+        if (commandId === "git.cancelOperation") return { ...context, operationRunning: isGitOperationRunning(repoPath) };
+        if (isGitOperationRunning(repoPath)) return { ...context, operationRunning: true };
+        const [freshStatus, freshStashes] = await Promise.all([api.status(), commandId.startsWith("git.stash") ? api.stashes() : Promise.resolve(null)]);
+        if (!api.isCurrent()) throw new ActionCancelledError();
+        setStatus(freshStatus);
+        if (freshStashes) setStashes(freshStashes);
+        return {
+          ...context, status: freshStatus, stashCount: freshStashes ? freshStashes.length : context.stashCount,
+          hasChanges: freshStatus.staged.length + freshStatus.unstaged.length + freshStatus.untracked.length > 0,
+          operationRunning: isGitOperationRunning(repoPath),
+        };
+      },
       publishBranch: publishCurrentBranch,
+      openRemoteWorkflow,
       hasChanges,
       refresh: refreshCtx,
       openDiff: (p: string) => {
@@ -1681,15 +1699,18 @@ export default function App() {
       reloadHistory: async () => {
         await loadHistory(0, false);
       },
-      openBranchQuickPick: () => {
-        setBranchQuickPickOpen(true);
-        void loadBranches();
+      openBranchQuickPick: openBranchPicker,
+      openCreateWorktreeDialog: () => {
+        if (repoPath) setWorktreeDialog({ workspace: repoPath, client: api });
+      },
+      openMergeBranchDialog: () => {
+        if (repoPath && status?.branch) setMergeDialog({ workspace: repoPath, client: api, targetBranch: status.branch });
       },
       openTagManager: () => {
         setNav("history");
         setActiveTabId(null);
         setTagsPopoverOpen(true);
-        void loadTags();
+        void ensureTags();
       },
       openCreateTagDialog: (oid?: string) => openCreateTagModal(oid),
       showToast: (kind, text) => showToast(kind, text),
@@ -1715,7 +1736,19 @@ export default function App() {
     }),
     [
       repoPath,
+      openBranchPicker,
+      ensureTags,
+      commandFile,
+      commandHunk,
+      applyFileAction,
+      applyHunkAction,
+      api,
+      stashesLoading,
+      stashesLoaded,
+      stashes.length,
+      operationRunning,
       publishCurrentBranch,
+      openRemoteWorkflow,
       hasChanges,
       refreshCtx,
       openWorkdirDiffTab,
@@ -1886,6 +1919,9 @@ export default function App() {
       if (mod && e.shiftKey && e.key.toLowerCase() === "p") {
         e.preventDefault();
         setPaletteOpen(true);
+      } else if (mod && !e.shiftKey && e.key.toLowerCase() === "b") {
+        e.preventDefault();
+        if (status && !paletteOpen && !branchQuickPickOpen) openBranchPicker("checkout");
       } else if (mod && e.shiftKey && e.key.toLowerCase() === "f") {
         if (status) {
           e.preventDefault();
@@ -1940,6 +1976,8 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [
     paletteOpen,
+    branchQuickPickOpen,
+    openBranchPicker,
     openFolder,
     closeCurrentWorkspace,
     nextWorkspace,
@@ -2002,7 +2040,7 @@ export default function App() {
     };
 
   const withBranch =
-    <A extends unknown[]>(fn: (...args: A) => Promise<void>) =>
+    <A extends unknown[]>(fn: (...args: A) => Promise<void>, propagateError = false) =>
     async (...args: A) => {
       busyRef.current = true;
       try {
@@ -2013,6 +2051,8 @@ export default function App() {
         try {
           await reloadAfterBranchChange();
         } catch {}
+        // Multi-step branch dialogs must retain their step and input on failure.
+        if (propagateError) throw e;
       } finally {
         busyRef.current = false;
       }
@@ -2165,7 +2205,7 @@ export default function App() {
   const onCheckoutBranch = withBranch(async (name: string) => {
     const res = await api.checkoutBranch(name);
     showToast("info", res.stdout.trim() || `已切换到分支 ${name}`);
-  });
+  }, true);
 
   const onCreateBranch = withBranch(
     async (name: string, checkoutImmediately: boolean) => {
@@ -2177,6 +2217,7 @@ export default function App() {
         showToast("info", `已创建新分支 ${name}`);
       }
     },
+    true,
   );
 
   const onDeleteBranch = withBranch(
@@ -2189,6 +2230,7 @@ export default function App() {
           : res.stdout.trim() || `已删除分支 ${name}`,
       );
     },
+    true,
   );
 
   const onRenameBranch = withBranch(
@@ -2196,6 +2238,7 @@ export default function App() {
       await api.renameBranch(oldName, newName);
       showToast("info", `分支已重命名为 ${newName}`);
     },
+    true,
   );
 
   // 远程同步操作
@@ -2209,40 +2252,9 @@ export default function App() {
     }
   });
 
-  const onPull = withReload(async (remote?: string) => {
-    setSyncLoading(true);
-    try {
-      const res = await api.pull(remote);
-      showToast("info", res.stdout.trim() || "Pull 成功");
-    } finally {
-      if (api.isCurrent()) setSyncLoading(false);
-    }
-  });
-
-
-  const onPush = withReload(async () => {
-    setSyncLoading(true);
-    try {
-      const current = await api.status();
-      if (current.needs_publish || !current.upstream) await publishCurrentBranch();
-      else {
-        const res = await api.push();
-        showToast("info", res.stdout.trim() || "Push 成功");
-      }
-    } finally { if (api.isCurrent()) setSyncLoading(false); }
-  });
-
-  const onSync = withReload(async () => {
-    setSyncLoading(true);
-    try {
-      const current = await api.status();
-      if (current.needs_publish || !current.upstream) { await publishCurrentBranch(); return; }
-      const res = await api.sync();
-      showToast("info", res.stdout.trim() || "同步完成");
-    } finally {
-      if (api.isCurrent()) setSyncLoading(false);
-    }
-  });
+  const onPull = async () => openRemoteWorkflow("pull");
+  const onPush = async () => openRemoteWorkflow(status?.upstream ? "push" : "publish");
+  const onSync = async () => openRemoteWorkflow("sync");
 
   // Stash 操作
   const onStashSave = withStash(
@@ -2417,7 +2429,7 @@ export default function App() {
               <RepositoriesPanel
                 catalog={catalog}
                 loading={catalogLoading}
-                activePath={status?.workdir ?? null}
+                activePath={activeWorkspacePath ?? (startup.restoring ? startup.session.active : null)}
                 onOpenRepo={async (p) => {
                   setReposDropdownOpen(false);
                   await switchWorkspace(p);
@@ -2440,7 +2452,7 @@ export default function App() {
 
         <WorkspaceTabs
           workspaces={workspaces}
-          activePath={status?.workdir ?? null}
+          activePath={activeWorkspacePath ?? (startup.restoring ? startup.session.active : null)}
           onSwitch={(p) => void switchWorkspace(p)}
           onClose={(p) => void closeWorkspace(p)}
           onCloseOthers={(p) => void closeOtherWorkspaces(p)}
@@ -2682,7 +2694,7 @@ export default function App() {
               syncLoading={syncLoading}
               onOpenFolder={() => void openFolder()}
               onOpenFile={(p) => openPreviewTab(p)}
-              onRevealInExplorer={(p) => void api.revealInExplorer(p)}
+              onRevealInExplorer={(p) => void api.revealInExplorer(p).catch(handleError)}
               onOpenTerminal={(p) => void api.openTerminal(p)}
               onAddToGitignore={async (p) => {
                 await api.addToGitignore(p);
@@ -2696,7 +2708,7 @@ export default function App() {
             />
           </aside>
         )}
-        {status && nav === "files" && (
+        {activeWorkspacePath && nav === "files" && (
           <aside className="flex min-h-0 w-[320px] shrink-0 flex-col overflow-hidden bg-[#181818]">
             <FileExplorerPanel
               workdir={repoPath}
@@ -2716,7 +2728,7 @@ export default function App() {
               onRevealInExplorer={(p) => {
                 if (!repoPath) return;
                 const full = `${repoPath}/${p}`;
-                void api.revealInExplorer(full);
+                void api.revealInExplorer(full).catch(handleError);
               }}
               onCopyPath={(p) => {
                 void navigator.clipboard.writeText(p);
@@ -2804,13 +2816,20 @@ export default function App() {
         )}
 
         <section className="flex min-w-0 flex-1 flex-col overflow-hidden bg-[#1f1f1f]">
-          {!status ? (
+          {!status && activeWorkspacePath ? (
+            <div role="status" className="flex flex-1 flex-col items-center justify-center gap-3 text-[#9d9d9d]">
+              <strong className="text-[#cccccc]">{workspaceInfo?.branch ?? workspaceInfo?.summary.name ?? activeWorkspacePath}</strong>
+              <span className="break-all">{activeWorkspacePath}</span>
+              <span>{loading ? "正在读取 Git 文件状态…" : "Git 状态读取未完成，可点击刷新重试"}</span>
+              {!loading && <button type="button" onClick={() => void refresh().catch(handleError)}>重新读取状态</button>}
+            </div>
+          ) : !status ? (
             <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto bg-[#1f1f1f] px-8 py-10 text-center">
               <h1 className="m-0 text-[28px] font-semibold tracking-tight text-white">
-                git-hunk
+                {startup.restoring ? "正在恢复工作区…" : "git-hunk"}
               </h1>
               <p className="mt-1.5 mb-5 text-[13px] text-[#9d9d9d]">
-                以 Git 为中心的开发工具
+                {startup.restoring ? startup.attempting : "以 Git 为中心的开发工具"}
               </p>
               <button
                 type="button"
@@ -2900,7 +2919,7 @@ export default function App() {
                 }}
                 onRevealInExplorer={(p) => {
                   if (!repoPath) return;
-                  void api.revealInExplorer(`${repoPath}/${p}`);
+                  void api.revealInExplorer(`${repoPath}/${p}`).catch(handleError);
                 }}
               />
 
@@ -2920,7 +2939,7 @@ export default function App() {
                     onRevealInExplorer={(p) => {
                       if (!repoPath) return;
                       const full = `${repoPath}/${p}`;
-                      void api.revealInExplorer(full);
+                      void api.revealInExplorer(full).catch(handleError);
                     }}
                     onShowToast={showToast}
                   />
@@ -2932,6 +2951,10 @@ export default function App() {
                     area={activeTab.workdirArea || selectedArea}
                     activeTab={activeTab}
                     workdir={repoPath}
+                    selectedHunkIndex={commandHunk?.index}
+                    onSelectHunk={(index, expectedVersion) => setCurrentHunk({
+                      tabId: activeTab.id, path: activeTab.path, area: activeTab.workdirArea!, index, expectedVersion,
+                    })}
                     onStageHunk={
                       (activeTab.workdirArea || selectedArea) === "unstaged"
                         ? (i) => void onStageHunk(i)
@@ -2970,7 +2993,7 @@ export default function App() {
                     onOpenFile={() => openPreviewTab(activeTab.path)}
                     onRevealInExplorer={(p) => {
                       if (!repoPath) return;
-                      void api.revealInExplorer(`${repoPath}/${p}`);
+                      void api.revealInExplorer(`${repoPath}/${p}`).catch(handleError);
                     }}
                     onCopyPath={() => {
                       void navigator.clipboard.writeText(activeTab.path);
@@ -2987,7 +3010,7 @@ export default function App() {
                     onOpenFile={() => openPreviewTab(activeTab.path)}
                     onRevealInExplorer={(p) => {
                       if (!repoPath) return;
-                      void api.revealInExplorer(`${repoPath}/${p}`);
+                      void api.revealInExplorer(`${repoPath}/${p}`).catch(handleError);
                     }}
                     onCopyPath={() => {
                       void navigator.clipboard.writeText(activeTab.path);
@@ -3004,7 +3027,7 @@ export default function App() {
                     onOpenFile={() => openPreviewTab(activeTab.path)}
                     onRevealInExplorer={(p) => {
                       if (!repoPath) return;
-                      void api.revealInExplorer(`${repoPath}/${p}`);
+                      void api.revealInExplorer(`${repoPath}/${p}`).catch(handleError);
                     }}
                     onCopyPath={() => {
                       void navigator.clipboard.writeText(activeTab.path);
@@ -3051,7 +3074,7 @@ export default function App() {
                     }}
                     onRevealInExplorer={(p) => {
                       if (!repoPath) return;
-                      void api.revealInExplorer(`${repoPath}/${p}`);
+                      void api.revealInExplorer(`${repoPath}/${p}`).catch(handleError);
                     }}
                     onShowToast={showToast}
                   />
@@ -3253,8 +3276,7 @@ export default function App() {
                           onClick={() => {
                             setHistoryScopeOpen(false);
                             setTagsPopoverOpen(false);
-                            setBranchQuickPickOpen(true);
-                            void loadBranches();
+                            openBranchPicker();
                           }}
                         >
                           <GitBranch size={13} className="shrink-0 text-[#868686]" />
@@ -3278,7 +3300,7 @@ export default function App() {
                               setHistoryScopeOpen(false);
                               setTagsPopoverOpen((v) => {
                                 const next = !v;
-                                if (next) void loadTags();
+                                if (next) void ensureTags();
                                 return next;
                               });
                             }}
@@ -3426,10 +3448,16 @@ export default function App() {
 
       <BranchQuickPick
         open={branchQuickPickOpen}
+        mode={branchQuickPickMode}
         branches={branches}
         currentBranch={status?.branch ?? null}
         loading={branchesLoading}
         onClose={() => setBranchQuickPickOpen(false)}
+        mergeDisabledReason={gitCommandAvailability("git.mergeBranch", ctx)}
+        onMergeBranch={sourceRef => {
+          setBranchQuickPickOpen(false);
+          if (repoPath && status?.branch) setMergeDialog({ workspace: repoPath, client: api, targetBranch: status.branch, sourceRef });
+        }}
         onRefresh={async () => {
           await loadBranches();
         }}
@@ -3448,7 +3476,60 @@ export default function App() {
         ctx={ctx}
         onClose={() => setPaletteOpen(false)}
         onError={(m) => showToast("error", m)}
+        onInspectCommand={id => { if (status && id.startsWith("git.stash")) void ensureStashes(); }}
       />
+      {worktreeDialog && <CreateWorktreeDialog
+        workspace={worktreeDialog.workspace}
+        client={worktreeDialog.client}
+        activeWorkspace={repoPath}
+        onClose={() => setWorktreeDialog(null)}
+        onCreated={result => {
+          void loadCatalog();
+          if (worktreeDialog.client.isCurrent()) void loadBranches();
+          showToast("info", `工作树已创建：${result.branch} · ${result.path}`);
+        }}
+        onOpen={path => openWorkspace(path, true)}
+      />}
+      {mergeDialog && <MergeBranchDialog
+        workspace={mergeDialog.workspace}
+        client={mergeDialog.client}
+        targetBranch={mergeDialog.targetBranch}
+        sourceRef={mergeDialog.sourceRef}
+        activeWorkspace={repoPath}
+        onClose={() => setMergeDialog(null)}
+        onUpdated={() => {
+          void loadCatalog();
+          if (mergeDialog.client.isCurrent()) {
+            void Promise.all([refreshCtx(), loadBranches(), loadHistory(0, false), api.listWorkspaces().then(setWorkspaces)]).catch(handleError);
+          }
+        }}
+        onResolve={() => { setNav("changes"); void openConflictWorkspace(); }}
+        onShowChanges={() => setNav("changes")}
+        onOpenOrigin={() => openWorkspace(mergeDialog.workspace, true)}
+      />}
+      {remoteDialog && (() => {
+        const Dialog = remoteDialog.action.startsWith("pull") || remoteDialog.action === "sync" ? PullDialog : PushDialog;
+        return <Dialog
+          key={`${remoteDialog.workspace}:${remoteDialog.action}`}
+          {...remoteDialog}
+          activeWorkspace={repoPath}
+          onClose={() => setRemoteDialog(null)}
+          onUpdated={() => {
+            void loadCatalog();
+            if (remoteDialog.client.isCurrent()) void reloadAfterWrite().catch(handleError);
+          }}
+          onResolve={() => { setNav("changes"); void openConflictWorkspace(); }}
+          onShowChanges={() => setNav("changes")}
+          onOpenOrigin={() => openWorkspace(remoteDialog.workspace, true)}
+        />;
+      })()}
+      {fileActionPicker && status && <GitFileActionPicker
+        key={`${repoPath}:${fileActionPicker}`}
+        action={fileActionPicker}
+        files={fileActionCandidates(status, fileActionPicker)}
+        onApply={files => applyFileAction(fileActionPicker, files)}
+        onClose={() => setFileActionPicker(null)}
+      />}
 
       {/* Tab 右键重命名别名弹窗 */}
       {tabRenameModal && (
@@ -3597,7 +3678,6 @@ export default function App() {
         </div>
       )}
 
-      {remotePicker}
 
       {/* 丢弃单个 Stash 确认弹窗 */}
       {deletingStashModal && (
@@ -3899,7 +3979,7 @@ export default function App() {
           }`}
           title={status ? "点击切换或新建分支" : undefined}
           onClick={() => {
-            if (status) setBranchQuickPickOpen(true);
+            if (status) openBranchPicker();
           }}
         >
           <GitBranch size={12} strokeWidth={1.75} className="shrink-0" />

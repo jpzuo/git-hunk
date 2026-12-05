@@ -307,7 +307,7 @@ fn publish_requires_an_explicit_target_when_multiple_remotes_exist() {
 }
 
 #[test]
-fn a_feature_branch_tracking_main_is_published_under_its_own_name() {
+fn a_different_name_upstream_is_preserved_until_explicit_publication() {
     let local = Fixture::new();
     let initial = local.commit("file.txt", "initial\n");
     let (_remote_dir, remote) = local.remote("origin");
@@ -315,9 +315,9 @@ fn a_feature_branch_tracking_main_is_published_under_its_own_name() {
     local.run(&["checkout", "-b", "feature/new", "origin/main"]);
     let status = git::read_status(&local.repo).unwrap();
     assert_eq!(status.upstream.as_deref(), Some("origin/main"));
-    assert!(status.needs_publish);
+    assert!(!status.needs_publish);
     assert_eq!(status.ahead, 0);
-    ops::push(&local.repo, None, None, false, false).unwrap();
+    ops::publish_branch(&local.repo, Some("origin")).unwrap();
     let status = git::read_status(&local.repo).unwrap();
     assert!(!status.needs_publish);
     assert_eq!(status.upstream.as_deref(), Some("origin/feature/new"));
@@ -362,7 +362,7 @@ fn sync_does_not_push_when_rebase_rejects_a_dirty_worktree() {
     local.commit("file.txt", "local commit\n");
     local.write("file.txt", "unstaged changes\n");
     let error = ops::sync(&local.repo).unwrap_err().to_string();
-    assert!(error.contains("pull --rebase"), "{error}");
+    assert!(error.contains("Fetch/整合"), "{error}");
     assert_eq!(
         remote
             .find_reference("refs/heads/main")

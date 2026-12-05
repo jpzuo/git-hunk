@@ -250,16 +250,25 @@ fn similar_opts() -> git2::DiffFindOptions {
 
 /// 读取仓库状态：分支、ahead/behind、三组变更文件。
 pub fn read_status(repo: &Repository) -> AppResult<RepoStatus> {
+    read_status_impl(repo, true)
+}
+
+/// File identities and stages, without patch line statistics or conflict content reads.
+pub fn read_status_basic(repo: &Repository) -> AppResult<RepoStatus> {
+    read_status_impl(repo, false)
+}
+
+fn read_status_impl(repo: &Repository, detailed: bool) -> AppResult<RepoStatus> {
     let workdir = repo
         .workdir()
-        .map(|p| p.to_string_lossy().replace('\\', "/"))
+        .map(|p| crate::catalog::normalize_path(&p.to_string_lossy()))
         .ok_or(AppError::NoRepo)?;
 
     let (branch, detached) = match repo.head() {
         Ok(head) => {
             let detached = repo.head_detached().unwrap_or(false);
             let mut name = head.shorthand().map(|s| s.to_string());
-            if detached {
+            if detached && detailed {
                 if let Some(target_oid) = head.target() {
                     let short_oid = if target_oid.to_string().len() >= 7 {
                         target_oid.to_string()[..7].to_string()
@@ -295,6 +304,9 @@ pub fn read_status(repo: &Repository) -> AppResult<RepoStatus> {
                     name = Some(matched_ref.unwrap_or(short_oid));
                 }
             }
+            if detached && !detailed {
+                name = head.target().map(|oid| oid.to_string()[..8].to_owned());
+            }
             (name, detached)
         }
         Err(_) => (None, false),
@@ -319,14 +331,14 @@ pub fn read_status(repo: &Repository) -> AppResult<RepoStatus> {
         // rename 检测要在 Diff 上做；开启后重命名不会被拆成「删除 + 新增」
         let mut find = similar_opts();
         let _ = diff.find_similar(Some(&mut find));
-        collect_files(&diff, StageArea::Staged, &mut staged)?;
+        collect_files(&diff, StageArea::Staged, &mut staged, detailed)?;
     }
 
     // 未暂存：index -> workdir（不含未跟踪，未跟踪单独来自 statuses）
     let mut opts = DiffOptions::new();
     opts.include_untracked(false).include_typechange(true);
     if let Ok(diff) = repo.diff_index_to_workdir(Some(&index), Some(&mut opts)) {
-        collect_files(&diff, StageArea::Unstaged, &mut unstaged)?;
+        collect_files(&diff, StageArea::Unstaged, &mut unstaged, detailed)?;
     }
 
     // 未跟踪 + 冲突
@@ -349,7 +361,11 @@ pub fn read_status(repo: &Repository) -> AppResult<RepoStatus> {
                 conflicted_paths.insert(path.clone());
                 unstaged.retain(|file| file.path != path);
                 unstaged.push(ChangedFile {
-                    conflict_count: conflict_block_count(repo, &path),
+                    conflict_count: if detailed {
+                        conflict_block_count(repo, &path)
+                    } else {
+                        0
+                    },
                     path,
                     old_path: None,
                     status: FileStatus::Conflicted,
@@ -388,7 +404,9 @@ pub fn read_status(repo: &Repository) -> AppResult<RepoStatus> {
     untracked.retain(|file| !conflicted_paths.contains(&file.path));
 
     // 未跟踪文件补上新增行数（逐文件 diff，成本可接受）
-    fill_untracked_stats(repo, &mut untracked);
+    if detailed {
+        fill_untracked_stats(repo, &mut untracked);
+    }
 
     staged.sort_by(|a, b| a.path.cmp(&b.path));
     unstaged.sort_by(|a, b| a.path.cmp(&b.path));
@@ -402,6 +420,8 @@ pub fn read_status(repo: &Repository) -> AppResult<RepoStatus> {
         .and_then(|branch| branch.upstream().ok())
         .and_then(|upstream| upstream.name().ok().flatten().map(str::to_owned));
     Ok(RepoStatus {
+        details_loaded: detailed,
+        repository_id: crate::worktrees::repository_id(repo)?,
         needs_publish: crate::operations::needs_publish(repo),
         upstream,
         has_head: repo.head().and_then(|head| head.peel_to_commit()).is_ok(),
@@ -441,11 +461,16 @@ fn ahead_behind(repo: &Repository) -> (u32, u32) {
         .unwrap_or((0, 0))
 }
 
-fn collect_files(diff: &Diff<'_>, area: StageArea, out: &mut Vec<ChangedFile>) -> AppResult<()> {
+fn collect_files(
+    diff: &Diff<'_>,
+    area: StageArea,
+    out: &mut Vec<ChangedFile>,
+    detailed: bool,
+) -> AppResult<()> {
     let deltas = diff.deltas();
     let total = deltas.len();
     // 变更文件数量较多时跳过耗时的全文 Patch 逐行解析，秒级即刻返回
-    let compute_line_stats = total <= 50;
+    let compute_line_stats = detailed && total <= 50;
 
     for (idx, delta) in deltas.enumerate() {
         let Some(file) = delta_to_changed_file(&delta, area, None) else {
@@ -1962,17 +1987,12 @@ pub fn unstage_paths(repo: &Repository, paths: &[String]) -> AppResult<()> {
 }
 
 pub fn discard_paths(repo: &Repository, paths: &[String]) -> AppResult<()> {
+    // 从暂存区还原工作区，保留已暂存内容。
+    let workdir = repo.workdir().ok_or(AppError::NoRepo)?;
     let normalized: Vec<String> = paths.iter().map(|p| p.replace('\\', "/")).collect();
-    let mut checkout = git2::build::CheckoutBuilder::new();
-    checkout.force();
-    for p in &normalized {
-        checkout.path(p);
-    }
-    repo.checkout_head(Some(&mut checkout))?;
-    if let Ok(head) = repo.head().and_then(|h| h.peel_to_commit()) {
-        let path_slices: Vec<&str> = normalized.iter().map(|s| s.as_str()).collect();
-        let _ = repo.reset_default(Some(head.as_object()), &path_slices);
-    }
+    let mut args = vec!["--literal-pathspecs", "restore", "--worktree", "--"];
+    args.extend(normalized.iter().map(String::as_str));
+    crate::operations::run_git_cli(workdir, &args)?;
     Ok(())
 }
 
