@@ -10,6 +10,10 @@ fn init_repo(dir: &std::path::Path) -> Repository {
         let mut cfg = repo.config().expect("config");
         cfg.set_str("user.name", "Test").unwrap();
         cfg.set_str("user.email", "test@example.com").unwrap();
+        // 测试必须与开发者的全局 git 配置无关：Windows 上 core.autocrlf 默认会把
+        // 检出内容转成 CRLF，导致对工作区文本的断言（如冲突块的 current_content）
+        // 在本地失败、在 Linux CI 通过。显式关闭后三平台行为一致。
+        cfg.set_str("core.autocrlf", "false").unwrap();
     }
     repo
 }

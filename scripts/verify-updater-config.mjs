@@ -144,6 +144,99 @@ function checkWorkflow() {
 
   if (yml.includes("node scripts/github-release.mjs publish")) ok("最终发布作业统一生成并校验 latest.json");
   else bad("工作流缺少 latest.json 生成与完整性校验作业");
+
+  // 每个作业都应显式限时，避免 runner 卡死把 concurrency 组锁住（cancel-in-progress: false）。
+  // 只统计 `jobs:` 块内、缩进恰好两级的键，避免把 on.permissions.env 当成作业。
+  const jobsBlock = yml.split(/^jobs:\s*$/m)[1] || "";
+  const jobNames = [...jobsBlock.matchAll(/^ {2}([A-Za-z][\w-]*):\s*$/gm)].map((m) => m[1]);
+  const perJob = jobNames.map((name) => {
+    const start = jobsBlock.indexOf(`  ${name}:`);
+    const after = jobsBlock.slice(start + 1);
+    const nextJob = after.search(/^ {2}[A-Za-z][\w-]*:\s*$/m);
+    const body = nextJob >= 0 ? after.slice(0, nextJob) : after;
+    return { name, timed: /^\s{4}timeout-minutes:/m.test(body) };
+  });
+  const missing = perJob.filter((item) => !item.timed).map((item) => item.name);
+  if (jobNames.length === 0) bad("jobs 解析失败：未找到任何作业");
+  else if (missing.length === 0) ok(`全部 ${jobNames.length} 个作业均设置 timeout-minutes`);
+  else bad(`以下作业缺少 timeout-minutes：${missing.join(", ")}（共 ${jobNames.length} 个作业）`);
+}
+
+/**
+ * UI 回归必须与发版解耦。
+ *
+ * 历史教训：UI 用例（真实浏览器 + 滚动几何断言）天然容易抖动，一旦它落在
+ * `package` 的 needs 链上，一次抖动就等于「整个版本发不出去」。因此这里把它
+ * 变成可执行断言：build.yml 不许跑 UI 回归，独立 workflow 必须存在且设置 CI=1。
+ */
+function checkUiRegressionIsolation() {
+  console.log("== UI 回归与发版解耦 ==");
+  const build = read(".github/workflows/build.yml");
+
+  if (/test:merge-ui/.test(build)) bad("build.yml 仍在运行 UI 回归（pnpm test:merge-ui），会阻断发版");
+  else ok("build.yml 未运行 UI 回归");
+
+  if (/playwright/i.test(build)) bad("build.yml 仍引用 playwright，应移到 ui-regression.yml");
+  else ok("build.yml 未安装 playwright");
+
+  // 依赖链里不得出现 ui-regression
+  const needsBlocks = build.match(/^\s{4}needs:\s*(\[[^\]]*\]|\S+)\s*$/gm) || [];
+  const polluted = needsBlocks.filter((line) => /ui-regression/.test(line));
+  if (polluted.length) bad(`发布链路的 needs 仍依赖 ui-regression：${polluted.join(" / ")}`);
+  else ok("prepare/package/publish 的 needs 不含 ui-regression");
+
+  let ui = "";
+  try {
+    ui = read(".github/workflows/ui-regression.yml");
+  } catch {
+    bad("缺少 .github/workflows/ui-regression.yml（UI 回归需要独立运行）");
+    return;
+  }
+  if (/test:merge-ui/.test(ui)) ok("ui-regression.yml 运行 UI 回归");
+  else bad("ui-regression.yml 未运行 pnpm test:merge-ui");
+
+  if (/CI:\s*["']?1["']?\s*$/m.test(ui) || /CI:\s*["']1["']/.test(ui)) ok("ui-regression.yml 设置 CI=1");
+  else bad("ui-regression.yml 缺少 CI=1（Playwright 不会启用重试与 CI 报告）");
+
+  if (/upload-artifact@/.test(ui) && /if:\s*always\(\)/.test(ui)) ok("ui-regression.yml 失败时仍上传报告");
+  else bad("ui-regression.yml 应在 if: always() 下上传 playwright-report");
+
+  if (/playwright install/.test(ui)) ok("ui-regression.yml 安装 Playwright 浏览器");
+  else bad("ui-regression.yml 缺少 playwright install --with-deps chromium");
+}
+
+/**
+ * 发版脚本必须能容忍「可选平台缺失」。
+ *
+ * 旧实现在 installers() 里对 .dmg 无条件抛错：macOS 产物缺失时，publish 会在
+ * 已通过校验之后才崩溃，Release 永久停在草稿。这里把「必须平台」与「可选平台」
+ * 的边界钉死在脚本里。
+ */
+function checkReleasePlatformTolerance() {
+  console.log("== 发版平台容错 ==");
+  let script = "";
+  try {
+    script = read("scripts/github-release.mjs");
+  } catch {
+    bad("缺少 scripts/github-release.mjs");
+    return;
+  }
+
+  if (/REQUIRED_PLATFORMS/.test(script) && /windows-x86_64/.test(script) && /linux-x86_64/.test(script))
+    ok("必须平台为 windows-x86_64 + linux-x86_64");
+  else bad("github-release.mjs 未声明必须平台（windows-x86_64 / linux-x86_64）");
+
+  if (/OPTIONAL_PLATFORMS/.test(script) && /darwin-aarch64/.test(script))
+    ok("macOS 已降级为可选平台（缺失不阻断发布）");
+  else bad("github-release.mjs 未把 macOS 标为可选平台（缺 dmg 会阻断发布）");
+
+  // 旧 bug：只删除第一个 latest.json，残留多个同名资产
+  if (/filter\(\(item\)\s*=>\s*item\.name === "latest\.json"\)/.test(script))
+    ok("上传前清理全部同名 latest.json");
+  else bad("github-release.mjs 未清理全部同名 latest.json（可能残留旧内容）");
+
+  if (/make_latest/.test(script)) ok("显式设置 make_latest，避免抢占更新源");
+  else bad("github-release.mjs 未设置 make_latest");
 }
 
 function checkSigningSecret() {
@@ -176,6 +269,8 @@ checkTag(tag, appVersion);
 checkUpdaterConfig();
 checkMacOverride();
 checkWorkflow();
+checkUiRegressionIsolation();
+checkReleasePlatformTolerance();
 checkSigningSecret();
 checkEndpointSlug();
 

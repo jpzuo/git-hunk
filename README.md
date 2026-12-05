@@ -202,6 +202,7 @@ git-hunk/
 - **内嵌终端**：目前通过系统默认终端打开目录，内置 PTY 终端（xterm.js）在规划中。
 - **大仓库性能**：历史使用可续读游标和有界缓存；搜索与大文件预览有保护上限，十万级提交仓库的跨平台耗时仍需实测。
 - **跨平台**：Windows 优先；macOS / Linux 已接入 CI 构建，但未做完整功能验收。
+- **发版可靠性**：UI 回归（Playwright）独立在 `ui-regression.yml` 运行，不阻断发版；`publish` 对 macOS 产物缺失做降级，仅强制 Windows + Linux。详见 [docs/UPDATER.md](./docs/UPDATER.md)。
 
 > 历史阶段报告：[M0](./docs/M0-REPORT.md) · [P1 提交图](./docs/P1-GRAPH-REPORT.md) · [P2 审查页](./docs/P2-REVIEW-PAGE-REPORT.md)
 
