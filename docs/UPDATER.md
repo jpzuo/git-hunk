@@ -68,9 +68,49 @@ git push origin main
 
 需要指定更高的主版本或次版本时，先同步 `package.json` / `src-tauri/Cargo.toml` / `src-tauri/Cargo.lock` / `src-tauri/tauri.conf.json` 的版本再提交。
 
-CI 会自动：`test` 执行现有测试 → `guard` 校验配置与签名密钥 → `prepare` 选取版本、创建不可变 tag 和草稿 Release → 三平台 `package` 上传安装包及 `.sig`，同时保存 Actions Artifacts → `publish` 检查 Windows NSIS、Linux AppImage/deb、macOS dmg，统一生成并重新读取对应 tag 的 `latest.json`、核对版本和签名 → 公开 Release。
+CI 会自动：`test-frontend` + `test-backend` 并行跑测试 → `guard` 校验配置、签名密钥与发版脚本容错 → `prepare` 选取版本、创建不可变 tag 和草稿 Release → 三平台 `package` 上传安装包及 `.sig`，同时保存 Actions Artifacts → `publish` 检查安装包、统一生成并重新读取对应 tag 的 `latest.json`、核对版本和签名 → 公开 Release。
 
 各平台不再并发修改 `latest.json`；整个发版流程不会被下一次推送中途取消。任一平台构建失败，新 Release 保持草稿，已有正式版本继续作为更新源。重新运行失败的工作流即可补齐；为旧版本补包或发布预发行标签时不会抢占更高正式版本的 latest。
+
+### UI 回归为什么不参与发版
+
+UI 回归（Playwright，`pnpm test:merge-ui`）运行在独立的 `ui-regression.yml` 中，**不在发版的 `needs` 链上**。
+
+理由是一次真实事故：UI 用例依赖浏览器、字体与滚动几何，天然容易抖动。当它被放在 `Test Frontend & Backend` 这个 job 里、而 `package` 又 `needs: [test, ...]` 时，**一个用例抖动就等于整个版本发不出去**——失败表现为 `Run UI regression tests` 退出码 1，而 `Guard`/`Prepare`/`Package`/`Publish` 全部被 skip。
+
+拆分后：
+
+| 想知道的 | 看哪个 workflow |
+|---|---|
+| 代码能不能发 | Build & Package |
+| 界面有没有坏 | UI Regression（红了下有 `playwright-report` artifact） |
+
+UI 回归仍会在每次 main 推送与 PR 上运行，失败照样红色告警，只是**不再连坐发版**。
+
+### 平台缺失时的降级
+
+`publish` 把平台分成两类：
+
+- **必须**：`windows-x86_64`（NSIS `setup.exe`）、`linux-x86_64`（AppImage）。缺任一个 → 明确报错，因为那意味着该 OS 的用户永远收不到更新。
+- **可选**：`darwin-aarch64`（dmg）。缺失或签名不全 → **跳过该平台**，其余照常发布。
+
+旧实现里 `installers()` 对 `.dmg` 无条件抛错，导致 macOS 产物缺失时 `publish` 在「已通过校验」之后才崩溃，Release 永久停在草稿。现在这一行为由 `scripts/verify-release-publish.mjs` 的故障注入测试守护（本地即可运行，无需网络与凭据）：
+
+```bash
+pnpm verify:release
+```
+
+它用一个最小 GitHub API 模拟器完整跑一遍 `publish`，断言：
+1. macOS 缺失 → 成功，`latest.json` 只含 windows + linux；
+2. 三平台齐全 → 成功，`latest.json` 含三个平台；
+3. Windows 缺失 → 明确失败并指出缺少哪个平台。
+
+### 发布后如何只补某个平台
+
+1. 在 Actions 中重新运行同一次 `Build & Package`（`prepare` 会复用同一个 tag）。
+2. `package` 只补失败平台的产物，`publish` 重新生成并校验 `latest.json`。
+3. 若某 Release 已完整发布，重复运行会直接跳过（`should_publish=false`），不会重复发版。
+
 
 **备选（手动打标签）**：
 

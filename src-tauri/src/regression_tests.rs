@@ -5,8 +5,11 @@ use std::{
     fs,
     path::Path,
     sync::Arc,
-    time::{Duration, Instant},
+    time::Duration,
 };
+// Instant 仅供 `#[cfg(unix)]` 的超时/取消用例使用，Windows 上引入会产生 unused 告警。
+#[cfg(unix)]
+use std::time::Instant;
 
 struct Fixture {
     dir: tempfile::TempDir,
@@ -25,6 +28,8 @@ impl Fixture {
                 .set_str("user.email", "regression@example.com")
                 .unwrap();
             config.set_bool("commit.gpgsign", false).unwrap();
+            // 测试与开发者全局配置解耦：Windows 的 core.autocrlf 会改写入盘行尾。
+            config.set_str("core.autocrlf", "false").unwrap();
             config
                 .set_str(
                     "core.hooksPath",

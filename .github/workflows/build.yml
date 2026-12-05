@@ -1,8 +1,14 @@
 name: Build & Package
 
-# 仅 main 推送自动发版；功能分支不触发、不打包。
-# 自动递增已占用的正式版本，重复运行复用源提交对应的 tag。
-# 三平台安装包与签名齐全后才公开 Release；也支持 v* 标签与 main 手动触发。
+# 发版流水线：只做「测试 → 校验 → 打标 → 打包 → 发布」这一条主链路。
+#
+# 设计要点（与 UI 回归解耦）：
+# - UI 回归在独立的 ui-regression.yml 中运行。它跑得慢、对浏览器/时序敏感，
+#   放在发版关键路径上会「一个用例抖动 → 整个版本发不出去」。见 workflow 注释与
+#   scripts/verify-updater-config.mjs 中的断言。
+# - 仅 main 推送自动发版；功能分支不触发、不打包。
+# - 自动递增已占用的正式版本，重复运行复用源提交对应的 tag。
+# - 三平台安装包与签名齐全后才公开 Release；也支持 v* 标签与 main 手动触发。
 
 on:
   push:
@@ -19,11 +25,16 @@ concurrency:
   group: ${{ github.workflow }}-release
   cancel-in-progress: false
 
+env:
+  NODE_VERSION: "24"
+  PNPM_VERSION: "11.9.0"
+
 jobs:
-  test:
+  test-frontend:
     if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
-    name: Test Frontend & Backend
+    name: Test Frontend
     runs-on: ubuntu-22.04
+    timeout-minutes: 15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -31,16 +42,16 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "24"
+          node-version: ${{ env.NODE_VERSION }}
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:
-          version: "11.9.0"
+          version: ${{ env.PNPM_VERSION }}
 
       - name: Get pnpm store directory
         shell: bash
-        run: echo "STORE_PATH=$(pnpm store path --silent)" >> "$GITHUB_ENV"
+        run: echo "STORE_PATH=$(pnpm store path --silent | tr -d '\r')" >> "$GITHUB_ENV"
 
       - name: Cache pnpm store
         uses: actions/cache@v4
@@ -49,6 +60,24 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-pnpm-store-${{ hashFiles('pnpm-lock.yaml') }}
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-pnpm-store-
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run unit tests
+        run: pnpm test
+
+      - name: Type-check & build
+        run: pnpm build
+
+  test-backend:
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    name: Test Backend
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
@@ -73,28 +102,17 @@ jobs:
             libayatana-appindicator3-dev \
             librsvg2-dev
 
-      - name: Install frontend dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Run frontend tests & build
-        run: |
-          pnpm test
-          pnpm build
-
-      - name: Install browser and system dependencies
-        run: pnpm exec playwright install --with-deps chromium
-
-      - name: Run UI regression tests
-        run: pnpm test:merge-ui
-
+      # 后端测试不依赖前端产物，但 build.rs 会让 tauri-build 读取 tauri.conf.json，
+      # 因此这里只需要 Rust 工具链与系统依赖，无需 pnpm。
       - name: Run Rust tests
         run: cargo test --manifest-path src-tauri/Cargo.toml --locked
 
   guard:
     if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     name: Guard version & updater config
-    needs: test
+    needs: [test-frontend, test-backend]
     runs-on: ubuntu-22.04
+    timeout-minutes: 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -102,20 +120,27 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "24"
+          node-version: ${{ env.NODE_VERSION }}
 
-      # 校验版本一致、标签匹配（标签触发时）、公钥非空、endpoints、action 输入名匹配，
-      # 以及签名密钥是否已注入（缺密钥将明确失败，而不是静默跳过）。
+      # 校验版本一致、标签匹配（标签触发时）、公钥非空、endpoints、action 输入名匹配、
+      # UI 回归是否已从发版关键路径剥离，以及签名密钥是否已注入
+      # （缺密钥将明确失败，而不是静默跳过）。
       - name: Validate version consistency and updater configuration
         env:
           GITHUB_REPOSITORY: ${{ github.repository }}
           HAS_SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
         run: node scripts/verify-updater-config.mjs "${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}"
 
+      # 发版脚本的故障注入：证明「macOS 缺失仍能发布」「必须平台缺失会明确失败」。
+      # 纯本地模拟 GitHub API，无需网络与凭据，秒级完成。
+      - name: Verify release script tolerance
+        run: node scripts/verify-release-publish.mjs
+
   prepare:
     name: Prepare release tag
-    needs: [test, guard]
+    needs: [guard]
     runs-on: ubuntu-22.04
+    timeout-minutes: 15
     permissions:
       contents: write
     outputs:
@@ -132,7 +157,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "24"
+          node-version: ${{ env.NODE_VERSION }}
 
       - name: Create versioned tag and prepare draft release
         id: decide
@@ -142,7 +167,7 @@ jobs:
 
   package:
     name: Package (${{ matrix.label }})
-    needs: [test, guard, prepare]
+    needs: [prepare]
     if: needs.prepare.outputs.should_publish == 'true'
     permissions:
       contents: write
@@ -167,6 +192,7 @@ jobs:
             artifact_name: git-hunk-linux-x64
 
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -176,12 +202,12 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "24"
+          node-version: ${{ env.NODE_VERSION }}
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:
-          version: "11.9.0"
+          version: ${{ env.PNPM_VERSION }}
 
       - name: Get pnpm store directory
         shell: bash
@@ -249,12 +275,13 @@ jobs:
           updaterJsonPreferNsis: true
 
   publish:
-    name: Verify all packages and publish release
+    name: Verify packages and publish release
     needs: [prepare, package]
     if: needs.prepare.outputs.should_publish == 'true'
     permissions:
       contents: write
     runs-on: ubuntu-22.04
+    timeout-minutes: 20
     steps:
       - name: Checkout release automation
         uses: actions/checkout@v4
@@ -262,7 +289,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "24"
+          node-version: ${{ env.NODE_VERSION }}
 
       - name: Generate and verify exact-version update feed, then publish
         env:
