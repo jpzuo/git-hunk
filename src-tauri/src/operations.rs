@@ -392,10 +392,41 @@ pub fn undo_commit(repo: &Repository) -> AppResult<SyncResult> {
 /// 放弃工作区所有更改 (恢复已跟踪修改，并清理未跟踪文件，对应 VS Code 的 Git: Discard All Changes)
 /// 同步变更 (Fetch -> Pull --rebase -> Push)
 pub fn sync(repo: &Repository) -> AppResult<SyncResult> {
-    let defaults = crate::remote_sync::options(repo)?;
-    if !defaults.has_upstream {
-        return publish_branch(repo, defaults.push_remote.as_deref());
+    let defaults = crate::remote_sync::options(repo)
+        .map_err(|error| AppError::State(format!("同步在解析远端配置阶段停止：{error}")))?;
+    if defaults.remotes.is_empty() {
+        return Err(AppError::State(
+            "尚未配置远程仓库，请先添加 remote 后再同步".into(),
+        ));
     }
+
+    // 同步**永远先 fetch**：即使当前分支还没有上游，也要让「远端不可达」在 fetch
+    // 阶段就带着原始 git 错误暴露，而不是等到发布分支时抛出孤立的 ls-remote 报错。
+    // 否则用户无从判断卡在同步的哪一步（regression test 正是守护这一点）。
+    let fetch_result = fetch(
+        repo,
+        defaults
+            .pull_remote
+            .as_deref()
+            .or(defaults.push_remote.as_deref()),
+        false,
+        true,
+    )
+    .map_err(|error| AppError::State(format!("同步在 fetch 阶段停止：{error}")))?;
+
+    // 还没有上游：同步的含义就是「把这个分支发布出去」。
+    if !defaults.has_upstream {
+        let publish_result = publish_branch(repo, defaults.push_remote.as_deref())
+            .map_err(|error| AppError::State(format!("fetch 已完成；同步在发布分支阶段停止：{error}")))?;
+        return Ok(SyncResult {
+            success: true,
+            stdout: format!("{}\n{}", fetch_result.stdout, publish_result.stdout)
+                .trim()
+                .to_string(),
+            stderr: String::new(),
+        });
+    }
+
     let pull_result = pull(
         repo,
         defaults.pull_remote.as_deref(),
@@ -413,7 +444,12 @@ pub fn sync(repo: &Repository) -> AppResult<SyncResult> {
     .map_err(|error| AppError::State(format!("Fetch/整合已完成，同步在 Push 阶段停止：{error}")))?;
     Ok(SyncResult {
         success: true,
-        stdout: format!("{}\n{}", pull_result.stdout, push_result.stdout),
+        stdout: format!(
+            "{}\n{}\n{}",
+            fetch_result.stdout, pull_result.stdout, push_result.stdout
+        )
+        .trim()
+        .to_string(),
         stderr: String::new(),
     })
 }

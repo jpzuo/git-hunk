@@ -189,6 +189,9 @@ mod tests {
         git(dir.path(), &["config", "user.name", "Merge test"]);
         git(dir.path(), &["config", "user.email", "test@example.com"]);
         git(dir.path(), &["config", "commit.gpgsign", "false"]);
+        // 与开发者全局配置解耦：Windows 的 core.autocrlf 会把检出内容转成 CRLF，
+        // 让针对工作区文本的断言在本地失败、在 Linux CI 通过。
+        git(dir.path(), &["config", "core.autocrlf", "false"]);
         let repo = Repository::open(dir.path()).unwrap();
         commit(dir.path(), "file.txt", "base\n");
         (dir, repo)

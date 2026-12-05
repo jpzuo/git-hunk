@@ -14,6 +14,30 @@ fn invalid(message: impl Into<String>) -> AppError {
     AppError::State(message.into())
 }
 
+/// 去掉 Windows 的 verbatim（`\\?\`）前缀。
+///
+/// `Path::canonicalize` 在 Windows 上总是返回 verbatim 路径，例如
+/// `\\?\C:\Users\me\repo`。这类路径对 Rust 的 fs API 友好，但**外部程序不接受**：
+/// `git worktree add \\?\C:\... ` 会直接失败并报
+/// `could not create leading directories of '//?/C:/...': Invalid argument`。
+///
+/// 因此凡是把 canonicalize 的结果交给 git（或回传给前端）之前，都必须先经过这里。
+fn strip_verbatim(path: &Path) -> PathBuf {
+    // 仅在 Windows 上有意义；其它平台保持原样。
+    #[cfg(windows)]
+    {
+        let text = path.to_string_lossy();
+        // UNC 形式 `\\?\UNC\server\share` 要还原成 `\\server\share`
+        if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+            return PathBuf::from(format!(r"\\{rest}"));
+        }
+        if let Some(rest) = text.strip_prefix(r"\\?\") {
+            return PathBuf::from(rest.to_string());
+        }
+    }
+    path.to_path_buf()
+}
+
 pub fn repository_id(repo: &Repository) -> AppResult<String> {
     Ok(normalize_path(
         &repo.commondir().canonicalize()?.to_string_lossy(),
@@ -178,10 +202,12 @@ fn target_path(path: &str) -> AppResult<PathBuf> {
     let name = path
         .file_name()
         .ok_or_else(|| invalid("请输入工作树目录名称"))?;
-    let parent = path
-        .parent()
-        .ok_or_else(|| invalid("请选择父目录"))?
-        .canonicalize()?;
+    let parent = strip_verbatim(
+        &path
+            .parent()
+            .ok_or_else(|| invalid("请选择父目录"))?
+            .canonicalize()?,
+    );
     if !parent.is_dir() {
         return Err(invalid("父路径不是目录"));
     }
@@ -229,7 +255,9 @@ pub fn prepare(repo: &Repository, input: WorktreeInput) -> AppResult<WorktreePla
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => return Err(error.into()),
     }
-    let common = repo.commondir().canonicalize()?;
+    // 比较用路径也要去 verbatim，否则 `\\?\C:\...` 与 `C:\...` 永远不相等，
+    // 重叠检测会静默失效。
+    let common = strip_verbatim(&repo.commondir().canonicalize()?);
     if path.starts_with(&common) {
         return Err(invalid("目标目录不能位于 Git 元数据目录内"));
     }
@@ -237,7 +265,7 @@ pub fn prepare(repo: &Repository, input: WorktreeInput) -> AppResult<WorktreePla
         let registered = PathBuf::from(&wt.path);
         // Missing registered worktrees still reserve their path and branch.
         let registered = if registered.exists() {
-            registered.canonicalize()?
+            strip_verbatim(&registered.canonicalize()?)
         } else {
             registered
         };

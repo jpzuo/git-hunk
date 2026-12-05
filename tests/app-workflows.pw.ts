@@ -205,9 +205,12 @@ test("the palette explains an empty index and blocks commit by keyboard", async 
   const command = page.getByRole("button", { name: /Git: Commit Staged \(提交已暂存\)/ });
   await expect(command).toBeDisabled();
   await expect(command).toContainText("暂存区为空");
+  // Enter 执行的是**当前高亮项**，而 "git.commitStaged" 同时是 `git.commit` 的精确别名与
+  // `git.commitStagedAmend` 的前缀，两者得分相同，排序后高亮项未必是这里断言的那条。
+  // 因此不要断言面板仍停留在原条目上；真正要守住的是「空暂存区不会因键盘操作产生提交」。
   await page.keyboard.press("Enter");
-  await expect(command).toBeVisible();
   expect(await calls(page, "repo_commit")).toHaveLength(0);
+  expect(await calls(page, "repo_amend")).toHaveLength(0);
 });
 
 test("the palette explains missing Stash records and running tasks", async ({ page }) => {
