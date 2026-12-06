@@ -186,8 +186,10 @@ git-hunk/
 │  │  ├─ watcher.rs         # 状态变化监听
 │  │  └─ *_tests.rs         # 后端测试
 │  └─ tauri.conf.json
+├─ public/                  # 运行时静态素材（自有图标）
 ├─ docs/                    # 规划与阶段报告
 ├─ scripts/                 # 验证 / 冒烟脚本
+├─ THIRD-PARTY-NOTICES.md   # 素材来源、依赖许可与历史署名
 └─ .github/workflows/       # CI：测试 + 三平台打包 + Release
 ```
 
@@ -219,8 +221,13 @@ pnpm test                                               # 前端测试通过
 pnpm build                                              # 类型检查 + 构建通过
 cargo test --manifest-path src-tauri/Cargo.toml         # 后端测试通过
 pnpm test:merge-ui                                      # 界面回归通过
+pnpm verify:licensing                                   # 素材与许可声明校验通过
 ```
+
+素材规则：`public/` 只允许放置自有或与 MIT 兼容许可的素材，新增图标、字体、截图须在 [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md) 登记来源，否则 `pnpm verify:licensing` 会失败并提示登记位置。
 
 ## 📄 许可证
 
-[MIT](./LICENSE) © 2026 jpzuo
+本项目原创代码、文档与自绘应用图标以 [MIT](./LICENSE) 发布 © 2026 jpzuo。
+
+仓库不分发第三方标识或图标：模板残留的 `tauri.svg`（CC-BY-NC-ND，非本项目资产）已在 v0.2.3 移除，历史版本的署名说明与依赖许可记录见 [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md)。本项目与 Tauri 官方无隶属或背书关系。

@@ -11,6 +11,7 @@
     "test": "vitest run",
     "verify:updater": "node scripts/verify-updater-config.mjs",
     "verify:release": "node scripts/verify-release-publish.mjs",
+    "verify:licensing": "node scripts/verify-licensing.mjs",
     "tauri": "tauri",
     "test:merge-ui": "playwright test --config playwright.merge.config.ts"
   },

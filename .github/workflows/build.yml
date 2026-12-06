@@ -64,6 +64,11 @@ jobs:
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Guard licensing & assets
+        # 素材白名单 + 第三方标识特征扫描：Vite 会把 public/ 整体打进安装包，
+        # 模板残留的第三方 Logo 一旦回流必须在打包前拦下。
+        run: pnpm verify:licensing
+
       - name: Run unit tests
         run: pnpm test
 
