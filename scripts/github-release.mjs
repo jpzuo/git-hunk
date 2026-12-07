@@ -67,15 +67,49 @@ const findAsset = (items, pattern) =>
 const findSignature = (items, bundle) =>
   items.find((item) => item.name === `${bundle.name}.sig` && item.size > 0) || null;
 
+/**
+ * 更新清单里的下载地址。
+ *
+ * 资产是先上传到**草稿** Release 的，此时 GitHub 返回的 `browser_download_url`
+ * 形如 `releases/download/untagged-xxxx/<name>`；草稿转为正式后这些地址全部失效
+ * （HTTP 404），而 GitHub 不会回头重写它们。所以这里一律用「正式标签 + 资产名」
+ * 现算地址，不能直接用 `browser_download_url`。
+ */
+function downloadUrl(webRoot, releaseTag, name) {
+  return `${webRoot}/${repository}/releases/download/${releaseTag}/${encodeURIComponent(name)}`;
+}
+
+/** 用 HTTP Range 请求确认地址真的能下载到字节（GitHub 支持 Range，不必拉整个安装包）。 */
+async function assertReachable(url, label) {
+  let response;
+  try {
+    response = await fetch(url, {
+      method: "GET",
+      redirect: "follow",
+      headers: { Range: "bytes=0-0" },
+      signal: AbortSignal.timeout(60_000),
+    });
+  } catch (error) {
+    // 连接失败同样意味着用户下载不到，必须当成发布前错误，而不是留到发布后。
+    throw new Error(`${label} 下载地址不可用（请求失败：${error.message}）：${url}`);
+  }
+  // 200 / 206 都算可达；3xx 已被 follow 消解。
+  if (response.status >= 400) {
+    throw new Error(`${label} 下载地址不可用（HTTP ${response.status}）：${url}`);
+  }
+  await response.body?.cancel();
+  return response.status;
+}
+
 /** 读取并校验单个平台的签名，返回 latest.json 里该平台的条目；不合法时抛错。 */
-async function platformEntry(items, platform, pattern, label) {
+async function platformEntry(items, platform, pattern, label, releaseTag, webRoot) {
   const bundle = findAsset(items, pattern);
   if (!bundle) throw new Error(`Release 缺少 ${label}（${platform}）安装包`);
   const signature = findSignature(items, bundle);
   if (!signature) throw new Error(`Release 缺少 ${label} 的签名 ${bundle.name}.sig`);
   const text = (await request(`/releases/assets/${signature.id}`, { binary: true })).trim();
   if (!text) throw new Error(`${signature.name} 内容为空`);
-  return { signature: text, url: bundle.browser_download_url };
+  return { signature: text, url: downloadUrl(webRoot, releaseTag, bundle.name) };
 }
 
 /** 校验某个 Release 的 latest.json 是否与附件自洽（只强制要求必须存在的平台）。 */
@@ -90,8 +124,15 @@ async function validFeed(release, items) {
     if (!bundle) throw new Error(`Release 缺少 ${label}（${platform}）安装包`);
     const signature = findSignature(items, bundle);
     const entry = feed.platforms?.[platform];
-    if (!signature || !entry?.signature || entry.url !== bundle.browser_download_url) {
+    if (!signature || !entry?.signature || !entry.url) {
       throw new Error(`latest.json 缺少有效的 ${platform} 包地址或签名`);
+    }
+    // 地址必须是正式标签下的稳定地址，且指向本 Release 的这份产物。
+    if (!entry.url.includes(`/releases/download/${release.tag_name}/`)) {
+      throw new Error(`${platform} 更新地址没有使用正式标签 ${release.tag_name}：${entry.url}`);
+    }
+    if (!entry.url.endsWith(`/${encodeURIComponent(bundle.name)}`)) {
+      throw new Error(`${platform} 更新地址与本 Release 的产物不一致：${entry.url}`);
     }
     const expected = (await request(`/releases/assets/${signature.id}`, { binary: true })).trim();
     if (entry.signature !== expected) throw new Error(`${platform} 更新签名与 Release 附件不一致`);
@@ -196,18 +237,29 @@ async function publish() {
   const release = await request(`/releases/${id}`);
   if (release.tag_name !== releaseTag) throw new Error("Release ID 与目标标签不一致");
   const items = await assets(id);
+  // 正式下载地址的站点根：CI 上是 https://github.com，本地故障注入用模拟服务。
+  const webRoot = (process.env.GITHUB_WEB_URL || "https://github.com").replace(/\/$/, "");
 
   // 必须平台：缺一个就明确失败（否则该 OS 的用户永远收不到更新）。
   const platforms = {};
   for (const [platform, pattern, label] of REQUIRED_PLATFORMS) {
-    platforms[platform] = await platformEntry(items, platform, pattern, label);
+    platforms[platform] = await platformEntry(items, platform, pattern, label, releaseTag, webRoot);
   }
   // 可选平台：产物或签名缺失时跳过，不影响其余平台发布。
   for (const [platform, pattern, label] of OPTIONAL_PLATFORMS) {
     try {
-      platforms[platform] = await platformEntry(items, platform, pattern, label);
+      platforms[platform] = await platformEntry(items, platform, pattern, label, releaseTag, webRoot);
     } catch (error) {
       console.log(`跳过可选平台 ${platform}：${error.message}`);
+    }
+  }
+
+  // 发布**前**先确认每个地址真的能下载：把草稿转正式之前就失败，比发布后
+  // 让所有用户撞 404 要便宜得多。
+  if (process.env.SKIP_UPDATE_URL_PROBE !== "1") {
+    for (const [platform, entry] of Object.entries(platforms)) {
+      const status = await assertReachable(entry.url, platform);
+      console.log(`更新地址可达 ${platform}：HTTP ${status}`);
     }
   }
 
@@ -246,11 +298,69 @@ async function publish() {
   summary(`已发布 ${releaseTag}，更新签名齐全的平台：${published}。${release.html_url}`);
 }
 
+/**
+ * 修复**已发布**版本的更新清单（历史数据修复）。
+ *
+ * 0.2.1 起所有版本的 latest.json 都写了草稿 Release 的 `untagged-…` 临时地址，
+ * 草稿转正式后这些地址 404，线上用户点「安装更新」必然失败。重新发版只能修好
+ * 之后的新版本，修不了用户当前装着的旧版本，所以需要一个就地重写清单的入口：
+ * 只重算地址、重新上传 latest.json，不重建、不重新打包、不动标签。
+ *
+ *   node scripts/github-release.mjs repair-feed v0.2.3
+ */
+async function repairFeed(tag) {
+  if (!/^v\d/.test(tag)) throw new Error(`用法：node scripts/github-release.mjs repair-feed vX.Y.Z`);
+  const release = (await releases()).find((item) => item.tag_name === tag);
+  if (!release) throw new Error(`找不到标签 ${tag} 对应的 Release`);
+  if (release.draft) throw new Error(`${tag} 仍是草稿，请走正常 publish 流程`);
+  const items = await assets(release.id);
+  const webRoot = (process.env.GITHUB_WEB_URL || "https://github.com").replace(/\/$/, "");
+
+  const platforms = {};
+  for (const [platform, pattern, label] of REQUIRED_PLATFORMS) {
+    platforms[platform] = await platformEntry(items, platform, pattern, label, tag, webRoot);
+  }
+  for (const [platform, pattern, label] of OPTIONAL_PLATFORMS) {
+    try {
+      platforms[platform] = await platformEntry(items, platform, pattern, label, tag, webRoot);
+    } catch (error) {
+      console.log(`跳过可选平台 ${platform}：${error.message}`);
+    }
+  }
+
+  if (process.env.SKIP_UPDATE_URL_PROBE !== "1") {
+    for (const [platform, entry] of Object.entries(platforms)) {
+      const status = await assertReachable(entry.url, platform);
+      console.log(`更新地址可达 ${platform}：HTTP ${status}`);
+    }
+  }
+
+  const feed = JSON.stringify(
+    { version: tag.slice(1), notes: release.body || "", pub_date: new Date().toISOString(), platforms },
+    null,
+    2,
+  );
+  for (const existing of items.filter((item) => item.name === "latest.json")) {
+    await request(`/releases/assets/${existing.id}`, { method: "DELETE" });
+  }
+  const uploadUrl = new URL(release.upload_url.replace(/\{.*$/, ""));
+  uploadUrl.searchParams.set("name", "latest.json");
+  const upload = await fetch(uploadUrl, {
+    method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: feed, signal: AbortSignal.timeout(60_000),
+  });
+  if (!upload.ok) throw new Error(`上传 latest.json 失败：${upload.status} ${(await upload.text()).slice(0, 500)}`);
+  await validFeed(release, await assets(release.id));
+  summary(`已修复 ${tag} 的 latest.json，平台：${Object.keys(platforms).join("、")}。${release.html_url}`);
+}
+
 try {
   if (!repository || !token) throw new Error("缺少 GITHUB_REPOSITORY 或 GITHUB_TOKEN");
-  if (process.argv[2] === "prepare") await prepare();
-  else if (process.argv[2] === "publish") await publish();
-  else throw new Error("用法：node scripts/github-release.mjs prepare|publish");
+  const mode = process.argv[2];
+  if (mode === "prepare") await prepare();
+  else if (mode === "publish") await publish();
+  else if (mode === "repair-feed") await repairFeed(process.argv[3]);
+  else throw new Error("用法：node scripts/github-release.mjs prepare|publish|repair-feed vX.Y.Z");
 } catch (error) {
   console.error(error);
   process.exitCode = 1;

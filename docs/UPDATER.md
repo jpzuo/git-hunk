@@ -103,7 +103,32 @@ pnpm verify:release
 它用一个最小 GitHub API 模拟器完整跑一遍 `publish`，断言：
 1. macOS 缺失 → 成功，`latest.json` 只含 windows + linux；
 2. 三平台齐全 → 成功，`latest.json` 含三个平台；
-3. Windows 缺失 → 明确失败并指出缺少哪个平台。
+3. Windows 缺失 → 明确失败并指出缺少哪个平台；
+4. 清单里的下载地址一律是**正式标签**下的稳定地址（不得出现 `untagged-…`）；
+5. 站点根不可达时，发布前探测会明确失败，而不是发布一份 404 清单；
+6. `repair-feed` 能就地重写已发布版本的 `latest.json`。
+
+### 更新清单里的地址为什么必须用标签拼
+
+产物是先上传到**草稿** Release 的，此时 GitHub 返回的 `browser_download_url` 形如
+`releases/download/untagged-xxxx/<name>`。草稿转正式后这些地址**全部失效（HTTP 404）**，
+而 GitHub 不会回头重写。因此 `publish()` 一律用「正式标签 + 资产名」现算地址，并在转正式
+之前用 HTTP Range 探测确认真的能下载到字节。
+
+> 历史问题：0.2.1–0.2.3 的 `latest.json` 都写了草稿临时地址，用户点「安装更新」必然报
+> `Download request failed with status: 404 Not Found`。
+
+### 修复已发布版本的更新清单（历史数据）
+
+重新发版只能修好之后的新版本，修不了用户当前装着的旧版本。用 `repair-feed` 就地重写：
+
+```bash
+# 在 Actions → Build & Package → Run workflow，把 repair_feed 填成 v0.2.3
+# 或本地（需要 GITHUB_TOKEN）：
+node scripts/github-release.mjs repair-feed v0.2.3
+```
+
+它只重算地址、重新上传 `latest.json`，**不重新打包、不重建 Release、不动标签**，跑完会再次校验清单自洽与地址可达。
 
 ### 发布后如何只补某个平台
 
@@ -143,5 +168,10 @@ Updater 默认只安装「更高版本」，不自动降级。若需回滚，让
 ## 常见问题
 
 - **本地 `tauri build` 失败（缺签名密钥）**：`createUpdaterArtifacts: true` 时打包需要私钥。可设置环境变量，或临时关闭：`pnpm tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'`。`--no-bundle` 不受影响。
-- **检查更新报 404 / 空**：确认已发布过 `v*` Release 且其中含 `latest.json`；私有仓库的 `releases/latest/download/*` 需鉴权，当前方案假设仓库为公开仓库。
+- **检查或安装更新报 `404 Not Found`**：几乎都是 `latest.json` 里的 `url` 指到了草稿临时地址
+  （`untagged-…`）。确认方法：直接访问 `latest.json`，看 `platforms.*.url` 里的标签段是不是
+  `vX.Y.Z`；再用 `curl -r 0-0` 请求该地址，404 即为该问题。修复用 `repair-feed`（见上文），
+  不要靠重新发版——那只修新版本，修不了用户已装的版本。
+- **检查更新返回空**：确认已发布过 `v*` Release 且其中含 `latest.json`；私有仓库的
+  `releases/latest/download/*` 需鉴权，当前方案假设仓库为公开仓库。
 - **Windows 更新后没有重启**：属正常，安装器会自行重启；若未重启手动打开即可。

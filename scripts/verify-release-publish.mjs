@@ -34,7 +34,9 @@ function buildAssets({ windows = true, linux = true, mac = true } = {}) {
       id: id++,
       name,
       size: 1024,
-      browser_download_url: `https://example.test/${name}`,
+      // 关键：资产先落在**草稿** Release 上，GitHub 给的是 untagged 临时地址。
+      // 草稿转正式后这些地址会 404，所以清单里绝不能直接抄它。
+      browser_download_url: `https://github.com/jpzuo/git-hunk/releases/download/untagged-deadbeef/${name}`,
     });
   };
   if (windows) {
@@ -54,7 +56,7 @@ function buildAssets({ windows = true, linux = true, mac = true } = {}) {
 }
 
 /** 启动最小 GitHub API 模拟器。返回 { url, close, uploads }。 */
-function startFakeApi(assets) {
+function startFakeApi(assets, { tag = "v0.3.0", draft = true } = {}) {
   const uploads = [];
   const patches = [];
   const server = createServer((req, res) => {
@@ -63,19 +65,31 @@ function startFakeApi(assets) {
       res.writeHead(code, { "Content-Type": type });
       res.end(typeof body === "string" ? body : JSON.stringify(body));
     };
+    const release = {
+      id: RELEASE_ID,
+      tag_name: tag,
+      body: "notes",
+      draft,
+      prerelease: false,
+      target_commitish: "a".repeat(40),
+      html_url: "https://example.test/release",
+      upload_url: UPLOAD_URL.replace("{port}", server.address().port),
+    };
 
     // GET /repos/{owner}/{repo}/releases/{id}
     if (req.method === "GET" && /\/releases\/\d+$/.test(url.pathname)) {
-      return send(200, {
-        id: RELEASE_ID,
-        tag_name: "v0.3.0",
-        body: "notes",
-        draft: true,
-        prerelease: false,
-        target_commitish: "a".repeat(40),
-        html_url: "https://example.test/release",
-        upload_url: UPLOAD_URL.replace("{port}", server.address().port),
-      });
+      return send(200, release);
+    }
+    // GET /repos/{owner}/{repo}/releases/download/{tag}/{name} → 更新包可达性探测
+    if (req.method === "GET" && /\/releases\/download\//.test(url.pathname)) {
+      const rest = url.pathname.split("/releases/download/").pop();
+      const [tag, name] = rest.split("/");
+      // 只有正式标签下的地址才真实存在；草稿的 untagged-* 地址一律 404（复刻真实行为）。
+      if (!tag || !name || tag.startsWith("untagged-")) return send(404, { message: "Not Found" });
+      const exists = assets.some((item) => item.name === decodeURIComponent(name));
+      if (!exists) return send(404, { message: "Not Found" });
+      res.writeHead(206, { "Content-Type": "application/octet-stream", "Content-Range": "bytes 0-0/1024" });
+      return res.end("x");
     }
     // GET .../releases/{id}/assets
     if (req.method === "GET" && /\/releases\/\d+\/assets$/.test(url.pathname)) {
@@ -88,8 +102,8 @@ function startFakeApi(assets) {
       }));
       return send(200, [...assets, ...uploaded]);
     }
-    // GET .../releases  （用于 newerStable 判断）
-    if (req.method === "GET" && /\/releases$/.test(url.pathname)) return send(200, []);
+    // GET .../releases  （用于 newerStable 判断；repair-feed 用它按标签找 Release）
+    if (req.method === "GET" && /\/releases$/.test(url.pathname)) return send(200, [release]);
     // GET /releases/assets/{id}  → 资产内容
     if (req.method === "GET" && /\/releases\/assets\/\d+$/.test(url.pathname)) {
       const id = Number(url.pathname.split("/").pop());
@@ -136,18 +150,19 @@ function startFakeApi(assets) {
   });
 }
 
-function runPublish(apiUrl) {
+function runScript(args, apiUrl, extraEnv = {}) {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [join(root, "scripts/github-release.mjs"), "publish"], {
+    const child = spawn(process.execPath, [join(root, "scripts/github-release.mjs"), ...args], {
       cwd: root,
       env: {
         ...process.env,
         GITHUB_REPOSITORY: "jpzuo/git-hunk",
         GITHUB_TOKEN: "fake-token",
         GITHUB_API_URL: apiUrl,
-        RELEASE_ID: String(RELEASE_ID),
-        RELEASE_TAG: "v0.3.0",
+        // 让脚本拼出的「正式标签」下载地址也落在模拟服务上，才能真正校验可达性。
+        GITHUB_WEB_URL: apiUrl,
         GITHUB_STEP_SUMMARY: join(process.env.TEMP || "/tmp", "release-summary.md"),
+        ...extraEnv,
       },
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -159,6 +174,14 @@ function runPublish(apiUrl) {
   });
 }
 
+function runPublish(apiUrl, extraEnv = {}) {
+  return runScript(["publish"], apiUrl, {
+    RELEASE_ID: String(RELEASE_ID),
+    RELEASE_TAG: "v0.3.0",
+    ...extraEnv,
+  });
+}
+
 let failures = 0;
 const ok = (msg) => console.log(`  PASS ${msg}`);
 const bad = (msg) => {
@@ -166,12 +189,35 @@ const bad = (msg) => {
   failures++;
 };
 
-async function scenario(name, assets, expectSuccess, assert) {
+/**
+ * 更新清单里的下载地址必须是**正式标签**下的稳定地址。
+ * 之前的 bug：直接抄资产上传时的 `browser_download_url`，那是草稿 Release 的
+ * `untagged-…` 临时地址，草稿转正式后一律 404 —— 用户点安装就报
+ * `Download request failed with status: 404 Not Found`。
+ */
+function assertStableUrls(feed) {
+  const entries = Object.entries(feed.platforms);
+  if (!entries.length) return bad("latest.json 没有任何平台条目");
+  for (const [platform, entry] of entries) {
+    if (!entry.url.includes("/releases/download/v0.3.0/")) {
+      bad(`${platform} 的更新地址不是正式标签地址：${entry.url}`);
+      continue;
+    }
+    if (entry.url.includes("untagged-")) {
+      bad(`${platform} 的更新地址指向草稿临时标签：${entry.url}`);
+      continue;
+    }
+    ok(`${platform} 使用正式标签地址`);
+  }
+}
+
+async function scenario(name, assets, expectSuccess, assert, extraEnv = {}) {
   console.log(`== ${name} ==`);
   const api = await startFakeApi(buildAssets(assets));
-  const result = await runPublish(api.url);
+  const result = await runPublish(api.url, extraEnv);
   await api.close();
 
+  const feed = api.uploads.length ? JSON.parse(api.uploads[0]) : null;
   if (expectSuccess && result.code !== 0) {
     bad(`应当成功，实际退出码 ${result.code}：${(result.stderr || result.stdout).slice(0, 300)}`);
     return;
@@ -181,7 +227,7 @@ async function scenario(name, assets, expectSuccess, assert) {
     return;
   }
   ok(expectSuccess ? "发布成功" : "按预期失败");
-  assert({ uploads: api.uploads, patches: api.patches, result });
+  assert({ uploads: api.uploads, patches: api.patches, result, feed });
 }
 
 await scenario(
@@ -194,14 +240,17 @@ await scenario(
     const keys = Object.keys(feed.platforms).sort();
     if (keys.join(",") === "linux-x86_64,windows-x86_64") ok("latest.json 只含 windows + linux");
     else bad(`latest.json 平台集合错误：${keys.join(",")}`);
+    assertStableUrls(feed);
   },
 );
 
 await scenario("三平台齐全", {}, true, ({ uploads }) => {
-  const keys = Object.keys(JSON.parse(uploads[0]).platforms).sort();
+  const feed = JSON.parse(uploads[0]);
+  const keys = Object.keys(feed.platforms).sort();
   if (keys.join(",") === "darwin-aarch64,linux-x86_64,windows-x86_64")
     ok("latest.json 含三个平台");
   else bad(`latest.json 平台集合错误：${keys.join(",")}`);
+  assertStableUrls(feed);
 });
 
 await scenario("Windows 缺失（必须平台）", { windows: false }, false, ({ result }) => {
@@ -210,11 +259,53 @@ await scenario("Windows 缺失（必须平台）", { windows: false }, false, ({
   else bad(`错误信息未指明具体平台：${text.slice(0, 200)}`);
 });
 
+// 回归守护：清单绝不能引用草稿临时地址（草稿转正式后一律 404）。
+await scenario("清单不得引用草稿临时地址", {}, true, ({ feed }) => {
+  if (!feed) return bad("未上传 latest.json");
+  if (JSON.stringify(feed).includes("untagged-")) bad("清单仍然引用了草稿临时地址");
+  else ok("清单未引用草稿临时地址");
+});
+// 用一个一定连不上的站点根，验证连接失败也会在发布前被拦下。
+await scenario("连接失败也算不可达", {}, false, ({ result }) => {
+  const text = `${result.stdout}${result.stderr}`;
+  if (/不可用/.test(text)) ok("连接失败被拦下");
+  else bad(`连接失败未被拦下：${text.slice(0, 300)}`);
+}, { GITHUB_WEB_URL: "http://127.0.0.1:59999" });
+
+// ---- repair-feed：修复**已发布**但清单地址错乱的旧版本 ----------------------
+// 线上 0.2.1–0.2.3 的 latest.json 都写了草稿临时地址，重新发版修不了用户已装的版本。
+console.log("== repair-feed 重写已发布版本的清单 ==");
+{
+  const api = await startFakeApi(buildAssets({ mac: true }), { tag: "v0.2.3", draft: false });
+  const result = await runScript(["repair-feed", "v0.2.3"], api.url);
+  await api.close();
+  if (result.code !== 0) {
+    bad(`repair-feed 应当成功，实际退出码 ${result.code}：${(result.stderr || result.stdout).slice(0, 300)}`);
+  } else {
+    ok("repair-feed 执行成功");
+    if (api.uploads.length === 0) {
+      bad("repair-feed 未重新上传 latest.json");
+    } else {
+      const feed = JSON.parse(api.uploads[0]);
+      if (feed.version !== "0.2.3") bad(`清单版本错误：${feed.version}`);
+      else ok("清单版本保持 0.2.3");
+      const urls = Object.values(feed.platforms).map((entry) => entry.url);
+      if (urls.every((url) => url.includes("/releases/download/v0.2.3/"))) {
+        ok("全部地址改用正式标签 v0.2.3");
+      } else {
+        bad(`仍有地址未使用正式标签：${urls.join(", ")}`);
+      }
+      if (JSON.stringify(feed).includes("untagged-")) bad("清单仍包含 untagged 临时地址");
+      else ok("清单不再包含 untagged 临时地址");
+    }
+  }
+}
+
 console.log("");
 if (failures === 0) {
-  console.log("publish 故障注入全部通过 ✅");
+  console.log("publish / repair-feed 故障注入全部通过 ✅");
   process.exit(0);
 } else {
-  console.error(`publish 故障注入失败：${failures} 项 ❌`);
+  console.error(`publish / repair-feed 故障注入失败：${failures} 项 ❌`);
   process.exit(1);
 }

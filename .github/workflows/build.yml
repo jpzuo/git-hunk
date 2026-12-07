@@ -17,6 +17,11 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      repair_feed:
+        description: "只修复指定标签的 latest.json 更新清单（例如 v0.2.3），不重新打包"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -30,6 +35,27 @@ env:
   PNPM_VERSION: "11.9.0"
 
 jobs:
+  repair-feed:
+    # 一次性数据修复：重写指定标签的 latest.json（地址改回正式标签），不重新打包。
+    if: github.event_name == 'workflow_dispatch' && inputs.repair_feed != ''
+    name: Repair update feed
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Rewrite latest.json for the requested tag
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: node scripts/github-release.mjs repair-feed "${{ inputs.repair_feed }}"
+
   test-frontend:
     if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     name: Test Frontend
