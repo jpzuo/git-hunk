@@ -180,6 +180,34 @@ export interface SyncResult {
 }
 
 // ---------------------------------------------------------------------------
+// 通知（VS Code 的进度通知 + 操作按钮）
+// ---------------------------------------------------------------------------
+
+export interface NotificationAction {
+  label: string;
+  run: () => void | Promise<void>;
+}
+
+export interface NotificationInput {
+  /** 复用的通知 id；不传时自动生成。 */
+  id?: string;
+  kind: "info" | "error";
+  text: string;
+  detail?: string;
+  /** 为 true 时常驻并显示进度指示，直到调用方关闭。 */
+  progress?: boolean;
+  actions?: NotificationAction[];
+  /** 归属工作区；切换工作区后旧通知仍可读。 */
+  source?: string | null;
+}
+
+export interface AppNotification extends Omit<NotificationInput, "id"> {
+  id: string;
+  actions: NotificationAction[];
+  source: string | null;
+}
+
+// ---------------------------------------------------------------------------
 // 多工作区类型
 // ---------------------------------------------------------------------------
 

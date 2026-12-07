@@ -33,6 +33,7 @@ import {
   type FindQueryOptions,
 } from "../utils/inFileSearch";
 import { sanitizeMarkdownHtml } from "../utils/sanitizeHtml";
+import { registerFindHandler } from "../utils/findBridge";
 import type { EditorTab, FilePreviewResult } from "../types";
 
 const ROW_HEIGHT = 20;
@@ -220,6 +221,15 @@ export const FilePreviewPage = React.memo(function FilePreviewPage({
     activeTab?.searchHighlight,
     dismissedTabHighlight,
   ]);
+
+  // 命令面板的「在当前文件查找」通过这里请求打开查找框，不再伪造快捷键事件。
+  useEffect(() => {
+    registerFindHandler((query) => {
+      if (query !== undefined) setFindOptions((prev) => ({ ...prev, query }));
+      openFind();
+    });
+    return () => registerFindHandler(null);
+  }, [openFind]);
 
   const effectiveFindSpec = useMemo(() => {
     if (findOpen) {

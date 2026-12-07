@@ -5,7 +5,7 @@ test("merge confirmation preserves direction and parameters from palette and bra
   await expect(page.getByRole("button", { name: "工作区", exact: true })).toBeVisible();
   await page.keyboard.press("Control+Shift+P");
   await page.getByPlaceholder("输入命令名，或直接描述你想做什么…").fill("git.mergeBranch");
-  await page.getByRole("button", { name: /Git: Merge Branch into/ }).click();
+  await page.getByRole("option", { name: /Git: Merge Branch into/ }).click();
   const dialog = page.getByRole("dialog", { name: "合并分支到当前分支", exact: true });
   await dialog.getByLabel("来源分支", { exact: true }).selectOption("refs/remotes/origin/topic");
   await dialog.getByLabel("合并方式").selectOption("no_ff");

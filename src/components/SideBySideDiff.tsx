@@ -9,6 +9,7 @@ import { detectLanguage, highlightLines, type LineTokens } from "../highlighter"
 import { CodeLine, type CodeHighlightRange } from "./CodeLine";
 import { EditorBreadcrumbs } from "./EditorBreadcrumbs";
 import { FindWidget } from "./FindWidget";
+import { registerFindHandler } from "../utils/findBridge";
 import { IconButton } from "./IconButton";
 import {
   compileFindRegex,
@@ -589,15 +590,25 @@ export const SideBySideDiff = React.memo(function SideBySideDiff({
     displayPair && !displayPair.binary && !displayPair.truncated && rows.length > 0,
   );
 
-  const openFind = useCallback(() => {
+  const openFind = useCallback((query?: string) => {
     if (!canSearchDiff) return;
-    const sel = extractSingleLineSelection();
-    if (sel) {
-      setFindOptions((prev) => ({ ...prev, query: sel }));
+    if (query !== undefined) {
+      setFindOptions((prev) => ({ ...prev, query }));
+    } else {
+      const sel = extractSingleLineSelection();
+      if (sel) {
+        setFindOptions((prev) => ({ ...prev, query: sel }));
+      }
     }
     setFindOpen(true);
     setFindFocusNonce((n) => n + 1);
   }, [canSearchDiff]);
+
+  // 命令面板的「在当前对比中查找」通过这里请求打开查找框。
+  useEffect(() => {
+    registerFindHandler(openFind);
+    return () => registerFindHandler(null);
+  }, [openFind]);
 
   const { regex: findRegex, error: findRegexError } = useMemo(
     () => (findOpen ? compileFindRegex(findOptions) : { regex: null, error: null }),
@@ -856,7 +867,7 @@ export const SideBySideDiff = React.memo(function SideBySideDiff({
           tooltip="在当前对比中查找 (Ctrl+F)"
           variant={findOpen ? "active" : "ghost"}
           icon={<Search size={13} strokeWidth={1.75} />}
-          onClick={openFind}
+          onClick={() => openFind()}
         />
       )}
 

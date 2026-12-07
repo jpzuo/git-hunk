@@ -393,6 +393,41 @@ fn sync_reports_the_fetch_stage_without_discarding_its_error() {
 }
 
 #[test]
+fn sync_with_honors_the_requested_pull_strategy() {
+    use crate::remote_sync::PullStrategy;
+
+    let local = Fixture::new();
+    local.commit("file.txt", "initial\n");
+    let (remote_dir, _remote) = local.remote("origin");
+    ops::publish_branch(&local.repo, None).unwrap();
+
+    // 另一端向远端推一个提交，本地再提交一个：双方历史分叉。
+    let other = tempfile::tempdir().unwrap();
+    ops::run_git_cli(
+        other.path(),
+        &["clone", "-b", "main", remote_dir.path().to_str().unwrap(), "."],
+    )
+    .unwrap();
+    ops::run_git_cli(other.path(), &["config", "user.name", "Other"]).unwrap();
+    ops::run_git_cli(other.path(), &["config", "user.email", "other@example.com"]).unwrap();
+    // 故意改不同文件：让普通合并能干净整合，失败只可能来自策略差异。
+    fs::write(other.path().join("remote.txt"), "remote change\n").unwrap();
+    ops::run_git_cli(other.path(), &["add", "remote.txt"]).unwrap();
+    ops::run_git_cli(other.path(), &["commit", "-m", "remote commit"]).unwrap();
+    ops::run_git_cli(other.path(), &["push", "origin", "HEAD:main"]).unwrap();
+    local.commit("file.txt", "local change\n");
+
+    // 仅快进策略必须拒绝分叉历史，并停在整合阶段（证明 strategy 真的传到了整合步骤）。
+    let error = ops::sync_with(&local.repo, PullStrategy::FfOnly)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("Fetch/整合"), "{error}");
+
+    // 同一状态下改用普通合并应当成功，说明失败来自策略而不是环境。
+    ops::sync_with(&local.repo, PullStrategy::Merge).unwrap();
+}
+
+#[test]
 fn stale_hunk_actions_are_rejected_without_changing_worktree_or_index() {
     let local = Fixture::new();
     let original = (0..30).map(|n| format!("line {n}\n")).collect::<String>();

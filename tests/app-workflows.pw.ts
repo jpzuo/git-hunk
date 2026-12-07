@@ -18,49 +18,54 @@ async function calls(page: Page, command: string) {
   );
 }
 
-async function confirmPush(page: Page) {
-  const dialog = page.getByRole("dialog");
-  await dialog.getByRole("button", { name: "查询并预览", exact: true }).click();
-  await dialog.getByRole("button", { name: "确认推送", exact: true }).click();
-  await expect(dialog.getByText("远端推送已成功", { exact: true })).toBeVisible();
-  await dialog.getByRole("button", { name: "完成", exact: true }).click();
+async function paletteCommand(page: Page, id: string) {
+  await page.keyboard.press("Control+Shift+P");
+  await page.getByPlaceholder("输入命令名，或直接描述你想做什么…").fill(id);
 }
 
 test("an unpublished branch with zero ahead can be published from the commit area", async ({ page }) => {
   await openChanges(page);
   await page.getByRole("button", { name: "发布分支", exact: true }).click();
-  await confirmPush(page);
-  expect((await calls(page, "repo_push_apply"))[0].args).toMatchObject({ workspace: "/fixture/repo", plan: { remote: "origin", set_upstream: true } });
+  await expect.poll(async () => (await calls(page, "repo_publish_branch")).length).toBe(1);
+  expect((await calls(page, "repo_publish_branch"))[0].args).toMatchObject({
+    workspace: "/fixture/repo",
+    remote: "origin",
+  });
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "发布分支", exact: true })).toHaveCount(0);
 });
 
-test("multiple remotes require selection and cancellation does not publish", async ({ page }) => {
+test("multiple remotes require choosing one and cancelling publishes nothing", async ({ page }) => {
   await openChanges(page, "?multiple");
   await page.getByRole("button", { name: "发布分支", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "发布分支", exact: true });
-  await expect(dialog.getByRole("button", { name: "查询并预览", exact: true })).toBeDisabled();
-  await dialog.getByRole("button", { name: "关闭", exact: true }).click();
-  expect(await calls(page, "repo_push_apply")).toHaveLength(0);
+  const picker = page.getByRole("dialog", { name: "选择远端", exact: true });
+  await expect(picker).toBeVisible();
+  await page.keyboard.press("Escape");
+  expect(await calls(page, "repo_publish_branch")).toHaveLength(0);
+
   await page.getByRole("button", { name: "发布分支", exact: true }).click();
-  await dialog.getByLabel("远端", { exact: true }).selectOption("upstream");
-  await confirmPush(page);
-  expect((await calls(page, "repo_push_apply"))[0].args).toMatchObject({ plan: { remote: "upstream" } });
+  await page.getByRole("option", { name: "upstream", exact: true }).click();
+  await expect.poll(async () => (await calls(page, "repo_publish_branch")).length).toBe(1);
+  expect((await calls(page, "repo_publish_branch"))[0].args).toMatchObject({ remote: "upstream" });
 });
 
 test("published branches use the normal push action for subsequent commits", async ({ page }) => {
   await openChanges(page, "?published&ahead");
   await page.getByRole("button", { name: "推送 (2)", exact: true }).click();
-  await confirmPush(page);
-  expect((await calls(page, "repo_push_apply"))[0].args).toMatchObject({ plan: { mode: "normal", set_upstream: false } });
+  await expect.poll(async () => (await calls(page, "repo_push_apply")).length).toBe(1);
+  expect((await calls(page, "repo_push_apply"))[0].args).toMatchObject({
+    plan: { mode: "normal", set_upstream: false },
+  });
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "推送 (2)", exact: true })).toHaveCount(0);
 });
 
 test("a deliberately different-name upstream does not require republication", async ({ page }) => {
   await openChanges(page, "?tracks-main");
   await expect(page.getByRole("button", { name: "发布分支", exact: true })).toHaveCount(0);
-  await page.keyboard.press("Control+Shift+P");
-  await page.getByPlaceholder("输入命令名，或直接描述你想做什么…").fill("git.push");
-  await page.getByRole("button", { name: "Git: Push (推送)", exact: false }).click();
+  // 需要指定远端/目标分支的场景仍走高级表单。
+  await paletteCommand(page, "git.pushAdvanced");
+  await page.getByRole("option", { name: /Git: Push \(Advanced\)/ }).click();
   const dialog = page.getByRole("dialog", { name: "Push 推送", exact: true });
   await expect(dialog.getByLabel("目标分支", { exact: true })).toHaveValue("main");
   await expect(dialog.getByLabel("推送成功后设置上游")).not.toBeChecked();
@@ -85,8 +90,8 @@ test("staging and committing an unpublished branch exposes publication next", as
     page.getByRole("button", { name: "发布分支", exact: true }),
   ).toBeEnabled();
   await page.getByRole("button", { name: "发布分支", exact: true }).click();
-  await confirmPush(page);
-  expect(await calls(page, "repo_push_apply")).toHaveLength(1);
+  await expect.poll(async () => (await calls(page, "repo_publish_branch")).length).toBe(1);
+  expect(await calls(page, "repo_push_apply")).toHaveLength(0);
 });
 
 test("failed commits keep their message and do not initiate a push", async ({
@@ -164,22 +169,22 @@ test("an old commit ID finds one primary command without staging other changes",
   expect(await calls(page, "repo_stage_paths")).toHaveLength(0);
 });
 
-test("failed publication remains retryable, while unborn and detached branches cannot publish", async ({ page }) => {
+test("a failed publication stays retryable, while unborn, detached and remote-less branches cannot publish", async ({ page }) => {
   await openChanges(page, "?push-error");
   await page.getByRole("button", { name: "发布分支", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "发布分支", exact: true });
-  await dialog.getByRole("button", { name: "查询并预览", exact: true }).click();
-  await dialog.getByRole("button", { name: "确认推送", exact: true }).click();
-  await expect(dialog.getByText("推送被拒绝", { exact: true })).toBeVisible();
-  await expect(dialog.getByRole("button", { name: "修改参数并重新预览", exact: true })).toBeEnabled();
+  // 失败只在通知里出现，并提供「重试」；不会被吞掉。
+  await expect(page.getByText(/发布分支失败/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "重试", exact: true })).toBeVisible();
+
   await openChanges(page, "?unborn");
   await expect(page.getByRole("button", { name: "发布分支", exact: true })).toBeDisabled();
   await openChanges(page, "?detached");
   await expect(page.getByRole("button", { name: "发布分支", exact: true })).toHaveCount(0);
   await openChanges(page, "?no-remote");
   await page.getByRole("button", { name: "发布分支", exact: true }).click();
-  await expect(page.getByRole("dialog").getByRole("button", { name: "查询并预览", exact: true })).toBeDisabled();
+  await expect(page.getByText(/尚未配置远程仓库/)).toBeVisible();
   expect(await calls(page, "repo_push_apply")).toHaveLength(0);
+  expect(await calls(page, "repo_publish_branch")).toHaveLength(0);
 });
 
 test("declining a destructive command from the palette leaves Git unchanged", async ({
@@ -202,7 +207,7 @@ test("the palette explains an empty index and blocks commit by keyboard", async 
   await openChanges(page);
   await page.keyboard.press("Control+Shift+P");
   await page.getByPlaceholder("输入命令名，或直接描述你想做什么…").fill("git.commitStaged");
-  const command = page.getByRole("button", { name: /Git: Commit Staged \(提交已暂存\)/ });
+  const command = page.getByRole("option", { name: /Git: Commit Staged \(提交已暂存\)/ });
   await expect(command).toBeDisabled();
   await expect(command).toContainText("暂存区为空");
   // Enter 执行的是**当前高亮项**，而 "git.commitStaged" 同时是 `git.commit` 的精确别名与
@@ -218,11 +223,11 @@ test("the palette explains missing Stash records and running tasks", async ({ pa
   await page.keyboard.press("Control+Shift+P");
   const input = page.getByPlaceholder("输入命令名，或直接描述你想做什么…");
   await input.fill("git.stashPop");
-  const pop = page.getByRole("button", { name: /Git: Stash Pop/ });
+  const pop = page.getByRole("option", { name: /Git: Stash Pop/ });
   await expect(pop).toBeDisabled();
   await expect(pop).toContainText("当前没有 Stash 储藏记录");
   await input.fill("git.cancelOperation");
-  const cancel = page.getByRole("button", { name: /Git: Cancel Running Operation/ });
+  const cancel = page.getByRole("option", { name: /Git: Cancel Running Operation/ });
   await expect(cancel).toBeDisabled();
   await expect(cancel).toContainText("当前没有正在执行的 Git 任务");
 });
@@ -236,7 +241,7 @@ test("the palette blocks continue until merge conflicts are staged", async ({ pa
   });
   await page.keyboard.press("Control+Shift+P");
   await page.getByPlaceholder("输入命令名，或直接描述你想做什么…").fill("git.continueOperation");
-  const command = page.getByRole("button", { name: /Git: Continue Operation/ });
+  const command = page.getByRole("option", { name: /Git: Continue Operation/ });
   await expect(command).toBeDisabled();
   await expect(command).toContainText("请先解决并暂存所有冲突文件");
   await page.keyboard.press("Enter");

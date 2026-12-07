@@ -7,8 +7,9 @@
  */
 
 import type { ReactNode } from "react";
-import type { BranchActionMode, FileAction, GitFileTarget, GitHunkTarget, RepoStatus, RemoteAction } from "../types";
+import type { BranchActionMode, FileAction, GitFileTarget, GitHunkTarget, NotificationInput, PullStrategy, RepoStatus, RemoteAction } from "../types";
 import { confirmGitCommand } from "./confirmation";
+import { recentCommandIds, recordCommandUse } from "./mru";
 
 export interface CommandContext {
   /** 当前打开的仓库（未打开时为 null）。 */
@@ -25,6 +26,16 @@ export interface CommandContext {
   /** 执行前重新读取仓库状态；保留本次操作绑定的工作区。 */
   revalidate?: (ctx: CommandContext, commandId: string) => Promise<CommandContext>;
   publishBranch?: () => Promise<void>;
+  /** 一键同步：fetch → 整合 → push，无上游时后端自动发布。 */
+  syncChanges?: () => Promise<void>;
+  /** 一键拉取；不传策略时使用用户的同步策略偏好。 */
+  pullChanges?: (strategy?: PullStrategy) => Promise<void>;
+  /** 一键推送；无上游时自动转发布。 */
+  pushChanges?: () => Promise<void>;
+  /** 带进度通知的抓取；scope 缺省为「全部远端、不修剪」。 */
+  fetchChanges?: (scope?: { all?: boolean; prune?: boolean }) => Promise<void>;
+  /** 带版本检查的强推（保留一次目标确认）。 */
+  pushForce?: () => Promise<void>;
   openRemoteWorkflow?: (action: RemoteAction) => void;
   /** 当前是否有进行中的变更。 */
   hasChanges: boolean;
@@ -45,12 +56,16 @@ export interface CommandContext {
   openBranchQuickPick?: (mode?: BranchActionMode) => void;
   openCreateWorktreeDialog?: () => void;
   openMergeBranchDialog?: () => void;
+  /** 打开冲突解决工作区。 */
+  openResolveConflicts?: () => void;
   /** 由 App 注入：打开标签管理弹窗/浮层。 */
   openTagManager?: () => void;
   /** 由 App 注入：打开新建标签弹窗。 */
   openCreateTagDialog?: (oid?: string) => void;
-  /** 由 App 注入：弹出 Toast 通知。 */
+  /** 由 App 注入：弹出通知。 */
   showToast?: (kind: "info" | "error", text: string) => void;
+  /** 由 App 注入：弹出富通知。 */
+  notify?: (input: NotificationInput) => { close: () => void; update: (patch: Partial<NotificationInput>) => void };
   /** 由 App 注入：聚焦提交信息输入框。 */
   focusCommitInput?: () => void;
   /** 由 App 注入：打开新工作区。 */
@@ -71,6 +86,31 @@ export interface CommandContext {
   zoomIn?: () => void;
   zoomOut?: () => void;
   resetZoom?: () => void;
+  /** 由 App 注入：在活动文件/对比中发起查找。 */
+  findInFile?: () => void;
+  /** 由 App 注入：打开 Git 输出面板。 */
+  openGitOutput?: () => void;
+  /**
+   * 由 App 注入：QuickPick 选择器。返回 null 表示用户取消；
+   * `allowFreeText` 为真时允许把输入原样提交（创建标签/分支这类自由输入）。
+   */
+  requestPick?: (request: PickRequest) => Promise<string | null>;
+}
+
+export interface PickItem {
+  id: string;
+  label: string;
+  detail?: string;
+  description?: string;
+  disabled?: boolean;
+  disabledReason?: string;
+}
+
+export interface PickRequest {
+  title: string;
+  placeholder?: string;
+  items: PickItem[];
+  allowFreeText?: boolean;
 }
 
 export interface Command {
@@ -92,6 +132,12 @@ export interface Command {
   disabledReason?: (ctx: CommandContext) => string | undefined;
   /** 写操作执行前及确认后重新校验状态。 */
   revalidate?: boolean;
+  /** 是否在命令面板中展示；false 时仅能通过 ID 显式输入匹配。 */
+  hiddenInPalette?: boolean;
+  /** 所属界面菜单，例如 "scm" / "commit"，供面板菜单复用同一份命令定义。 */
+  menu?: Array<"scm" | "commit" | "branch">;
+  /** 命令面板第二行补充说明，例如执行范围。 */
+  detail?: string | ((ctx: CommandContext) => string | undefined);
   /** 执行逻辑。 */
   run: (ctx: CommandContext) => void | Promise<void>;
 }
@@ -137,6 +183,7 @@ export class CommandRegistry {
     // 确认框打开期间，仓库状态可能已发生变化。
     if (cmd.revalidate && ctx.revalidate) ctx = await ctx.revalidate(ctx, cmd.id);
     check();
+    recordCommandUse(cmd.id);
     await cmd.run(ctx);
   }
 
@@ -178,6 +225,59 @@ export function fuzzyScore(query: string, target: string): number {
   return qi === q.length ? score : 0;
 }
 
+/**
+ * 分层命中权重。
+ *
+ * 单纯用 `fuzzyScore` 排序会让「精确 ID」「ID 前缀」「标题子串」得到相同分数，
+ * 于是并列后按标题字典序决定先后 —— 这正是 `git.commitStaged` 会命中
+ * `git.commitStagedAmend` 的原因。分层评分让「用户明确输入的标识」永远压过
+ * 「标题里恰好出现这几个字」。
+ */
+const MATCH_EXACT = 5000;
+const MATCH_ID_PREFIX_BASE = 4000;
+const MATCH_TITLE_WORD_BASE = 3000;
+const MATCH_TITLE_BASE = 2500;
+const MATCH_KEYWORD_BASE = 2000;
+
+function wordIndex(target: string, query: string): number {
+  const idx = target.indexOf(query);
+  if (idx < 0) return -1;
+  // 只把「词首」当作强命中：`git.pull` 命中 `Git: Pull` 的 Pull，而不是 Plus 中间的 ull。
+  if (idx === 0) return 0;
+  const before = target[idx - 1];
+  if (!/[a-z0-9]/.test(before)) return idx;
+  return -1;
+}
+
+function matchScore(command: Command, query: string): number {
+  if (!query) return 1;
+  const q = query.toLowerCase();
+  const identifiers = [command.id, ...(command.aliases ?? [])].map((value) =>
+    value.toLowerCase(),
+  );
+  if (identifiers.includes(q)) return MATCH_EXACT;
+  const prefixDeltas = identifiers
+    .filter((value) => value.startsWith(q))
+    .map((value) => value.length - q.length);
+  if (prefixDeltas.length) return MATCH_ID_PREFIX_BASE - Math.min(...prefixDeltas);
+
+  const title = command.title.toLowerCase();
+  const word = wordIndex(title, q);
+  if (word >= 0) return MATCH_TITLE_WORD_BASE - word;
+  const at = title.indexOf(q);
+  if (at >= 0) return MATCH_TITLE_BASE - at;
+
+  let keyword = 0;
+  for (const haystack of [...(command.keywords ?? []), ...(command.aliases ?? [])]) {
+    const idx = haystack.toLowerCase().indexOf(q);
+    if (idx >= 0) keyword = Math.max(keyword, MATCH_KEYWORD_BASE - idx);
+  }
+  if (keyword) return keyword;
+
+  // 最后才退到「按顺序包含字符」的宽松匹配。
+  return Math.min(1000, fuzzyScore(q, title));
+}
+
 export function getCommandDisabledReason(command: Command, ctx: CommandContext): string | undefined {
   return command.disabledReason?.(ctx)
     ?? (command.enabled && !command.enabled(ctx) ? "当前上下文不可用，请先打开仓库或检查操作条件" : undefined);
@@ -189,25 +289,39 @@ export interface CommandMatch {
   disabledReason?: string;
 }
 
+export interface MatchOptions {
+  /** 覆盖 MRU 顺序；测试与「不依赖浏览器存储」的场景使用。 */
+  recent?: string[];
+}
+
 /** 按查询串过滤并排序命令。 */
 export function matchCommands(
   commands: Command[],
   query: string,
   ctx: CommandContext,
+  options: MatchOptions = {},
 ): CommandMatch[] {
   const trimmed = query.trim();
   const cleanQuery = trimmed.startsWith(">") ? trimmed.slice(1).trimStart() : trimmed;
+  const recent = options.recent ?? recentCommandIds();
+  const recentRank = new Map(recent.map((id, index) => [id, index]));
 
   const results: CommandMatch[] = [];
   for (const cmd of commands) {
-    const haystacks = [cmd.title, cmd.category, cmd.id, ...(cmd.aliases ?? []), ...(cmd.keywords ?? [])];
-    let best = 0;
-    for (const h of haystacks) {
-      best = Math.max(best, fuzzyScore(cleanQuery, h));
-    }
-    if (best > 0) results.push({ command: cmd, score: best, disabledReason: getCommandDisabledReason(cmd, ctx) });
+    const score = matchScore(cmd, cleanQuery);
+    if (!score) continue;
+    // 隐藏命令只在用户明确输入其 ID/别名时出现（VS Code 的显式输入逃生口）。
+    if (cmd.hiddenInPalette && (cleanQuery === "" || score < MATCH_ID_PREFIX_BASE)) continue;
+    results.push({ command: cmd, score, disabledReason: getCommandDisabledReason(cmd, ctx) });
   }
-  results.sort((a, b) => b.score - a.score || a.command.title.localeCompare(b.command.title));
+  results.sort(
+    (a, b) =>
+      b.score - a.score ||
+      (recentRank.get(a.command.id) ?? Number.POSITIVE_INFINITY) -
+        (recentRank.get(b.command.id) ?? Number.POSITIVE_INFINITY) ||
+      a.command.id.length - b.command.id.length ||
+      a.command.title.localeCompare(b.command.title, undefined, { numeric: true }),
+  );
   return results;
 }
 

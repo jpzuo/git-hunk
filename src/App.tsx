@@ -36,16 +36,25 @@ import { useScriptRuns } from "./hooks/useScriptRuns";
 import { useRepositoryLists } from "./hooks/useRepositoryLists";
 import { useRepositoryWatcher } from "./hooks/useRepositoryWatcher";
 import { useStartupRestore } from "./hooks/useStartupRestore";
+import { useNotifications } from "./hooks/useNotifications";
+import { useRemoteActions, type RemoteActionApi } from "./hooks/useRemoteActions";
 import { mergeWorkspaceLabels, pendingWorkspace, SESSION_LABELS } from "./utils/workspaceSession";
 import { isGitOperationRunning, subscribeGitOperations } from "./utils/gitOperationState";
 import { createApi, GitHunkError, type RepositoryApi } from "./api";
 import { confirmGitAction } from "./commands/confirmation";
 import { ActionCancelledError, isCancelledAction } from "./utils/actionErrors";
 import { sameWorkspace } from "./utils/workspaceIdentity";
-import type { Command, CommandContext } from "./commands/registry";
+import { requestFind } from "./utils/findBridge";
+import type { Command } from "./commands/registry";
+import type { CommandContext, PickRequest } from "./commands/registry";
 import { CommandRegistry } from "./commands/registry";
 import { buildCommands } from "./commands/builtin";
+import { useCommandKeybindings } from "./commands/keybindings";
+import { buildMenuEntries } from "./commands/menus";
 import { CommandPalette } from "./components/CommandPalette";
+import { NotificationCenter } from "./components/NotificationCenter";
+import { GitOutputDialog } from "./components/GitOutputDialog";
+import { QuickPick } from "./components/QuickPick";
 import { GitFileActionPicker } from "./components/GitFileActionPicker";
 import { fileActionCandidates } from "./commands/fileActions";
 import { SideBySideDiff, CommitGraph, BranchQuickPick, CreateWorktreeDialog, MergeBranchDialog, PullDialog, PushDialog, RepositoriesPanel, ScriptsPanel, ScriptRunnerConsole, StashReviewPage, UpdateDialog } from "./components/DeferredPanels";
@@ -210,9 +219,9 @@ export default function App() {
   } | null>(null);
   const [loading, setLoading] = useState(false);
   const [commitMessage, setCommitMessage] = useState("");
-  const [toast, setToast] = useState<{ kind: "info" | "error"; text: string } | null>(
-    null,
-  );
+  // 通知栈：进度 + 动作按钮，替代原来只能显示一句话的 toast。
+  const { notifications, notify, showToast, dismiss: dismissNotification } = useNotifications();
+  const [gitOutputOpen, setGitOutputOpen] = useState(false);
   // 自动更新：检查 / 下载 / 安装状态机 + 关于弹窗开关
   const updater = useUpdater();
   const [updaterOpen, setUpdaterOpen] = useState(false);
@@ -319,6 +328,33 @@ export default function App() {
   const [branchQuickPickMode, setBranchQuickPickMode] = useState<BranchActionMode>("manage");
   const [syncLoading, setSyncLoading] = useState(false);
   const [remoteDialog, setRemoteDialog] = useState<{ workspace: string; client: RepositoryApi; action: RemoteAction; targetBranch: string } | null>(null);
+  // QuickPick 请求栈：多远端选择、选择文件、选择 Stash、新建标签都复用同一个选择器。
+  const [picker, setPicker] = useState<(PickRequest & { resolve: (value: string | null) => void }) | null>(null);
+  const requestPick = useCallback(
+    (request: PickRequest) =>
+      new Promise<string | null>((resolve) => setPicker({ ...request, resolve })),
+    [],
+  );
+  const finishPick = useCallback(
+    (value: string | null) => {
+      setPicker((current) => {
+        current?.resolve(value);
+        return null;
+      });
+    },
+    [],
+  );
+  const pickRemote = useCallback(
+    (names: string[]) =>
+      requestPick({
+        title: "选择远端",
+        placeholder: "输入以筛选远端…",
+        items: names.map((name) => ({ id: name, label: name })),
+      }),
+    [requestPick],
+  );
+  // 远端动作层在组件靠后的位置创建（依赖冲突工作区等回调），命令面板通过 ref 调用。
+  const remoteActionsRef = useRef<RemoteActionApi | null>(null);
 
   // ---------------- 项目可执行脚本与并发控制台 ----------------
 
@@ -336,11 +372,6 @@ export default function App() {
       status.staged.length + status.unstaged.length + status.untracked.length > 0,
     [status],
   );
-
-  const showToast = useCallback((kind: "info" | "error", text: string) => {
-    setToast({ kind, text });
-    window.setTimeout(() => setToast(null), kind === "error" ? 6000 : 2500);
-  }, []);
 
   const handleError = useCallback(
     (e: unknown) => {
@@ -1593,7 +1624,6 @@ export default function App() {
   const openRemoteWorkflow = useCallback((action: RemoteAction) => {
     if (status?.workdir && status.branch) setRemoteDialog({ workspace: status.workdir, client: api, action, targetBranch: status.branch });
   }, [api, status?.workdir, status?.branch]);
-  const publishCurrentBranch = useCallback(async () => openRemoteWorkflow("publish"), [openRemoteWorkflow]);
 
 
   useEffect(() => {
@@ -1643,6 +1673,11 @@ export default function App() {
     void ensureBranches();
   }, [ensureBranches]);
 
+  // 提交历史与远端动作层共用同一份「重新加载历史」实现。
+  const reloadHistory = useCallback(async () => {
+    await loadHistory(0, false);
+  }, [loadHistory]);
+
   const ctx: CommandContext = useMemo(
     () => ({
       repoPath,
@@ -1669,7 +1704,16 @@ export default function App() {
           operationRunning: isGitOperationRunning(repoPath),
         };
       },
-      publishBranch: publishCurrentBranch,
+      publishBranch: () => remoteActionsRef.current?.publish() ?? Promise.resolve(),
+      syncChanges: () => remoteActionsRef.current?.sync() ?? Promise.resolve(),
+      pullChanges: strategy => remoteActionsRef.current?.pull(strategy) ?? Promise.resolve(),
+      pushChanges: () => remoteActionsRef.current?.push() ?? Promise.resolve(),
+      pushForce: () => remoteActionsRef.current?.pushForce() ?? Promise.resolve(),
+      fetchChanges: scope => remoteActionsRef.current?.fetch(scope) ?? Promise.resolve(),
+      findInFile: () => requestFind(),
+      openGitOutput: () => setGitOutputOpen(true),
+      requestPick,
+      notify: input => notify(input),
       openRemoteWorkflow,
       hasChanges,
       refresh: refreshCtx,
@@ -1696,15 +1740,17 @@ export default function App() {
         }
       },
       openGlobalSearch,
-      reloadHistory: async () => {
-        await loadHistory(0, false);
-      },
+      reloadHistory,
       openBranchQuickPick: openBranchPicker,
       openCreateWorktreeDialog: () => {
         if (repoPath) setWorktreeDialog({ workspace: repoPath, client: api });
       },
       openMergeBranchDialog: () => {
         if (repoPath && status?.branch) setMergeDialog({ workspace: repoPath, client: api, targetBranch: status.branch });
+      },
+      openResolveConflicts: () => {
+        setNav("changes");
+        void openConflictWorkspace();
       },
       openTagManager: () => {
         setNav("history");
@@ -1747,7 +1793,8 @@ export default function App() {
       stashesLoaded,
       stashes.length,
       operationRunning,
-      publishCurrentBranch,
+      reloadHistory,
+      notify,
       openRemoteWorkflow,
       hasChanges,
       refreshCtx,
@@ -1764,6 +1811,16 @@ export default function App() {
       prevWorkspace,
       closeOtherWorkspaces,
     ],
+  );
+
+  // SCM「…」菜单与提交区「更多」都从命令注册表取同一份定义。
+  const scmMenu = useMemo(() => buildMenuEntries(registry, ctx, "scm"), [registry, ctx]);
+  const commitMenu = useMemo(() => buildMenuEntries(registry, ctx, "commit"), [registry, ctx]);
+  const runMenuCommand = useCallback(
+    (id: string) => {
+      void registry.execute(id, ctx).catch((error) => handleError(error));
+    },
+    [registry, ctx, handleError],
   );
 
   // ---------------- 提交历史视图筛选与分支范围 ----------------
@@ -1896,106 +1953,67 @@ export default function App() {
   }, [allChangedFiles, currentFileIndex, hasNextFile, openWorkdirDiffTab]);
 
   // ---------------- 快捷键 ----------------
+  // 命令类快捷键（Ctrl+B / Ctrl+Shift+F / Ctrl+Shift+G / Ctrl+O / Ctrl+= / Ctrl+0 …）
+  // 统一由 commands/keybindings.ts 分发并在那里维护展示文案；
+  // 这里只保留「操作对象不是命令」的按键：命令面板、标签页、工作区快切、变更文件跳转。
+  const overlayOpen = Boolean(
+    paletteOpen ||
+      branchQuickPickOpen ||
+      remoteDialog ||
+      worktreeDialog ||
+      mergeDialog ||
+      updaterOpen ||
+      conflictWorkspaceOpen ||
+      fileActionPicker ||
+      creatingTagModal.open ||
+      deletingTagModal ||
+      branchingTagModal ||
+      deletingStashModal ||
+      branchingStash,
+  );
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
+  useCommandKeybindings(registry, ctx, {
+    shouldHandle: () => !overlayOpen,
+    extra: (e) => {
       const mod = e.ctrlKey || e.metaKey;
-      // 界面缩放：与 VS Code 一致（Ctrl+= 放大 / Ctrl+- 缩小 / Ctrl+0 重置）
-      if (mod && !e.altKey && (e.key === "=" || e.key === "+")) {
-        e.preventDefault();
-        zoomIn();
-        return;
+      if (mod && e.shiftKey && !e.altKey && e.key.toLowerCase() === "p") {
+        setPaletteOpen((open) => !open);
+        return true;
       }
-      if (mod && !e.altKey && (e.key === "-" || e.key === "_")) {
-        e.preventDefault();
-        zoomOut();
-        return;
+      // 其余自有快捷键在浮层打开时交给浮层自己处理。
+      if (overlayOpen) return false;
+      if (e.ctrlKey && !e.altKey && (e.key === "PageDown" || e.key === "PageUp") && tabs.length > 1) {
+        const index = tabs.findIndex((tab) => tab.id === activeTabId);
+        const step = e.key === "PageDown" ? 1 : -1;
+        setActiveTabId(tabs[(index === -1 ? 0 : index + step + tabs.length) % tabs.length].id);
+        return true;
       }
-      if (mod && !e.altKey && e.key === "0") {
-        e.preventDefault();
-        resetZoom();
-        return;
+      if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "w") {
+        if (activeTabId) closeTab(activeTabId);
+        else closeCurrentWorkspace();
+        return true;
       }
-      if (mod && e.shiftKey && e.key.toLowerCase() === "p") {
-        e.preventDefault();
-        setPaletteOpen(true);
-      } else if (mod && !e.shiftKey && e.key.toLowerCase() === "b") {
-        e.preventDefault();
-        if (status && !paletteOpen && !branchQuickPickOpen) openBranchPicker("checkout");
-      } else if (mod && e.shiftKey && e.key.toLowerCase() === "f") {
-        if (status) {
-          e.preventDefault();
-          openGlobalSearch();
-        }
-      } else if (mod && e.key.toLowerCase() === "o" && !e.shiftKey) {
-        e.preventDefault();
-        void openFolder();
-      } else if (mod && e.key.toLowerCase() === "w" && !e.shiftKey) {
-        e.preventDefault();
-        if (activeTabId) {
-          closeTab(activeTabId);
-        } else {
-          closeCurrentWorkspace();
-        }
-      } else if (e.ctrlKey && (e.key === "PageDown" || e.key === "PageUp")) {
-        if (tabs.length > 1) {
-          e.preventDefault();
-          const idx = tabs.findIndex((t) => t.id === activeTabId);
-          const step = e.key === "PageDown" ? 1 : -1;
-          const nextIdx =
-            idx === -1 ? 0 : (idx + step + tabs.length) % tabs.length;
-          setActiveTabId(tabs[nextIdx].id);
-        }
-      } else if (e.ctrlKey && e.key === "Tab") {
-        e.preventDefault();
-        if (e.shiftKey) {
-          prevWorkspace();
-        } else {
-          nextWorkspace();
-        }
-      } else if (e.altKey && !e.ctrlKey && !e.shiftKey) {
+      if (e.altKey && !e.ctrlKey && !e.shiftKey && !e.metaKey) {
         if (e.key === "ArrowUp" && nav === "changes") {
-          e.preventDefault();
           onPrevFile();
-        } else if (e.key === "ArrowDown" && nav === "changes") {
-          e.preventDefault();
+          return true;
+        }
+        if (e.key === "ArrowDown" && nav === "changes") {
           onNextFile();
-        } else {
-          const digit = parseInt(e.key, 10);
-          if (!isNaN(digit) && digit >= 1 && digit <= 9) {
-            const target = workspaces[digit - 1];
-            if (target) {
-              e.preventDefault();
-              void switchWorkspace(target.path);
-            }
+          return true;
+        }
+        const digit = parseInt(e.key, 10);
+        if (!Number.isNaN(digit) && digit >= 1 && digit <= 9) {
+          const target = workspaces[digit - 1];
+          if (target) {
+            void switchWorkspace(target.path);
+            return true;
           }
         }
       }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [
-    paletteOpen,
-    branchQuickPickOpen,
-    openBranchPicker,
-    openFolder,
-    closeCurrentWorkspace,
-    nextWorkspace,
-    prevWorkspace,
-    workspaces,
-    switchWorkspace,
-    nav,
-    onPrevFile,
-    onNextFile,
-    tabs,
-    activeTabId,
-    closeTab,
-    status,
-    openGlobalSearch,
-    zoomIn,
-    zoomOut,
-    resetZoom,
-  ]);
+      return false;
+    },
+  });
 
   // ---------------- 工作区写操作 ----------------
 
@@ -2148,6 +2166,29 @@ export default function App() {
     },
     [api, refreshStatus],
   );
+
+  // ---------------- 远端动作层（一键同步 / 拉取 / 推送 / 发布） ----------------
+
+  const remoteActions = useRemoteActions({
+    api,
+    status,
+    notify,
+    refresh: refreshCtx,
+    reloadHistory,
+    onResolveConflicts: () => {
+      setNav("changes");
+      void openConflictWorkspace();
+    },
+    onOpenCatalog: () => {
+      void loadCatalog();
+      setReposDropdownOpen(true);
+    },
+    onOpenAdvanced: action => openRemoteWorkflow(action),
+    pickRemote,
+    confirm: ({ title, message, detail }) =>
+      confirmGitAction(status?.workdir ?? "", title, [], `${message}${detail ? `\n\n${detail}` : ""}`),
+  });
+  remoteActionsRef.current = remoteActions;
   const onUnstageFile = withStaging(async (path: string) => {
     await api.unstageFile(path);
   });
@@ -2241,20 +2282,22 @@ export default function App() {
     true,
   );
 
-  // 远程同步操作
-  const onFetch = withReload(async (remote?: string) => {
-    setSyncLoading(true);
-    try {
-      const res = await api.fetch(remote, { all: remote === undefined, prune: false });
-      showToast("info", res.stdout.trim() || "Fetch 完成");
-    } finally {
-      if (api.isCurrent()) setSyncLoading(false);
-    }
-  });
+  // 远程同步操作：默认一键执行，只有需要选远端或确认强推时才打断。
+  const runRemoteAction = useCallback(
+    async (task: () => Promise<void>) => {
+      setSyncLoading(true);
+      try {
+        await task();
+      } finally {
+        if (api.isCurrent()) setSyncLoading(false);
+      }
+    },
+    [api],
+  );
 
-  const onPull = async () => openRemoteWorkflow("pull");
-  const onPush = async () => openRemoteWorkflow(status?.upstream ? "push" : "publish");
-  const onSync = async () => openRemoteWorkflow("sync");
+  const onPull = () => runRemoteAction(() => remoteActions.pull());
+  const onPush = () => runRemoteAction(() => remoteActions.push());
+  const onSync = () => runRemoteAction(() => remoteActions.sync());
 
   // Stash 操作
   const onStashSave = withStash(
@@ -2381,6 +2424,28 @@ export default function App() {
   // ---------------- 渲染 ----------------
 
   const selectedArea = workdirSelection?.area;
+
+  // 状态栏同步按钮：按 VS Code 的语义自动切换动作，点一次就执行，不再弹表单。
+  const needsPublish = Boolean(status && (status.needs_publish ?? status.upstream === null));
+  const syncAction = useMemo(() => {
+    if (!status) return null;
+    if (needsPublish) {
+      return { label: "发布", aria: "发布当前分支", run: onPush };
+    }
+    if (status.behind > 0 && status.ahead === 0) {
+      return { label: `更新 ↓${status.behind}`, aria: `拉取 ${status.behind} 个提交`, run: onPull };
+    }
+    if (status.ahead > 0 && status.behind === 0) {
+      return { label: `推送 ↑${status.ahead}`, aria: `推送 ${status.ahead} 个提交`, run: onPush };
+    }
+    return {
+      label: status.ahead > 0 || status.behind > 0
+        ? `同步 ↓${status.behind} ↑${status.ahead}`
+        : "同步",
+      aria: "同步当前分支",
+      run: onSync,
+    };
+  }, [needsPublish, onPull, onPush, onSync, status]);
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#1f1f1f] text-[#cccccc]">
@@ -2687,10 +2752,10 @@ export default function App() {
               }}
               onStageAll={() => void doStageAll()}
               onRefresh={() => void refresh()}
-              onPull={() => void onPull()}
+              menuEntries={scmMenu}
+              commitMenuEntries={commitMenu}
+              onMenuCommand={runMenuCommand}
               onPush={onPush}
-              onFetch={() => void onFetch()}
-              onSync={onSync}
               syncLoading={syncLoading}
               onOpenFolder={() => void openFolder()}
               onOpenFile={(p) => openPreviewTab(p)}
@@ -3958,17 +4023,22 @@ export default function App() {
         </Suspense>
       )}
 
-      {toast && (
-        <div
-          className={`fixed bottom-8 right-4 z-[60] max-w-[420px] rounded-[4px] border px-3.5 py-2 text-[12px] shadow-[0_6px_20px_rgba(0,0,0,0.55)] ${
-            toast.kind === "error"
-              ? "border-[#f14c4c]/60 bg-[#3a1d1d] text-[#f48771]"
-              : "border-[#454545] bg-[#252526] text-[#cccccc]"
-          }`}
-        >
-          {toast.text}
-        </div>
-      )}
+      <NotificationCenter
+        notifications={notifications}
+        onDismiss={dismissNotification}
+        onOpenOutput={() => setGitOutputOpen(true)}
+      />
+      <GitOutputDialog open={gitOutputOpen} onClose={() => setGitOutputOpen(false)} />
+      <QuickPick
+        open={picker !== null}
+        title={picker?.title}
+        placeholder={picker?.placeholder}
+        items={picker?.items ?? []}
+        allowFreeText={picker?.allowFreeText}
+        onSelect={(item) => finishPick(item.id)}
+        onSubmit={(value) => finishPick(value)}
+        onClose={() => finishPick(null)}
+      />
 
       <footer className="flex h-[22px] shrink-0 select-none items-center gap-3 border-t border-[#2b2b2b] bg-[#181818] px-2.5 text-[11px] text-[#cccccc]">
         <span
@@ -3991,26 +4061,27 @@ export default function App() {
               : status?.branch ?? "—"}
           </span>
         </span>
-        {status && (
+        {status && syncAction && (
           <button
             type="button"
             className="inline-flex h-full cursor-pointer items-center gap-1 border-none bg-transparent px-1.5 text-[11px] text-[#cccccc] transition-colors hover:bg-[#2a2d2e] hover:text-white disabled:cursor-wait disabled:opacity-70"
-            aria-label={(status.needs_publish ?? status.upstream === null) ? "发布当前分支" : "同步当前分支"}
-            title={status.detached ? "请先创建或切换本地分支" : status.has_head === false ? "请先创建第一个提交" : (status.needs_publish ?? status.upstream === null) ? "当前分支尚未发布，点击发布并设置上游" : `点击同步变更 (Fetch, Pull & Push) · 待推送: ↑${status.ahead}, 待拉取: ↓${status.behind}`}
+            aria-label={syncAction.aria}
+            title={
+              status.detached
+                ? "请先创建或切换本地分支"
+                : status.has_head === false
+                  ? "请先创建第一个提交"
+                  : `${syncAction.label} · 待推送 ↑${status.ahead} / 待拉取 ↓${status.behind}`
+            }
             disabled={syncLoading || status.detached || status.has_head === false}
-            onClick={() => void onSync()}
+            onClick={() => void syncAction.run()}
           >
             <RefreshCw
               size={12}
               strokeWidth={1.75}
               className={syncLoading ? "animate-spin text-[#cccccc]" : ""}
             />
-            {(status.needs_publish ?? status.upstream === null) && !status.detached ? <span>发布</span> : status.ahead > 0 || status.behind > 0 ? (
-              <span className="inline-flex items-center gap-1 font-mono text-[10.5px] text-[#9d9d9d]">
-                {status.ahead > 0 && <span>↑{status.ahead}</span>}
-                {status.behind > 0 && <span>↓{status.behind}</span>}
-              </span>
-            ) : null}
+            <span>{syncAction.label}</span>
           </button>
         )}
         {status && (

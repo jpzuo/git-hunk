@@ -5,18 +5,21 @@ import { fileCommandAvailability, fileCommandIds } from "./fileActions";
 export const gitStateCommands = new Set([
   ...fileCommandIds,
   "git.createWorktree",
-  "git.mergeBranch",
+  "git.mergeBranch", "git.mergeBranchQuick",
   "git.publishBranch", "git.continueOperation", "git.abortOperation",
   "git.commit", "git.commitAmend", "git.commitAll", "git.commitAllAmend", "git.undoCommit",
   "git.stageAll", "git.stageAllTracked", "git.stageAllUntracked", "git.unstageAll",
   "git.cleanAll", "git.cleanUntracked", "git.mergeAbort", "git.rebaseAbort", "git.cherryPickAbort",
-  "git.pull", "git.pullRebase", "git.pullFastForward", "git.push", "git.pushForce", "git.pushTags",
+  "git.pull", "git.pullRebase", "git.pullFastForward", "git.sync", "git.push", "git.pushForce", "git.pushTags",
   "git.fetch", "git.fetchPrune", "git.fetchAll",
   "git.stash", "git.stashIncludeUntracked", "git.stashKeepIndex",
-  "git.stashPop", "git.stashApplyLatest", "git.stashDropAll", "git.createTag",
+  "git.stashPop", "git.stashApplyLatest", "git.stashApply", "git.stashDrop", "git.stashBranch",
+  "git.stashDropAll", "git.createTag", "git.createTagQuick", "git.pushTag",
 ]);
 const supportedOperations = new Set(["merge", "rebase", "cherry_pick", "revert"]);
-const stashRestore = new Set(["git.stashPop", "git.stashApplyLatest"]);
+const stashRestore = new Set([
+  "git.stashPop", "git.stashApplyLatest", "git.stashApply", "git.stashDrop", "git.stashBranch",
+]);
 const stashSave = new Set(["git.stash", "git.stashIncludeUntracked", "git.stashKeepIndex"]);
 
 export function gitCommandAvailability(id: string, ctx: CommandContext): string | undefined {
@@ -26,6 +29,13 @@ export function gitCommandAvailability(id: string, ctx: CommandContext): string 
   }
   if (!ctx.status) return "正在读取仓库状态，请稍后重试";
   if (id === "git.openDiff") return ctx.hasChanges ? undefined : "当前没有文件变更";
+  if (id === "git.pullAdvanced" || id === "git.pushAdvanced") {
+    if (!ctx.openRemoteWorkflow) return "当前无法打开远程操作表单";
+    if (ctx.status.detached) return "请先切换到本地分支";
+    if (ctx.status.has_head === false) return "仓库尚无提交，请先创建第一个提交";
+    if (ctx.status.operation) return "请先完成或中止当前 Git 操作";
+    return undefined;
+  }
   if (!gitStateCommands.has(id)) return undefined;
   if (ctx.operationRunning) return "Git 任务正在执行，请等待完成或取消任务";
   const status = ctx.status;
@@ -37,8 +47,9 @@ export function gitCommandAvailability(id: string, ctx: CommandContext): string 
   const changes = tracked + status.untracked.length;
   const requireHead = () => status.has_head === false ? "仓库尚无提交，请先创建第一个提交" : undefined;
 
-  if (id === "git.mergeBranch") {
-    if (!ctx.openMergeBranchDialog) return "当前无法打开合并分支表单";
+  if (id === "git.mergeBranch" || id === "git.mergeBranchQuick") {
+    if (id === "git.mergeBranch" && !ctx.openMergeBranchDialog) return "当前无法打开合并分支表单";
+    if (id === "git.mergeBranchQuick" && !ctx.requestPick) return "当前无法打开分支选择器";
     if (status.detached) return "请先切换到本地分支";
     if (operation || conflicts) return "请先解决冲突并完成或中止当前 Git 操作";
     if (tracked) return "请先提交或自行 Stash 已跟踪文件的更改";
@@ -90,14 +101,46 @@ export function gitCommandAvailability(id: string, ctx: CommandContext): string 
   if (stashRestore.has(id) || id === "git.stashDropAll") {
     if (ctx.stashCount == null) return "正在读取 Stash 列表，请稍后重试";
     if (!ctx.stashCount) return "当前没有 Stash 储藏记录";
+    if (stashRestore.has(id) && ["git.stashApply", "git.stashDrop", "git.stashBranch"].includes(id) && !ctx.requestPick) {
+      return "当前无法打开储藏选择器";
+    }
   }
-  if (["git.publishBranch", "git.push", "git.pushForce", "git.pull", "git.pullRebase", "git.pullFastForward"].includes(id)) {
+  if (["git.publishBranch", "git.sync", "git.push", "git.pushForce", "git.pull", "git.pullRebase", "git.pullFastForward"].includes(id)) {
     if (status.detached) return "当前处于 detached HEAD，请先切换或创建分支";
     if (requireHead()) return requireHead();
     if (conflicts) return "请先解决并暂存所有冲突文件";
     if (operation) return "请先完成或中止当前 Git 操作";
-    if (id.startsWith("git.pull") && tracked) return "请先提交或自行 Stash 已跟踪文件的更改";
-    if (id === "git.publishBranch" ? !ctx.publishBranch : !ctx.openRemoteWorkflow) return "当前无法打开远程操作表单";
+    if ((id.startsWith("git.pull") || id === "git.sync") && tracked) return "请先提交或自行 Stash 已跟踪文件的更改";
+    if (!remoteActionAvailable(id, ctx)) return "当前无法执行远程操作";
   }
-  if (id === "git.createTag") return requireHead();
+  if (id === "git.createTag" || id === "git.createTagQuick") {
+    if (id === "git.createTagQuick" && !ctx.requestPick) return "当前无法打开输入框";
+    return requireHead();
+  }
+  if (id === "git.pushTag") {
+    if (status.detached) return "当前处于 detached HEAD，请先切换或创建分支";
+    if (!ctx.requestPick) return "当前无法打开标签选择器";
+    return requireHead();
+  }
+  if (id === "git.fetch" || id === "git.fetchPrune" || id === "git.fetchAll") {
+    if (operation) return "请先完成或中止当前 Git 操作";
+    if (!ctx.fetchChanges) return "当前无法执行抓取";
+    return undefined;
+  }
+}
+
+/** 远程动作是否已由 App 注入；缺失说明当前上下文无法真正执行该命令。 */
+function remoteActionAvailable(id: string, ctx: CommandContext): boolean {
+  switch (id) {
+    case "git.publishBranch":
+      return Boolean(ctx.publishBranch);
+    case "git.sync":
+      return Boolean(ctx.syncChanges);
+    case "git.push":
+      return Boolean(ctx.pushChanges);
+    case "git.pushForce":
+      return Boolean(ctx.pushForce);
+    default:
+      return Boolean(ctx.pullChanges);
+  }
 }

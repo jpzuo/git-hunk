@@ -5,6 +5,8 @@
 
 import { gitCommandAvailability, gitStateCommands } from "./availability";
 import { buildFileCommands } from "./fileActions";
+import { buildKeybindingHints } from "./keybindings";
+import { confirmGitAction } from "./confirmation";
 import { createApi } from "../api";
 import type { Command, CommandContext } from "./registry";
 
@@ -16,9 +18,70 @@ export function buildCommands(): Command[] {
   const commands: Command[] = [
     ...buildFileCommands(),
     {
-      id: "git.mergeBranch", title: "Git: Merge Branch into Current Branch (合并分支到当前分支)", category: "Git",
+      id: "git.mergeBranch",
+      title: "Git: Merge Branch into Current Branch (合并分支到当前分支)", category: "Git",
       keywords: ["merge", "合并分支", "合入"],
+      detail: () => "选择来源与合并方式，可先预览提交范围",
       run: ctx => ctx.openMergeBranchDialog?.(),
+    },
+    {
+      id: "git.mergeBranchQuick",
+      title: "Git: Merge Branch… (选择分支并合并)", category: "Git",
+      keywords: ["merge quick", "快速合并", "选择分支合并", "merge into current"],
+      detail: () => "选一个分支 → 确认，使用普通合并",
+      enabled: requireRepo,
+      run: async (ctx) => {
+        if (!ctx.requestPick) {
+          ctx.showToast?.("error", "当前无法打开选择器");
+          return;
+        }
+        const api = createApi(ctx.repoPath);
+        const branches = (await api.branches()).filter(branch => !branch.is_head);
+        if (!branches.length) {
+          ctx.showToast?.("error", "没有可合并的分支");
+          return;
+        }
+        const picked = await ctx.requestPick({
+          title: "选择要合并进来的分支",
+          placeholder: "输入以筛选分支…",
+          items: branches.map(branch => ({
+            id: branch.name,
+            label: branch.name,
+            description: branch.is_remote ? "远程分支" : "本地分支",
+            detail: branch.target_summary,
+          })),
+        });
+        if (!picked) return;
+        if (!await confirmGitAction(ctx.repoPath!, "合并分支？", [], `将把 ${picked} 合并进当前分支。`)) {
+          return;
+        }
+        const plan = await api.prepareMerge(picked, "normal");
+        if (plan.relation === "up_to_date") {
+          ctx.showToast?.("info", "当前分支已包含该分支的全部提交");
+          return;
+        }
+        if (plan.relation === "unrelated") {
+          ctx.showToast?.("error", "两个分支没有共同历史，无法合并");
+          return;
+        }
+        const result = await api.mergeBranch(
+          plan,
+          `Merge branch '${picked}' into current branch`,
+        );
+        await ctx.refresh();
+        await ctx.reloadHistory();
+        if (result.outcome === "conflicted") {
+          ctx.notify?.({
+            kind: "error",
+            text: `合并 ${picked} 时产生 ${result.conflict_count} 个冲突文件`,
+            actions: [
+              { label: "解决冲突", run: () => ctx.openResolveConflicts?.() },
+            ],
+          });
+          return;
+        }
+        ctx.showToast?.("info", result.stdout.trim() || `已合并 ${picked}`);
+      },
     },
     {
       id: "git.createWorktree", title: "Git: Create Worktree (创建工作树)", category: "Git",
@@ -54,7 +117,6 @@ export function buildCommands(): Command[] {
       title: "Git: Commit Staged (提交已暂存)",
       category: "Git",
       keywords: ["commit", "ci", "提交", "提交已暂存", "commit staged", "提交暂存", "提交暂存区", "Git: Commit (提交)"],
-      keybindingHint: "Ctrl+Enter",
       enabled: requireRepo,
       run: async (ctx) => {
         const api = createApi(ctx.repoPath);
@@ -306,32 +368,58 @@ export function buildCommands(): Command[] {
     // 4. Git: 远端网络同步 (Pull / Push / Fetch)
     // -------------------------------------------------------------------------
     {
+      id: "git.sync",
+      title: "Git: Sync (同步：拉取并推送)",
+      category: "Git",
+      keywords: ["sync", "同步", "同步更改", "fetch pull push", "一键同步"],
+      detail: () => "fetch → 整合 → push 一次完成；无上游时自动发布分支",
+      enabled: requireRepo,
+      run: ctx => ctx.syncChanges?.(),
+    },
+    {
       id: "git.pull",
       title: "Git: Pull (拉取)",
       category: "Git",
       keywords: ["pull", "拉取", "更新", "git pull"],
+      detail: () => "按当前上游拉取并使用同步策略偏好整合",
       enabled: requireRepo,
-      run: ctx => ctx.openRemoteWorkflow?.("pull"),
+      run: ctx => ctx.pullChanges?.(),
     },
     {
       id: "git.pullRebase", title: "Git: Pull (Rebase) (变基拉取)", category: "Git",
       keywords: ["pull rebase", "拉取变基", "变基拉取", "pull --rebase"],
-      run: ctx => ctx.openRemoteWorkflow?.("pullRebase"),
+      detail: () => "按当前上游拉取并变基整合",
+      run: ctx => ctx.pullChanges?.("rebase"),
     },
     {
       id: "git.pullFastForward", title: "Git: Pull (Fast Forward Only) (仅快进拉取)", category: "Git",
       keywords: ["pull ff only", "仅快进拉取"],
-      run: ctx => ctx.openRemoteWorkflow?.("pullFastForward"),
+      detail: () => "仅当能快进时整合，分叉则停止",
+      run: ctx => ctx.pullChanges?.("ff_only"),
     },
     {
       id: "git.push", title: "Git: Push (推送)", category: "Git",
       keywords: ["push", "推送", "上传代码", "git push"],
-      run: ctx => ctx.openRemoteWorkflow?.("push"),
+      detail: () => "按当前上游推送；无上游时自动转发布",
+      run: ctx => ctx.pushChanges?.(),
     },
     {
       id: "git.pushForce", title: "Git: Push (Force with Lease) (强制推送，检查远端版本)", category: "Git",
       keywords: ["push force", "Git: Push (Force)", "强制推送", "force with lease", "git push -f"],
-      run: ctx => ctx.openRemoteWorkflow?.("pushForce"),
+      detail: () => "核对远端当前版本后再确认覆盖",
+      run: ctx => ctx.pushForce?.(),
+    },
+    {
+      id: "git.pullAdvanced", title: "Git: Pull (Advanced)… (指定远端与策略拉取…)", category: "Git",
+      keywords: ["pull advanced", "拉取高级", "指定远端拉取", "选择来源分支"],
+      detail: () => "需要指定远端、来源分支或先看预览时使用",
+      run: ctx => ctx.openRemoteWorkflow?.("pull"),
+    },
+    {
+      id: "git.pushAdvanced", title: "Git: Push (Advanced)… (指定远端与目标分支推送…)", category: "Git",
+      keywords: ["push advanced", "推送高级", "指定远端推送", "新建远端分支"],
+      detail: () => "需要指定远端、目标分支或新建远端分支时使用",
+      run: ctx => ctx.openRemoteWorkflow?.("push"),
     },
     {
       id: "git.pushTags",
@@ -351,13 +439,7 @@ export function buildCommands(): Command[] {
       category: "Git",
       keywords: ["fetch", "提取", "提取远端", "拉取元数据"],
       enabled: requireRepo,
-      run: async (ctx) => {
-        const api = createApi(ctx.repoPath);
-        await api.fetch(undefined, { all: false, prune: false });
-        await ctx.reloadHistory();
-        await ctx.refresh();
-        ctx.showToast?.("info", "已提取默认远端（不修剪）");
-      },
+      run: ctx => ctx.fetchChanges?.({ all: false, prune: false }),
     },
     {
       id: "git.fetchPrune",
@@ -365,13 +447,7 @@ export function buildCommands(): Command[] {
       category: "Git",
       keywords: ["fetch prune", "提取并修剪", "清理远端失效分支", "fetch --prune"],
       enabled: requireRepo,
-      run: async (ctx) => {
-        const api = createApi(ctx.repoPath);
-        await api.fetch(undefined, { all: false, prune: true });
-        await ctx.reloadHistory();
-        await ctx.refresh();
-        ctx.showToast?.("info", "已提取默认远端并修剪失效跟踪引用");
-      },
+      run: ctx => ctx.fetchChanges?.({ all: false, prune: true }),
     },
     {
       id: "git.fetchAll",
@@ -379,13 +455,7 @@ export function buildCommands(): Command[] {
       category: "Git",
       keywords: ["fetch all", "从所有远端提取", "获取所有远端"],
       enabled: requireRepo,
-      run: async (ctx) => {
-        const api = createApi(ctx.repoPath);
-        await api.fetch(undefined, { all: true, prune: false });
-        await ctx.reloadHistory();
-        await ctx.refresh();
-        ctx.showToast?.("info", "已从所有远端提取更新（不修剪）");
-      },
+      run: ctx => ctx.fetchChanges?.({ all: true, prune: false }),
     },
 
     // -------------------------------------------------------------------------
@@ -454,12 +524,133 @@ export function buildCommands(): Command[] {
       title: "Git: Stash Apply Latest (应用最新储藏)",
       category: "Git",
       keywords: ["stash apply latest", "应用最新储藏", "apply stash"],
+      detail: () => "仅取最新的一条记录",
       enabled: requireRepo,
       run: async (ctx) => {
         const api = createApi(ctx.repoPath);
         await api.stashApply(0);
         await ctx.refresh();
         ctx.showToast?.("info", "已应用最新储藏记录 (保留在栈中)");
+      },
+    },
+    {
+      id: "git.stashApply",
+      title: "Git: Stash Apply… (应用指定储藏)",
+      category: "Git",
+      keywords: ["stash apply", "应用储藏", "选择储藏", "apply stash record"],
+      detail: () => "在 Stash 列表中选择一条记录应用",
+      enabled: requireRepo,
+      run: async (ctx) => {
+        if (!ctx.requestPick) {
+          ctx.showToast?.("error", "当前无法打开选择器");
+          return;
+        }
+        const api = createApi(ctx.repoPath);
+        const stashes = await api.stashes();
+        if (!stashes.length) {
+          ctx.showToast?.("error", "当前没有 Stash 储藏记录");
+          return;
+        }
+        const picked = await ctx.requestPick({
+          title: "选择要应用的储藏",
+          placeholder: "输入以筛选储藏…",
+          items: stashes.map(stash => ({
+            id: String(stash.index),
+            label: stash.message || stash.name,
+            description: stash.name,
+          })),
+        });
+        if (picked === null) return;
+        const index = Number(picked);
+        if (Number.isNaN(index)) {
+          ctx.showToast?.("error", "储藏记录序号无效");
+          return;
+        }
+        const result = await api.stashApply(index);
+        await ctx.refresh();
+        ctx.showToast?.("info", result.stdout.trim() || `已应用 stash@{${index}}`);
+      },
+    },
+    {
+      id: "git.stashDrop",
+      title: "Git: Stash Drop… (删除指定储藏)",
+      category: "Git",
+      keywords: ["stash drop", "删除储藏", "删除储藏记录", "drop stash record"],
+      detail: () => "在 Stash 列表中选择一条记录删除",
+      enabled: requireRepo,
+      run: async (ctx) => {
+        if (!ctx.requestPick) {
+          ctx.showToast?.("error", "当前无法打开选择器");
+          return;
+        }
+        const api = createApi(ctx.repoPath);
+        const stashes = await api.stashes();
+        if (!stashes.length) {
+          ctx.showToast?.("error", "当前没有 Stash 储藏记录");
+          return;
+        }
+        const picked = await ctx.requestPick({
+          title: "选择要删除的储藏",
+          placeholder: "输入以筛选储藏…",
+          items: stashes.map(stash => ({
+            id: String(stash.index),
+            label: stash.message || stash.name,
+            description: stash.name,
+          })),
+        });
+        if (picked === null) return;
+        const index = Number(picked);
+        if (Number.isNaN(index)) {
+          ctx.showToast?.("error", "储藏记录序号无效");
+          return;
+        }
+        const result = await api.stashDrop(index);
+        await ctx.refresh();
+        ctx.showToast?.("info", result.stdout.trim() || `已丢弃 stash@{${index}}`);
+      },
+    },
+    {
+      id: "git.stashBranch",
+      title: "Git: Stash Create Branch (基于储藏创建分支)",
+      category: "Git",
+      keywords: ["stash branch", "基于储藏创建分支", "从储藏新建分支"],
+      enabled: requireRepo,
+      run: async (ctx) => {
+        if (!ctx.requestPick) {
+          ctx.showToast?.("error", "当前无法打开选择器");
+          return;
+        }
+        const api = createApi(ctx.repoPath);
+        const stashes = await api.stashes();
+        if (!stashes.length) {
+          ctx.showToast?.("error", "当前没有 Stash 储藏记录");
+          return;
+        }
+        const picked = await ctx.requestPick({
+          title: "选择储藏作为新分支起点",
+          placeholder: "输入以筛选储藏…",
+          items: stashes.map(stash => ({
+            id: String(stash.index),
+            label: stash.message || stash.name,
+            description: stash.name,
+          })),
+        });
+        if (picked === null) return;
+        const index = Number(picked);
+        if (Number.isNaN(index)) {
+          ctx.showToast?.("error", "请先选择一条储藏记录");
+          return;
+        }
+        const branchName = (await ctx.requestPick({
+          title: "新分支名称",
+          placeholder: "输入新分支名称后回车…",
+          items: [],
+          allowFreeText: true,
+        }))?.trim();
+        if (!branchName) return;
+        const result = await api.stashBranch(branchName, index);
+        await ctx.refresh();
+        ctx.showToast?.("info", result.stdout.trim() || `已基于储藏创建分支 ${branchName}`);
       },
     },
     {
@@ -491,9 +682,10 @@ export function buildCommands(): Command[] {
     // -------------------------------------------------------------------------
     {
       id: "git.createTag",
-      title: "Git: Create Tag (创建标签)",
+      title: "Git: Create Tag... (创建标签)",
       category: "Git",
       keywords: ["create tag", "tag", "新建标签", "创建标签", "打标"],
+      detail: () => "可指定名称、目标提交、说明与推送选项",
       enabled: requireRepo,
       run: (ctx) => {
         if (ctx.openCreateTagDialog) {
@@ -501,6 +693,64 @@ export function buildCommands(): Command[] {
         } else {
           ctx.openTagManager?.();
         }
+      },
+    },
+    {
+      id: "git.createTagQuick",
+      title: "Git: Create Tag at HEAD… (在当前提交新建轻量标签)",
+      category: "Git",
+      keywords: ["quick tag", "轻量标签", "快速打标", "create tag at head"],
+      detail: () => "输入名称即可，不带说明、不推送",
+      enabled: requireRepo,
+      run: async (ctx) => {
+        if (!ctx.requestPick) {
+          ctx.showToast?.("error", "当前无法打开输入框");
+          return;
+        }
+        const name = (await ctx.requestPick({
+          title: "新建标签",
+          placeholder: "输入标签名称后回车…",
+          items: [],
+          allowFreeText: true,
+        }))?.trim();
+        if (!name) return;
+        const api = createApi(ctx.repoPath);
+        await api.createTag(name);
+        await ctx.refresh();
+        ctx.showToast?.("info", `已创建标签 "${name}"`);
+      },
+    },
+    {
+      id: "git.pushTag",
+      title: "Git: Push Tag… (推送指定标签)",
+      category: "Git",
+      keywords: ["push tag", "推送标签", "推送单个标签"],
+      detail: () => "选择并只推送一个标签",
+      enabled: requireRepo,
+      run: async (ctx) => {
+        if (!ctx.requestPick) {
+          ctx.showToast?.("error", "当前无法打开选择器");
+          return;
+        }
+        const api = createApi(ctx.repoPath);
+        const tags = await api.tags();
+        if (!tags.length) {
+          ctx.showToast?.("error", "当前没有本地标签");
+          return;
+        }
+        const picked = await ctx.requestPick({
+          title: "选择要推送的标签",
+          placeholder: "输入以筛选标签…",
+          items: tags.map(tag => ({
+            id: tag.name,
+            label: tag.name,
+            description: tag.target_oid.slice(0, 8),
+            detail: tag.target_summary,
+          })),
+        });
+        if (!picked) return;
+        const result = await api.pushTag(picked);
+        ctx.showToast?.("info", result.stdout.trim() || `已推送标签 "${picked}"`);
       },
     },
 
@@ -512,7 +762,6 @@ export function buildCommands(): Command[] {
       title: "Git: Focus on Source Control View (聚焦到工作区)",
       category: "Git",
       keywords: ["source control", "changes", "变更", "暂存", "工作区", "源代码管理"],
-      keybindingHint: "Ctrl+Shift+G",
       enabled: requireRepo,
       run: (ctx) => {
         ctx.showView("changes");
@@ -543,7 +792,6 @@ export function buildCommands(): Command[] {
       title: "View: Search in Files (全局搜索文件内容)",
       category: "View",
       keywords: ["search", "find", "grep", "global search", "全局搜索", "查找内容", "正则表达式"],
-      keybindingHint: "Ctrl+Shift+F",
       enabled: requireRepo,
       run: (ctx) => {
         if (ctx.openGlobalSearch) {
@@ -558,17 +806,9 @@ export function buildCommands(): Command[] {
       title: "View: Find in Active File (在当前文件/对比中查找)",
       category: "View",
       keywords: ["find", "search", "in file", "查找", "文件内搜索", "正则表达式"],
-      keybindingHint: "Ctrl+F",
       enabled: requireRepo,
-      run: () => {
-        window.dispatchEvent(
-          new KeyboardEvent("keydown", {
-            key: "f",
-            ctrlKey: true,
-            bubbles: true,
-            cancelable: true,
-          }),
-        );
+      run: (ctx) => {
+        ctx.findInFile?.();
       },
     },
     {
@@ -602,7 +842,6 @@ export function buildCommands(): Command[] {
         keywords: ["delete branch", "删除分支", "移除分支"] },
     ] as const).map(({ id, mode, title, keywords }): Command => ({
       id, title, category: "Git", keywords: [...keywords], enabled: requireRepo,
-      keybindingHint: mode === "checkout" ? "Ctrl+B" : undefined,
       run: ctx => ctx.openBranchQuickPick?.(mode),
     })),
     {
@@ -633,16 +872,35 @@ export function buildCommands(): Command[] {
       title: "Git: Open Changes Diff (查看文件对比)",
       category: "Git",
       keywords: ["diff", "compare", "查看对比", "差异"],
+      detail: (ctx) => {
+        const total =
+          (ctx.status?.staged.length ?? 0) +
+          (ctx.status?.unstaged.length ?? 0) +
+          (ctx.status?.untracked.length ?? 0);
+        return total > 1 ? `在 ${total} 个变更文件中选择…` : undefined;
+      },
       enabled: requireChanges,
       run: async (ctx) => {
-        const api = createApi(ctx.repoPath);
-        const status = await api.status();
-        const first =
-          status.unstaged[0] ?? status.staged[0] ?? status.untracked[0];
-        if (first) {
-          ctx.showView("changes");
-          ctx.openDiff(first.path);
-        }
+        const status = ctx.status;
+        const candidates = [
+          ...(status?.staged ?? []).map(file => ({ path: file.path, area: "staged" as const })),
+          ...(status?.unstaged ?? []).map(file => ({ path: file.path, area: "unstaged" as const })),
+          ...(status?.untracked ?? []).map(file => ({ path: file.path, area: "untracked" as const })),
+        ];
+        const onlyOne = candidates.length === 1 ? candidates[0].path : null;
+        const target = onlyOne ?? (ctx.requestPick ? await ctx.requestPick({
+          title: "选择要查看对比的文件",
+          placeholder: "输入以筛选文件…",
+          items: candidates.map(file => ({
+            id: file.path,
+            label: file.path,
+            description: `已暂存 / 变更 / 未跟踪`,
+            detail: file.area === "staged" ? "已暂存" : file.area === "unstaged" ? "变更" : "未跟踪",
+          })),
+        }) : null);
+        if (!target) return;
+        ctx.showView("changes");
+        ctx.openDiff(target);
       },
     },
 
@@ -654,7 +912,6 @@ export function buildCommands(): Command[] {
       title: "Workspace: Open Workspace... (打开本地工作区/仓库...)",
       category: "Workspace",
       keywords: ["open", "workspace", "repo", "folder", "工作区", "打开"],
-      keybindingHint: "Ctrl+O",
       run: (ctx) => {
         ctx.openWorkspaceDialog?.();
       },
@@ -664,7 +921,6 @@ export function buildCommands(): Command[] {
       title: "Workspace: Close Workspace (关闭当前工作区)",
       category: "Workspace",
       keywords: ["close", "workspace", "关闭工作区", "关闭"],
-      keybindingHint: "Ctrl+W",
       enabled: requireRepo,
       run: (ctx) => {
         ctx.closeCurrentWorkspace?.();
@@ -675,7 +931,6 @@ export function buildCommands(): Command[] {
       title: "Workspace: Next Workspace (切换到下一个工作区)",
       category: "Workspace",
       keywords: ["next", "workspace", "下一个", "切换工作区"],
-      keybindingHint: "Ctrl+Tab",
       enabled: requireRepo,
       run: (ctx) => {
         ctx.nextWorkspace?.();
@@ -686,7 +941,6 @@ export function buildCommands(): Command[] {
       title: "Workspace: Previous Workspace (切换到上一个工作区)",
       category: "Workspace",
       keywords: ["prev", "previous", "workspace", "上一个", "切换工作区"],
-      keybindingHint: "Ctrl+Shift+Tab",
       enabled: requireRepo,
       run: (ctx) => {
         ctx.prevWorkspace?.();
@@ -758,13 +1012,17 @@ export function buildCommands(): Command[] {
       },
     },
   ];
+  const hints = buildKeybindingHints();
   return commands.map(command => {
-    if (!command.id.startsWith("git.")) return command;
+    // 快捷键只在 keybindings.ts 里维护一份，这里回填成展示用的 hint。
+    const hint = hints.get(command.id);
+    const withHint: Command = hint ? { ...command, keybindingHint: hint } : command;
+    if (!withHint.id.startsWith("git.")) return withHint;
     return {
-      ...command,
-      revalidate: gitStateCommands.has(command.id) || command.id === "git.cancelOperation",
-      disabledReason: ctx => gitCommandAvailability(command.id, ctx),
-      enabled: ctx => !gitCommandAvailability(command.id, ctx),
+      ...withHint,
+      revalidate: gitStateCommands.has(withHint.id) || withHint.id === "git.cancelOperation",
+      disabledReason: ctx => gitCommandAvailability(withHint.id, ctx),
+      enabled: ctx => !gitCommandAvailability(withHint.id, ctx),
     };
   });
 }

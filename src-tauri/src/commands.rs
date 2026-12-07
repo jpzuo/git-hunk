@@ -721,8 +721,24 @@ pub async fn repo_undo_commit(
 pub async fn repo_sync(
     workspace: String,
     app: tauri::AppHandle,
+    strategy: Option<String>,
 ) -> AppResult<crate::model::SyncResult> {
-    run_with_repo_write(app, workspace, crate::operations::sync).await
+    let strategy = match strategy.as_deref() {
+        None | Some("merge") => crate::remote_sync::PullStrategy::Merge,
+        Some("rebase") => crate::remote_sync::PullStrategy::Rebase,
+        Some("ff_only") => crate::remote_sync::PullStrategy::FfOnly,
+        Some(other) => {
+            return Err(AppError::State(format!(
+                "同步策略只能是 merge / rebase / ff_only，收到：{other}"
+            )))
+        }
+    };
+    run_with_repo_write(app, workspace, move |repo| match strategy {
+        // 默认路径直接复用 `sync`，保持与既有调用完全一致。
+        crate::remote_sync::PullStrategy::Merge => crate::operations::sync(repo),
+        other => crate::operations::sync_with(repo, other),
+    })
+    .await
 }
 
 #[tauri::command]

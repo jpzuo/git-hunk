@@ -348,6 +348,25 @@ pub fn pull(
     branch: Option<&str>,
     rebase: bool,
 ) -> AppResult<SyncResult> {
+    pull_with_strategy(
+        repo,
+        remote,
+        branch,
+        if rebase {
+            crate::remote_sync::PullStrategy::Rebase
+        } else {
+            crate::remote_sync::PullStrategy::Merge
+        },
+    )
+}
+
+/// 整合策略由调用方显式给出，让「一键同步」与「单独 Pull」共用同一份实现。
+pub fn pull_with_strategy(
+    repo: &Repository,
+    remote: Option<&str>,
+    branch: Option<&str>,
+    strategy: crate::remote_sync::PullStrategy,
+) -> AppResult<SyncResult> {
     let defaults = crate::remote_sync::options(repo)?;
     let target = remote
         .map(str::to_owned)
@@ -363,11 +382,6 @@ pub fn pull(
                 .trim_start_matches("refs/heads/")
                 .into()
         });
-    let strategy = if rebase {
-        crate::remote_sync::PullStrategy::Rebase
-    } else {
-        crate::remote_sync::PullStrategy::Merge
-    };
     let plan = crate::remote_sync::prepare_pull(repo, &target, &source, strategy)?;
     let result = crate::remote_sync::apply_pull(repo, &plan)?;
     if !["up_to_date", "fast_forwarded", "merged", "rebased"].contains(&result.outcome.as_str()) {
@@ -389,9 +403,13 @@ pub fn undo_commit(repo: &Repository) -> AppResult<SyncResult> {
     run_git_cli(workdir, &["reset", "--soft", "HEAD~1"])
 }
 
-/// 放弃工作区所有更改 (恢复已跟踪修改，并清理未跟踪文件，对应 VS Code 的 Git: Discard All Changes)
-/// 同步变更 (Fetch -> Pull --rebase -> Push)
+/// 同步变更 (Fetch -> Pull -> Push)，使用普通合并策略。
 pub fn sync(repo: &Repository) -> AppResult<SyncResult> {
+    sync_with(repo, crate::remote_sync::PullStrategy::Merge)
+}
+
+/// 同步变更 (Fetch -> Pull -> Push)，整合策略由调用方指定。
+pub fn sync_with(repo: &Repository, strategy: crate::remote_sync::PullStrategy) -> AppResult<SyncResult> {
     let defaults = crate::remote_sync::options(repo)
         .map_err(|error| AppError::State(format!("同步在解析远端配置阶段停止：{error}")))?;
     if defaults.remotes.is_empty() {
@@ -427,11 +445,11 @@ pub fn sync(repo: &Repository) -> AppResult<SyncResult> {
         });
     }
 
-    let pull_result = pull(
+    let pull_result = pull_with_strategy(
         repo,
         defaults.pull_remote.as_deref(),
         defaults.pull_branch.as_deref(),
-        false,
+        strategy,
     )
     .map_err(|error| AppError::State(format!("同步在 Fetch/整合阶段停止：{error}")))?;
     let push_result = push(

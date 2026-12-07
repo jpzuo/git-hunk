@@ -149,6 +149,22 @@ Object.assign(window, {
         const plan = args.plan as { input: { path: string; branch: string } };
         return { state: "created", path: plan.input.path, branch: plan.input.branch, error: null, catalog_error: null };
       }
+      if (command === "repo_sync") {
+        if (query.has("sync-conflict")) {
+          status.operation = "merge";
+          status.unstaged = [{ ...change, status: "conflicted", conflict_count: 1 }];
+          throw new Error("同步在 Fetch/整合阶段停止：state error: 远端已获取，整合暂停：conflict");
+        }
+        if (query.has("sync-error")) throw new Error("同步在 fetch 阶段停止：git ls-remote 失败: missing.git");
+        if (query.has("push-error")) throw new Error("Fetch/整合已完成，同步在 Push 阶段停止：remote rejected");
+        if (!status.upstream) {
+          status.upstream = `origin/${status.branch}`;
+          status.needs_publish = false;
+        }
+        status.ahead = 0;
+        status.behind = 0;
+        return { success: true, stdout: `同步完成 (${args.strategy ?? "merge"})`, stderr: "" };
+      }
       if (command === "repo_publish_branch") {
         if (query.has("push-error"))
           throw new Error("remote rejected publishing");

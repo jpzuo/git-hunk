@@ -11,14 +11,13 @@ import {
   FolderTree,
   List,
   MoreHorizontal,
-  ArrowDown,
-  ArrowUp,
   Trash2,
   ChevronRight,
   ChevronDown,
   GitMerge,
 } from "lucide-react";
 import type { ChangedFile, FileStatus, RepoStatus, StageArea } from "../types";
+import type { MenuEntry } from "../commands/menus";
 import { buildFileTree, type TreeNode } from "./FileTree";
 import { ConventionalCommitForm } from "./ConventionalCommitForm";
 import { FileContextMenu, type ContextMenuTarget } from "./FileContextMenu";
@@ -27,6 +26,11 @@ import { IconButton } from "./IconButton";
 interface Props {
   commitMessage?: string;
   onCommitMessageChange?: (message: string) => void;
+  /** 「…」菜单条目：与命令面板共用同一份命令定义。 */
+  menuEntries?: MenuEntry[];
+  onMenuCommand?: (id: string) => void;
+  /** 提交区「更多提交操作」菜单条目。 */
+  commitMenuEntries?: MenuEntry[];
   status: RepoStatus | null;
   loading: boolean;
   selectedPath: string | null;
@@ -51,10 +55,7 @@ interface Props {
   onCancelOperation?: () => void;
   onContinueOperation?: () => void;
   onAbortOperation?: () => void;
-  onPull?: () => void;
   onPush?: () => void | Promise<void>;
-  onFetch?: () => void;
-  onSync?: () => Promise<void>;
   syncLoading?: boolean;
   onOpenFolder: () => void;
   onOpenFile: (path: string) => void;
@@ -562,37 +563,32 @@ export const SourceControlPanel = React.memo(function SourceControlPanel(props: 
             )}
             {moreMenuOpen && (
               <div
-                className="absolute right-0 top-7 z-40 min-w-[175px] bg-[#252526] border border-[#454545] rounded-[4px] py-1 shadow-[0_6px_20px_rgba(0,0,0,0.6)] text-[12px] text-[#cccccc]"
+                className="absolute right-0 top-7 z-40 min-w-[240px] max-w-[380px] bg-[#252526] border border-[#454545] rounded-[4px] py-1 shadow-[0_6px_20px_rgba(0,0,0,0.6)] text-[12px] text-[#cccccc]"
                 onClick={() => setMoreMenuOpen(false)}
               >
-                {props.onPull && (
-                  <div
-                    className="flex items-center gap-2 px-3 py-1.5 cursor-pointer hover:bg-[#04395e] hover:text-white"
-                    onClick={props.onPull}
-                  >
-                    <ArrowDown size={13} strokeWidth={1.75} />
-                    <span>拉取 (Pull)</span>
-                  </div>
+                {props.menuEntries?.map((entry, index) =>
+                  entry.kind === "separator" ? (
+                    <div key={`separator-${index}`} className="my-1 h-[1px] bg-[#3c3c3c]" />
+                  ) : (
+                    <div
+                      key={entry.id}
+                      role="menuitem"
+                      aria-disabled={!!entry.disabledReason}
+                      title={entry.disabledReason}
+                      className={`flex items-center gap-2 px-3 py-1.5 ${
+                        entry.disabledReason
+                          ? "cursor-default text-[#868686]"
+                          : "cursor-pointer hover:bg-[#04395e] hover:text-white"
+                      }`}
+                      onClick={() => {
+                        if (!entry.disabledReason) props.onMenuCommand?.(entry.id);
+                      }}
+                    >
+                      <span className="truncate">{entry.title}</span>
+                    </div>
+                  ),
                 )}
-                {props.onPush && (
-                  <div
-                    className="flex items-center gap-2 px-3 py-1.5 cursor-pointer hover:bg-[#04395e] hover:text-white"
-                    onClick={props.onPush}
-                  >
-                    <ArrowUp size={13} strokeWidth={1.75} />
-                    <span>推送 (Push)</span>
-                  </div>
-                )}
-                {props.onFetch && (
-                  <div
-                    className="flex items-center gap-2 px-3 py-1.5 cursor-pointer hover:bg-[#04395e] hover:text-white"
-                    onClick={props.onFetch}
-                  >
-                    <RefreshCw size={13} strokeWidth={1.75} />
-                    <span>抓取 (Fetch All)</span>
-                  </div>
-                )}
-                <div className="h-[1px] bg-[#3c3c3c] my-1" />
+                <div className="my-1 h-[1px] bg-[#3c3c3c]" />
                 <div
                   className="flex items-center gap-2 px-3 py-1.5 cursor-pointer text-[#f14c4c] hover:bg-[#04395e] hover:text-[#ff7070]"
                   onClick={() => {
@@ -631,8 +627,9 @@ export const SourceControlPanel = React.memo(function SourceControlPanel(props: 
         ahead={status.ahead}
         behind={status.behind}
         onPush={props.onPush}
-        onSync={props.onSync ? () => void props.onSync!() : undefined}
         syncLoading={props.syncLoading}
+        menuEntries={props.commitMenuEntries}
+        onMenuCommand={props.onMenuCommand}
       />
 
       {props.syncLoading && <div className="mx-3 mb-2 flex items-center justify-between text-xs text-[#9d9d9d]"><span>正在执行 Git 操作…</span><button type="button" className="text-[#4daafc]" onClick={props.onCancelOperation}>取消操作</button></div>}

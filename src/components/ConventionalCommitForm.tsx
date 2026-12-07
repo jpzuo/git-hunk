@@ -4,6 +4,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Check, Loader2 } from "lucide-react";
+import type { MenuEntry } from "../commands/menus";
 
 export interface CommitTypeOption {
   value: string;
@@ -166,8 +167,10 @@ interface Props {
   ahead?: number;
   behind?: number;
   onPush?: () => void | Promise<void>;
-  onSync?: () => void;
   syncLoading?: boolean;
+  /** 「更多提交操作」菜单：与命令面板共用同一份命令定义。 */
+  menuEntries?: MenuEntry[];
+  onMenuCommand?: (id: string) => void;
 }
 
 const inputCls =
@@ -190,8 +193,9 @@ export const ConventionalCommitForm = React.memo(
     ahead = 0,
     behind: _behind = 0,
     onPush,
-    onSync: _onSync,
     syncLoading = false,
+    menuEntries,
+    onMenuCommand,
   }: Props) {
     const initial = useRef(
       initialMessage.match(
@@ -220,6 +224,7 @@ export const ConventionalCommitForm = React.memo(
     }, [branch]);
 
     const [showMore, setShowMore] = useState(false);
+    const [menuOpen, setMenuOpen] = useState(false);
     const [pushLoading, setPushLoading] = useState(false);
     const [committing, setCommitting] = useState(false);
     const [submissionError, setSubmissionError] = useState<string | null>(null);
@@ -472,15 +477,49 @@ export const ConventionalCommitForm = React.memo(
                         : "提交"}
             </span>
           </button>
-          {needsPublish && stagedCount > 0 && (
-            <button
-              type="button"
-              disabled={pushLoading || !canPublish || !onPush}
-              className="mt-1 w-full rounded border border-[#454545] px-2 py-1 text-xs text-[#cccccc] hover:bg-[#333333] disabled:opacity-40"
-              onClick={() => void handlePushOnly()}
-            >
-              {pushLoading ? "发布中…" : "发布分支"}
-            </button>
+          {menuEntries && menuEntries.length > 0 && (
+            <div className="relative mt-1">
+              <button
+                type="button"
+                className="inline-flex w-full items-center justify-center gap-1 rounded-[2px] border-none bg-transparent px-1.5 py-0.5 text-[11px] text-[#868686] transition-colors hover:bg-[#2a2d2e] hover:text-[#cccccc]"
+                aria-haspopup="menu"
+                aria-expanded={menuOpen}
+                onClick={() => setMenuOpen((open) => !open)}
+              >
+                <ChevronDown size={11} strokeWidth={2} />
+                <span>更多提交操作</span>
+              </button>
+              {menuOpen && (
+                <>
+                  <div className="fixed inset-0 z-30" onClick={() => setMenuOpen(false)} />
+                  <div
+                    role="menu"
+                    className="absolute bottom-full left-0 z-40 mb-1 w-full min-w-[220px] rounded-[4px] border border-[#454545] bg-[#252526] py-1 text-[12px] text-[#cccccc] shadow-[0_6px_20px_rgba(0,0,0,0.6)]"
+                  >
+                    {menuEntries.map((entry, index) =>
+                      entry.kind === "separator" ? (
+                        <div key={`separator-${index}`} className="my-1 h-[1px] bg-[#3c3c3c]" />
+                      ) : (
+                        <button
+                          key={entry.id}
+                          type="button"
+                          role="menuitem"
+                          disabled={!!entry.disabledReason}
+                          title={entry.disabledReason}
+                          className="block w-full cursor-pointer truncate border-none bg-transparent px-3 py-1.5 text-left text-[12px] text-[#cccccc] hover:bg-[#04395e] hover:text-white disabled:cursor-default disabled:text-[#868686]"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            onMenuCommand?.(entry.id);
+                          }}
+                        >
+                          {entry.title}
+                        </button>
+                      ),
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
           )}
         </div>
       </div>

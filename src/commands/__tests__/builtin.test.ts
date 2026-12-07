@@ -17,6 +17,8 @@ vi.mock("../confirmation", () => ({ confirmGitCommand }));
 
 import type { RepoStatus } from "../../types";
 import { buildCommands } from "../builtin";
+import { buildKeybindingHints, keybindings } from "../keybindings";
+import { buildMenuEntries } from "../menus";
 import { CommandRegistry, matchCommands, type CommandContext } from "../registry";
 
 function setup() {
@@ -45,6 +47,11 @@ function setup() {
     openUpdaterDialog: vi.fn(),
     openRemoteWorkflow: vi.fn(),
     publishBranch: vi.fn(async () => {}),
+    syncChanges: vi.fn(async () => {}),
+    pullChanges: vi.fn(async () => {}),
+    pushChanges: vi.fn(async () => {}),
+    pushForce: vi.fn(async () => {}),
+    fetchChanges: vi.fn(async () => {}),
   };
   return { registry, ctx };
 }
@@ -119,12 +126,18 @@ describe("fetch scope and pruning", () => {
     ["git.fetch", false, false],
     ["git.fetchPrune", false, true],
     ["git.fetchAll", true, false],
-  ] as const)("%s uses its stated options", async (id, all, prune) => {
+  ] as const)("%s asks the injected action layer for its stated options", async (id, all, prune) => {
     const { registry, ctx } = setup();
     await registry.execute(id, ctx);
-    expect(api.fetch).toHaveBeenCalledExactlyOnceWith(undefined, { all, prune });
-    expect(ctx.refresh).toHaveBeenCalledOnce();
-    expect(ctx.reloadHistory).toHaveBeenCalledOnce();
+    // 范围与修剪由动作层负责落地，命令只声明意图，避免两处各写一份参数。
+    expect(ctx.fetchChanges).toHaveBeenCalledExactlyOnceWith({ all, prune });
+    expect(api.fetch).not.toHaveBeenCalled();
+  });
+
+  it("refuses to run when the action layer is unavailable", async () => {
+    const { registry, ctx } = setup();
+    await expect(registry.execute("git.fetch", { ...ctx, fetchChanges: undefined }))
+      .rejects.toThrow("当前无法执行抓取");
   });
 });
 
@@ -262,5 +275,61 @@ describe("Git command availability", () => {
     await expect(registry.execute("git.commitStagedAmend", ctx)).rejects.toThrow("当前 Git 操作");
     expect(ctx.revalidate).toHaveBeenCalledTimes(2);
     expect(api.amend).not.toHaveBeenCalled();
+  });
+});
+
+describe("keybinding backfill and menus", () => {
+  it("only binds accelerators to registered commands, with no duplicate keys", () => {
+    const { registry } = setup();
+    const keys: string[] = [];
+    for (const binding of keybindings) {
+      expect(registry.get(binding.id), `${binding.id} 未注册`).toBeDefined();
+      for (const key of binding.keys) {
+        expect(keys, `${key} 被重复绑定`).not.toContain(key);
+        keys.push(key);
+      }
+    }
+  });
+
+  it("derives every displayed hint from the binding table", () => {
+    const { registry } = setup();
+    const hints = buildKeybindingHints();
+    for (const command of registry.all()) {
+      const expected = hints.get(command.id);
+      expect(command.keybindingHint).toBe(expected);
+    }
+    // 表里没有命令却声称自己是表里的命令时，说明 hint 又被手写回去了。
+    for (const command of registry.all()) {
+      if (command.keybindingHint) expect(hints.has(command.id)).toBe(true);
+    }
+  });
+
+  it("builds the SCM menu from the same command definitions", () => {
+    const { registry, ctx } = setup();
+    const entries = buildMenuEntries(registry, ctx, "scm");
+    const ids = entries.flatMap((entry) => (entry.kind === "command" ? [entry.id] : []));
+    expect(ids).toContain("git.sync");
+    expect(ids).toContain("git.push");
+    expect(ids).toContain("git.fetch");
+    expect(ids).not.toContain("git.commit");
+    for (const id of ids) expect(registry.get(id), `${id} 未注册`).toBeDefined();
+  });
+
+  it("builds the commit menu and collapses separators", () => {
+    const { registry, ctx } = setup();
+    const entries = buildMenuEntries(registry, ctx, "commit");
+    expect(entries[0].kind).toBe("command");
+    expect(entries[entries.length - 1].kind).toBe("command");
+    for (let index = 1; index < entries.length; index += 1) {
+      expect(entries[index].kind === "separator" && entries[index - 1].kind === "separator").toBe(false);
+    }
+  });
+
+  it("reports the disabled reason on menu entries", () => {
+    const { registry, ctx } = setup();
+    ctx.status = { ...ctx.status!, staged: [] };
+    const entries = buildMenuEntries(registry, ctx, "commit");
+    const commit = entries.find((entry) => entry.kind === "command" && entry.id === "git.commit");
+    expect(commit?.kind === "command" && commit.disabledReason).toContain("暂存区为空");
   });
 });

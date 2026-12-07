@@ -185,7 +185,8 @@ export function createApi(workspace: string | null) {
       call<void>("repo_clean_untracked_paths", { paths }),
     discardAllUnstaged: () => call<SyncResult>("repo_discard_all_unstaged"),
     unstageAll: () => call<SyncResult>("repo_unstage_all"),
-    sync: () => call<SyncResult>("repo_sync"),
+    sync: (strategy?: PullStrategy) =>
+      call<SyncResult>("repo_sync", { strategy: strategy ?? null }),
     addToGitignore: (pattern: string) =>
       call<void>("repo_add_to_gitignore", { pattern }),
 
