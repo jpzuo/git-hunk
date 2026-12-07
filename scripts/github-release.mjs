@@ -79,26 +79,42 @@ function downloadUrl(webRoot, releaseTag, name) {
   return `${webRoot}/${repository}/releases/download/${releaseTag}/${encodeURIComponent(name)}`;
 }
 
-/** 用 HTTP Range 请求确认地址真的能下载到字节（GitHub 支持 Range，不必拉整个安装包）。 */
-async function assertReachable(url, label) {
-  let response;
-  try {
-    response = await fetch(url, {
-      method: "GET",
-      redirect: "follow",
-      headers: { Range: "bytes=0-0" },
-      signal: AbortSignal.timeout(60_000),
-    });
-  } catch (error) {
-    // 连接失败同样意味着用户下载不到，必须当成发布前错误，而不是留到发布后。
-    throw new Error(`${label} 下载地址不可用（请求失败：${error.message}）：${url}`);
+/**
+ * 用 HTTP Range 请求确认地址真的能下载到字节（GitHub 支持 Range，不必拉整个安装包）。
+ *
+ * 只在 Release **已转正式**之后调用：草稿期间正式标签地址本来就不存在。
+ * 刚发布时 CDN 可能还没就绪，所以默认重试几次，避免把瞬时 404 当成真故障。
+ */
+async function assertReachable(url, label, { attempts = 4, delayMs = 3000 } = {}) {
+  let lastError;
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    let response;
+    try {
+      response = await fetch(url, {
+        method: "GET",
+        redirect: "follow",
+        headers: { Range: "bytes=0-0" },
+        signal: AbortSignal.timeout(60_000),
+      });
+    } catch (error) {
+      // 连接失败同样意味着用户下载不到，重试后仍然失败就抛出。
+      lastError = new Error(`${label} 下载地址不可用（请求失败：${error.message}）：${url}`);
+      if (attempt < attempts) {
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        continue;
+      }
+      throw lastError;
+    }
+    // 200 / 206 都算可达；3xx 已被 follow 消解。
+    if (response.status < 400) {
+      await response.body?.cancel();
+      return response.status;
+    }
+    await response.body?.cancel();
+    lastError = new Error(`${label} 下载地址不可用（HTTP ${response.status}）：${url}`);
+    if (attempt < attempts) await new Promise((resolve) => setTimeout(resolve, delayMs));
   }
-  // 200 / 206 都算可达；3xx 已被 follow 消解。
-  if (response.status >= 400) {
-    throw new Error(`${label} 下载地址不可用（HTTP ${response.status}）：${url}`);
-  }
-  await response.body?.cancel();
-  return response.status;
+  throw lastError;
 }
 
 /** 读取并校验单个平台的签名，返回 latest.json 里该平台的条目；不合法时抛错。 */
@@ -254,14 +270,9 @@ async function publish() {
     }
   }
 
-  // 发布**前**先确认每个地址真的能下载：把草稿转正式之前就失败，比发布后
-  // 让所有用户撞 404 要便宜得多。
-  if (process.env.SKIP_UPDATE_URL_PROBE !== "1") {
-    for (const [platform, entry] of Object.entries(platforms)) {
-      const status = await assertReachable(entry.url, platform);
-      console.log(`更新地址可达 ${platform}：HTTP ${status}`);
-    }
-  }
+  // 注意：此刻 Release 还是**草稿**，而正式标签地址
+  // (`releases/download/<tag>/<name>`) 只有在转正式之后才存在 ——
+  // 在草稿状态下探测必然 404。所以这里不能做网络探测，只在发布后校验。
 
   const feed = JSON.stringify(
     { version: releaseTag.slice(1), notes: release.body || "", pub_date: new Date().toISOString(), platforms },
@@ -294,6 +305,28 @@ async function publish() {
     method: "PATCH",
     body: { draft: false, make_latest: isPrerelease || hasNewerStable ? "false" : "true" },
   });
+
+  // 转正式**之后**才能探测：这时下载地址才真实存在，404 才代表真问题。
+  // 探测失败不回滚已发布的 Release（回滚会让用户拿到更旧版本），
+  // 但必须让作业失败，以便立刻用 repair-feed 或人工介入。
+  if (process.env.SKIP_UPDATE_URL_PROBE !== "1") {
+    const bad = [];
+    for (const [platform, entry] of Object.entries(platforms)) {
+      try {
+        const status = await assertReachable(entry.url, platform);
+        console.log(`更新地址可达 ${platform}：HTTP ${status}`);
+      } catch (error) {
+        bad.push(error.message);
+      }
+    }
+    if (bad.length) {
+      throw new Error(
+        `Release ${releaseTag} 已发布，但以下更新地址不可用：\n${bad.join("\n")}\n` +
+          `请用 repair-feed ${releaseTag} 修复清单。`,
+      );
+    }
+  }
+
   const published = Object.keys(platforms).join("、");
   summary(`已发布 ${releaseTag}，更新签名齐全的平台：${published}。${release.html_url}`);
 }

@@ -59,6 +59,8 @@ function buildAssets({ windows = true, linux = true, mac = true } = {}) {
 function startFakeApi(assets, { tag = "v0.3.0", draft = true } = {}) {
   const uploads = [];
   const patches = [];
+  // 已「转正式」的标签集合：模拟真实 GitHub —— 草稿期间正式标签地址不可下载。
+  const published = new Set(draft ? [] : [tag]);
   const server = createServer((req, res) => {
     const url = new URL(req.url, "http://127.0.0.1");
     const send = (code, body, type = "application/json") => {
@@ -86,6 +88,9 @@ function startFakeApi(assets, { tag = "v0.3.0", draft = true } = {}) {
       const [tag, name] = rest.split("/");
       // 只有正式标签下的地址才真实存在；草稿的 untagged-* 地址一律 404（复刻真实行为）。
       if (!tag || !name || tag.startsWith("untagged-")) return send(404, { message: "Not Found" });
+      // 真实 GitHub 上，草稿 Release 的正式标签地址同样不存在；只有转正式后才可下载。
+      // 这正是「发布前探测」必然 404 的原因，模拟器必须复刻，否则测不出来。
+      if (published.has(tag) === false && draft) return send(404, { message: "Not Found" });
       const exists = assets.some((item) => item.name === decodeURIComponent(name));
       if (!exists) return send(404, { message: "Not Found" });
       res.writeHead(206, { "Content-Type": "application/octet-stream", "Content-Range": "bytes 0-0/1024" });
@@ -130,8 +135,11 @@ function startFakeApi(assets, { tag = "v0.3.0", draft = true } = {}) {
       let body = "";
       req.on("data", (chunk) => (body += chunk));
       req.on("end", () => {
-        patches.push(JSON.parse(body));
-        send(200, { id: RELEASE_ID, tag_name: "v0.3.0", draft: false, prerelease: false });
+        const patch = JSON.parse(body);
+        patches.push(patch);
+        // 转为正式后，正式标签地址才开始可下载。
+        if (patch.draft === false) published.add(tag);
+        send(200, { id: RELEASE_ID, tag_name: tag, draft: patch.draft ?? draft, prerelease: false });
       });
       return;
     }
@@ -265,10 +273,21 @@ await scenario("清单不得引用草稿临时地址", {}, true, ({ feed }) => {
   if (JSON.stringify(feed).includes("untagged-")) bad("清单仍然引用了草稿临时地址");
   else ok("清单未引用草稿临时地址");
 });
-// 用一个一定连不上的站点根，验证连接失败也会在发布前被拦下。
-await scenario("连接失败也算不可达", {}, false, ({ result }) => {
+// 关键回归：草稿状态下正式标签地址**必然** 404（真实 GitHub 就是这么行为）。
+// 因此可达性探测只能在转正式之后做；在发布前探测会让每次发版都失败。
+await scenario("草稿阶段不做可达性探测，发布后探测通过", {}, true, ({ result, patches }) => {
   const text = `${result.stdout}${result.stderr}`;
-  if (/不可用/.test(text)) ok("连接失败被拦下");
+  if (/不可用/.test(text)) bad(`发布被地址探测误拦：${text.slice(0, 300)}`);
+  else ok("发布未被误拦");
+  if (!patches.some((patch) => patch.draft === false)) bad("没有转为正式 Release");
+  else ok("已转为正式 Release");
+  if (/更新地址可达 windows-x86_64/.test(text)) ok("转正式后探测到地址可达");
+  else bad(`转正式后未探测可达性：${text.slice(0, 300)}`);
+});
+// 用一个一定连不上的站点根，验证发布后探测失败会让作业明确失败。
+await scenario("发布后地址不可达必须报错", {}, false, ({ result }) => {
+  const text = `${result.stdout}${result.stderr}`;
+  if (/不可用/.test(text) && /repair-feed/.test(text)) ok("连接失败被拦下并提示 repair-feed");
   else bad(`连接失败未被拦下：${text.slice(0, 300)}`);
 }, { GITHUB_WEB_URL: "http://127.0.0.1:59999" });
 

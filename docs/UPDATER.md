@@ -105,18 +105,28 @@ pnpm verify:release
 2. 三平台齐全 → 成功，`latest.json` 含三个平台；
 3. Windows 缺失 → 明确失败并指出缺少哪个平台；
 4. 清单里的下载地址一律是**正式标签**下的稳定地址（不得出现 `untagged-…`）；
-5. 站点根不可达时，发布前探测会明确失败，而不是发布一份 404 清单；
-6. `repair-feed` 能就地重写已发布版本的 `latest.json`。
+5. 草稿阶段**不做**可达性探测，转正式后探测通过；
+6. 发布后地址不可达时作业明确失败，并提示用 `repair-feed` 修复；
+7. `repair-feed` 能就地重写已发布版本的 `latest.json`。
 
 ### 更新清单里的地址为什么必须用标签拼
 
 产物是先上传到**草稿** Release 的，此时 GitHub 返回的 `browser_download_url` 形如
 `releases/download/untagged-xxxx/<name>`。草稿转正式后这些地址**全部失效（HTTP 404）**，
-而 GitHub 不会回头重写。因此 `publish()` 一律用「正式标签 + 资产名」现算地址，并在转正式
-之前用 HTTP Range 探测确认真的能下载到字节。
+而 GitHub 不会回头重写。因此 `publish()` 一律用「正式标签 + 资产名」现算地址。
 
 > 历史问题：0.2.1–0.2.3 的 `latest.json` 都写了草稿临时地址，用户点「安装更新」必然报
 > `Download request failed with status: 404 Not Found`。
+
+### 可达性探测只能放在发布之后
+
+正式标签地址 `releases/download/<tag>/<name>` **只有在 Release 转为正式后才存在**；
+草稿期间访问同样是 404。所以探测必须排在 `PATCH { draft: false }` 之后，
+并在发布前阶段跳过——否则每次发版都会被自己的探测拦死。
+
+发布后探测带了重试（默认 4 次、每次间隔 3 秒），用来吸收刚发布时 CDN 尚未就绪的瞬时 404。
+探测失败**不回滚**已发布的 Release（回滚会让用户拿到更旧的版本），但会让作业失败，
+此时用 `repair-feed` 修复清单即可。
 
 ### 修复已发布版本的更新清单（历史数据）
 
