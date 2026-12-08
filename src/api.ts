@@ -415,8 +415,8 @@ export function createApi(workspace: string | null) {
     runScript: (request: ScriptItem) =>
       call<ScriptRunSession>("repo_run_script", { request }),
     stopScript: (runId: string) => call<void>("repo_stop_script", { runId }),
-    listRunningScripts: () =>
-      call<ScriptRunSession[]>("repo_list_running_scripts"),
+    listRunningScripts: (workspace?: string) =>
+      call<ScriptRunSession[]>("repo_list_running_scripts", { workspace: workspace ?? null }),
 
     // ---------------- 自动更新 ----------------
     checkUpdate: () => call<UpdateInfo | null>("update_check"),

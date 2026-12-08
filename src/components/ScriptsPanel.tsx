@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { IconButton } from "./IconButton";
+import { sameWorkspace } from "../utils/workspaceIdentity";
 import type { ScriptGroup, ScriptItem, ScriptRunRecord } from "../types";
 
 interface Props {
@@ -68,12 +69,15 @@ export const ScriptsPanel = React.memo(function ScriptsPanel({
   const activeRunByScriptId = useMemo(() => {
     const map = new Map<string, ScriptRunRecord>();
     for (const r of runs) {
-      if (r.status === "running") {
-        map.set(r.script.id, r);
-      }
+      // 只认同当前工作区的运行实例：同一项目的不同 worktree 会生成**相同**
+      // 的 script id，不过滤就会把别人的 dev server 显示成本工作区的运行中，
+      // 点停止时还会停错进程。
+      if (r.status !== "running") continue;
+      if (r.workspace && workdir && !sameWorkspace(r.workspace, workdir)) continue;
+      map.set(r.script.id, r);
     }
     return map;
-  }, [runs]);
+  }, [runs, workdir]);
 
   const filteredGroups = useMemo(() => {
     const q = filterText.trim().toLowerCase();

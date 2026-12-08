@@ -222,3 +222,55 @@ fn state_no_lock_inversion_stress() {
             .expect("并发工作区与 Catalog 查询发生死锁或严重卡顿");
     }
 }
+
+/// 同一目录的等价写法只能登记成一个工作区。
+///
+/// 否则关闭其中一个时，`retain(normalize(k) != norm)` 会把两条都删掉，
+/// 连带把两个「工作区」名下的脚本进程一起终止 —— 也就是用户看到的
+/// 「关掉一个，所有 dev server 都停了」。
+#[test]
+fn equivalent_path_spellings_register_one_workspace() {
+    let dir = tempdir("dup-spelling");
+    let repo = init_repo(&dir, "Dup");
+    let path = workdir(&repo).to_string_lossy().replace('\\', "/");
+
+    let state = AppState::new_with_catalog(Default::default(), None);
+    state
+        .open_workspace(path.clone(), Repository::open(&dir).unwrap())
+        .unwrap();
+    // 用带尾斜杠的等价写法再打开一次。
+    state
+        .open_workspace(format!("{path}/"), Repository::open(&dir).unwrap())
+        .unwrap();
+
+    assert_eq!(
+        state.get_open_paths().len(),
+        1,
+        "等价路径不应登记成两个工作区"
+    );
+
+    // 换成另一种写法关闭，也必须精确命中这一条。
+    let next = state.close_workspace(&format!("{path}/")).unwrap();
+    assert!(next.is_none(), "关闭后不应还有活跃工作区");
+    assert!(state.get_open_paths().is_empty());
+}
+
+/// 真正不同的目录仍然要保持两个独立工作区，避免上面的规范化把正常场景合并。
+#[test]
+fn distinct_directories_stay_separate_workspaces() {
+    let dir_a = tempdir("sep-a");
+    let dir_b = tempdir("sep-b");
+    let repo_a = init_repo(&dir_a, "A");
+    let repo_b = init_repo(&dir_b, "B");
+    let path_a = workdir(&repo_a).to_string_lossy().replace('\\', "/");
+    let path_b = workdir(&repo_b).to_string_lossy().replace('\\', "/");
+
+    let state = AppState::new_with_catalog(Default::default(), None);
+    state.open_workspace(path_a.clone(), repo_a).unwrap();
+    state.open_workspace(path_b.clone(), repo_b).unwrap();
+    assert_eq!(state.get_open_paths().len(), 2);
+
+    // 关闭 b 不能影响 a。
+    state.close_workspace(&path_b).unwrap();
+    assert_eq!(state.get_open_paths(), vec![path_a]);
+}

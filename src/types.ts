@@ -446,6 +446,8 @@ export interface ScriptGroup {
 
 export interface ScriptRunSession {
   run_id: string;
+  /** 该运行实例所属工作区（规范化路径）。 */
+  workspace: string;
   workdir: string;
   script_id: string;
   name: string;
@@ -458,12 +460,14 @@ export interface ScriptRunSession {
 
 export interface ScriptOutputEvent {
   run_id: string;
+  workspace: string;
   stream: "stdout" | "stderr" | string;
   chunk: string;
 }
 
 export interface ScriptExitEvent {
   run_id: string;
+  workspace: string;
   exit_code: number | null;
   success: boolean;
   stopped_by_user: boolean;
@@ -479,6 +483,8 @@ export interface ScriptLogLine {
 
 export interface ScriptRunRecord {
   run_id: string;
+  /** 所属工作区；用于把运行实例限定在它真正归属的工作区内。 */
+  workspace: string;
   workdir: string;
   script: ScriptItem;
   status: ScriptRunStatus;

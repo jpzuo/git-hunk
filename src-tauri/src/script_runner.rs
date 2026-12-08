@@ -22,6 +22,12 @@ pub struct RunScriptRequest {
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct ScriptRunSession {
     pub run_id: String,
+    /// 登记该脚本时的工作区键（规范化路径）。
+    ///
+    /// 同一项目可以开多个工作区（worktree），同一个 `pnpm dev` 脚本在两边会得到
+    /// **相同的 script id**。只有这个字段能回答「这个进程属于谁」，
+    /// 停止与过滤都必须以它为准，不能靠脚本 id 或路径前缀猜。
+    pub workspace: String,
     pub workdir: String,
     pub script_id: String,
     pub name: String,
@@ -35,6 +41,8 @@ pub struct ScriptRunSession {
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct ScriptOutputEvent {
     pub run_id: String,
+    /// 冗余携带，让前端在首次见到未知 run 时也能正确归属到工作区。
+    pub workspace: String,
     pub stream: String,
     pub chunk: String,
 }
@@ -42,6 +50,7 @@ pub struct ScriptOutputEvent {
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct ScriptExitEvent {
     pub run_id: String,
+    pub workspace: String,
     pub exit_code: Option<i32>,
     pub success: bool,
     pub stopped_by_user: bool,
@@ -131,6 +140,7 @@ pub(crate) fn decode_utf8_streaming(pending: &mut Vec<u8>, incoming: &[u8]) -> S
 fn spawn_output_reader<R: Read + Send + 'static>(
     app: AppHandle,
     run_id: String,
+    workspace: String,
     stream_name: &'static str,
     mut reader: R,
 ) {
@@ -180,6 +190,7 @@ fn spawn_output_reader<R: Read + Send + 'static>(
                 "script://output",
                 ScriptOutputEvent {
                     run_id: run_id.clone(),
+                    workspace: workspace.clone(),
                     stream: stream_name.to_string(),
                     chunk,
                 },
@@ -211,6 +222,23 @@ fn spawn_output_reader<R: Read + Send + 'static>(
     });
 }
 
+/// 选出要终止的进程，并就地标记为「用户主动停止」。
+///
+/// 抽成纯函数是为了能在不真正杀进程的前提下测「只命中目标工作区」这条约束。
+fn select_targets(
+    processes: &HashMap<String, RunningProcess>,
+    predicate: impl Fn(&RunningProcess) -> bool,
+) -> Vec<u32> {
+    processes
+        .values()
+        .filter(|entry| predicate(entry))
+        .map(|entry| {
+            entry.stopped_by_user.store(true, Ordering::SeqCst);
+            entry.pid
+        })
+        .collect()
+}
+
 impl ScriptRunnerManager {
     pub fn list_running(&self) -> Vec<ScriptRunSession> {
         let Ok(guard) = self.processes.lock() else {
@@ -224,6 +252,7 @@ impl ScriptRunnerManager {
     pub fn start_script(
         &self,
         app: AppHandle,
+        workspace: &str,
         workdir: &Path,
         req: RunScriptRequest,
     ) -> AppResult<ScriptRunSession> {
@@ -249,8 +278,10 @@ impl ScriptRunnerManager {
         let stderr = child.stderr.take();
 
         let workdir_str = workdir.to_string_lossy().replace('\\', "/");
+        let workspace_key = crate::catalog::normalize_path(workspace);
         let session = ScriptRunSession {
             run_id: run_id.clone(),
+            workspace: workspace_key.clone(),
             workdir: workdir_str,
             script_id: req.script_id,
             name: req.name,
@@ -278,14 +309,15 @@ impl ScriptRunnerManager {
         }
 
         if let Some(out) = stdout {
-            spawn_output_reader(app.clone(), run_id.clone(), "stdout", out);
+            spawn_output_reader(app.clone(), run_id.clone(), workspace_key.clone(), "stdout", out);
         }
         if let Some(err) = stderr {
-            spawn_output_reader(app.clone(), run_id.clone(), "stderr", err);
+            spawn_output_reader(app.clone(), run_id.clone(), workspace_key.clone(), "stderr", err);
         }
 
         let map_arc = self.processes.clone();
         let wait_run_id = run_id.clone();
+        let wait_workspace = workspace_key.clone();
         std::thread::spawn(move || {
             let status = child.wait().ok();
             let exit_code = status.and_then(|s| s.code());
@@ -300,6 +332,7 @@ impl ScriptRunnerManager {
                 "script://exit",
                 ScriptExitEvent {
                     run_id: wait_run_id,
+                    workspace: wait_workspace,
                     exit_code,
                     success,
                     stopped_by_user,
@@ -329,24 +362,37 @@ impl ScriptRunnerManager {
         Ok(())
     }
 
-    pub fn stop_for_workdir(&self, workdir_str: &str) {
-        let norm = crate::catalog::normalize_path(workdir_str);
-        let pids: Vec<u32> = {
+    /// 停止某个工作区名下的脚本，返回被终止的进程数。
+    ///
+    /// 只按 session.workspace **精确相等**匹配：同一项目的不同 worktree 共用
+    /// 同一套脚本 id，任何「像前缀/像子路径」的模糊比较都会误伤其它工作区。
+    pub fn stop_for_workdir(&self, workspace: &str) -> usize {
+        let key = crate::catalog::normalize_path(workspace);
+        let pids = {
             let Ok(guard) = self.processes.lock() else {
-                return;
+                return 0;
             };
-            guard
-                .values()
-                .filter(|p| crate::catalog::normalize_path(&p.session.workdir) == norm)
-                .map(|p| {
-                    p.stopped_by_user.store(true, Ordering::SeqCst);
-                    p.pid
-                })
-                .collect()
+            select_targets(&guard, |entry| entry.session.workspace == key)
         };
-        for pid in pids {
-            kill_process_tree(pid);
+        for pid in &pids {
+            kill_process_tree(*pid);
         }
+        pids.len()
+    }
+
+    /// 某个工作区当前在跑的会话（供 UI 对账，避免跨工作区看到别人的运行实例）。
+    pub fn list_running_for(&self, workspace: &str) -> Vec<ScriptRunSession> {
+        let key = crate::catalog::normalize_path(workspace);
+        let Ok(guard) = self.processes.lock() else {
+            return Vec::new();
+        };
+        let mut list: Vec<ScriptRunSession> = guard
+            .values()
+            .filter(|entry| entry.session.workspace == key)
+            .map(|entry| entry.session.clone())
+            .collect();
+        list.sort_by_key(|session| session.started_at);
+        list
     }
 
     pub fn stop_all(&self) {
@@ -401,5 +447,88 @@ pub fn build_shell_command(command_line: &str, cwd: &Path) -> Command {
             .stderr(Stdio::piped())
             .process_group(0);
         cmd
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicBool;
+
+    fn entry(run_id: &str, workspace: &str, pid: u32) -> (String, RunningProcess) {
+        (
+            run_id.to_string(),
+            RunningProcess {
+                pid,
+                session: ScriptRunSession {
+                    run_id: run_id.to_string(),
+                    workspace: workspace.to_string(),
+                    workdir: workspace.to_string(),
+                    script_id: "pnpm:.::package.json:dev".into(),
+                    name: "dev".into(),
+                    cwd: ".".into(),
+                    display_command: "pnpm dev".into(),
+                    status: "running".into(),
+                    exit_code: None,
+                    started_at: 0,
+                },
+                stopped_by_user: Arc::new(AtomicBool::new(false)),
+            },
+        )
+    }
+
+    /// 同一项目的两个 worktree 共用同一个脚本 id，停止其一绝不能命中另一个。
+    #[test]
+    fn stopping_one_workspace_never_targets_another() {
+        let processes: HashMap<String, RunningProcess> = [
+            entry("run-1", "e:/proj", 101),
+            entry("run-2", "e:/proj-feature", 102),
+        ]
+        .into_iter()
+        .collect();
+
+        let targets = select_targets(&processes, |item| item.session.workspace == "e:/proj");
+        assert_eq!(targets, vec![101]);
+        // 另一个工作区的进程必须仍未被标记为「用户停止」。
+        assert!(
+            !processes["run-2"]
+                .stopped_by_user
+                .load(Ordering::SeqCst)
+        );
+    }
+
+    /// 相同的 script_id 不代表同一个运行实例：停止只能按 run_id 精确命中。
+    #[test]
+    fn stopping_by_run_id_is_exact() {
+        let processes: HashMap<String, RunningProcess> = [
+            entry("run-1", "e:/proj", 201),
+            entry("run-2", "e:/proj-feature", 202),
+        ]
+        .into_iter()
+        .collect();
+
+        let targets = select_targets(&processes, |item| item.session.run_id == "run-2");
+        assert_eq!(targets, vec![202]);
+    }
+
+    /// 路径写法不同但指向同一工作区时，规范化后应命中同一条记录。
+    #[test]
+    fn workspace_keys_are_normalized_before_comparison() {
+        let processes: HashMap<String, RunningProcess> =
+            [entry("run-1", &crate::catalog::normalize_path("E:\\Proj\\"), 301)]
+                .into_iter()
+                .collect();
+
+        let key = crate::catalog::normalize_path("e:/proj");
+        let targets = select_targets(&processes, |item| item.session.workspace == key);
+        assert_eq!(targets, vec![301]);
+    }
+
+    /// 会话必须能回答「属于哪个工作区」。
+    #[test]
+    fn sessions_carry_their_workspace() {
+        let (_id, item) = entry("run-9", "e:/repo", 401);
+        assert_eq!(item.session.workspace, "e:/repo");
+        assert_eq!(item.session.script_id, "pnpm:.::package.json:dev");
     }
 }

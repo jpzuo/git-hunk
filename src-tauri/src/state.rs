@@ -313,14 +313,25 @@ impl AppState {
             .manager
             .lock()
             .map_err(|_| AppError::State("state poisoned".into()))?;
-        if !manager.workspaces.contains_key(&path) {
-            manager.order.push(path.clone());
+        // 等价写法（盘符大小写、`/` 与 `\`、尾斜杠、`\\?\` 前缀）必须复用**已有**
+        // 那条记录，而不是新增一条：否则关闭其中一个时会把两条都当成匹配项删掉，
+        // 连带终止两个「工作区」名下的脚本。保留首次出现时的写法，避免改变
+        // 对外暴露的路径字符串。
+        let norm = normalize_path(&path);
+        let key = manager
+            .workspaces
+            .keys()
+            .find(|existing| normalize_path(existing) == norm)
+            .cloned()
+            .unwrap_or(path);
+        if !manager.workspaces.contains_key(&key) {
+            manager.order.push(key.clone());
         }
         manager.workspaces.insert(
-            path.clone(),
+            key.clone(),
             WorkspaceEntry {
-                name: extract_repo_name(&path),
-                path: path.clone(),
+                name: extract_repo_name(&key),
+                path: key.clone(),
                 repo,
                 branch,
                 detached,
@@ -328,7 +339,7 @@ impl AppState {
                 status_read_at: None,
             },
         );
-        manager.active_path = Some(path);
+        manager.active_path = Some(key);
         Ok(())
     }
 
@@ -520,7 +531,8 @@ impl AppState {
         }
         self.content_searches.close_workspace(raw_path);
         crate::history::close_readers(raw_path);
-        self.script_runner.stop_for_workdir(raw_path);
+        // 只停这个工作区的脚本；其它工作区（含同一项目的其它 worktree）必须继续运行。
+        self.script_runner.stop_for_workdir(&norm);
         Ok(next_active)
     }
 

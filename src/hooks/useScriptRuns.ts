@@ -68,6 +68,7 @@ export function useScriptRuns(
               r.run_id === session.run_id
                 ? {
                     ...r,
+                    workspace: session.workspace,
                     workdir: session.workdir,
                     script,
                     started_at: session.started_at,
@@ -77,6 +78,7 @@ export function useScriptRuns(
           }
           const created: ScriptRunRecord = {
             run_id: session.run_id,
+            workspace: session.workspace,
             workdir: session.workdir,
             script,
             status: "running",
@@ -154,7 +156,7 @@ export function useScriptRuns(
   );
 
   useTauriEvent<ScriptOutputEvent>("script://output", (event) => {
-    const { run_id, stream, chunk } = event.payload;
+    const { run_id, stream, chunk, workspace } = event.payload;
     const safeStream = stream === "stderr" ? "stderr" : "stdout";
     setScriptRuns((prev) => {
       const idx = prev.findIndex((r) => r.run_id === run_id);
@@ -163,6 +165,7 @@ export function useScriptRuns(
         const stub: ScriptRunRecord = appendScriptChunkToRecord(
           {
             run_id,
+            workspace: workspace ?? "",
             workdir: "",
             script: {
               id: run_id,
@@ -196,7 +199,7 @@ export function useScriptRuns(
     });
   });
   useTauriEvent<ScriptExitEvent>("script://exit", (event) => {
-    const { run_id, exit_code, success, stopped_by_user } = event.payload;
+    const { run_id, workspace, exit_code, success, stopped_by_user } = event.payload;
     setScriptRuns((prev) => {
       const nextStatus = stopped_by_user
         ? "stopped"
@@ -239,6 +242,7 @@ export function useScriptRuns(
           ...prev,
           finishRecord({
             run_id,
+            workspace: workspace ?? "",
             workdir: "",
             script: {
               id: run_id,

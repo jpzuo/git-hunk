@@ -28,10 +28,20 @@ import { IconButton } from "./IconButton";
 import { parseAnsiLine, type AnsiSegment } from "../utils/ansi";
 import { filterTerminalNoiseLines, stripAnsiCodes } from "../utils/terminalLogFilter";
 import type { ScriptItem, ScriptRunRecord } from "../types";
+import { sameWorkspace } from "../utils/workspaceIdentity";
+
+/** 工作区路径的最后一段，用于在运行实例标签上区分不同工作区。 */
+function workspaceBasename(path: string): string {
+  const trimmed = path.replace(/[\\/]+$/, "");
+  const parts = trimmed.split(/[\\/]/);
+  return parts[parts.length - 1] || trimmed;
+}
 
 interface Props {
   runs: ScriptRunRecord[];
   activeRunId: string | null;
+  /** 当前工作区；用于标注属于其它工作区的运行实例，避免停止时搞错对象。 */
+  workspace?: string | null;
   onSelectRun: (runId: string) => void;
   onStopRun: (runId: string) => void;
   onRestartRun: (run: ScriptRunRecord) => void;
@@ -63,6 +73,7 @@ function RunStatusDot({ status }: { status: ScriptRunRecord["status"] }) {
 export const ScriptRunnerConsole = React.memo(function ScriptRunnerConsole({
   runs,
   activeRunId,
+  workspace = null,
   onSelectRun,
   onStopRun,
   onRestartRun,
@@ -226,6 +237,14 @@ export const ScriptRunnerConsole = React.memo(function ScriptRunnerConsole({
               >
                 <RunStatusDot status={run.status} />
                 <span className="whitespace-nowrap font-medium">{run.script.name}</span>
+                {run.workspace && workspace && !sameWorkspace(run.workspace, workspace) && (
+                  <span
+                    className="max-w-[120px] shrink-0 truncate rounded-[2px] border border-[#454545] bg-[#252526] px-1 py-px font-mono text-[10px] text-[#9d9d9d]"
+                    title={`属于工作区：${run.workspace}`}
+                  >
+                    {workspaceBasename(run.workspace)}
+                  </span>
+                )}
                 {run.script.cwd !== "." && (
                   <span className="whitespace-nowrap font-mono text-[10px] text-[#868686]">
                     {run.script.cwd}

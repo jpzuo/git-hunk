@@ -3160,6 +3160,7 @@ export default function App() {
                   <ScriptRunnerConsole
                     runs={scriptRuns}
                     activeRunId={activeRunId}
+                    workspace={repoPath}
                     quickScripts={scriptGroups.flatMap((g) => g.scripts)}
                     onSelectRun={setActiveRunId}
                     onStopRun={(runId) => void handleStopRun(runId)}

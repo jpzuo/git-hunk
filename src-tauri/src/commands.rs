@@ -1684,6 +1684,7 @@ pub async fn repo_run_script(
         let app_clone = app.clone();
         app.state::<AppState>().script_runner.start_script(
             app_clone,
+            &workspace,
             &workdir,
             crate::script_runner::RunScriptRequest {
                 script_id: request.id,
@@ -1703,11 +1704,22 @@ pub async fn repo_stop_script(app: tauri::AppHandle, run_id: String) -> AppResul
 }
 
 /// 获取当前正在运行中的所有脚本会话。
+///
+/// 传入 `workspace` 时只返回该工作区的运行实例：同一项目的不同 worktree 共用
+/// 同一套脚本 id，UI 必须按工作区过滤才不会把别人的 dev server 当成自己的。
 #[tauri::command]
 pub async fn repo_list_running_scripts(
     app: tauri::AppHandle,
+    workspace: Option<String>,
 ) -> AppResult<Vec<crate::script_runner::ScriptRunSession>> {
-    run_blocking(move || Ok(app.state::<AppState>().script_runner.list_running())).await
+    run_blocking(move || {
+        let runner = &app.state::<AppState>().script_runner;
+        Ok(match workspace {
+            Some(path) => runner.list_running_for(&path),
+            None => runner.list_running(),
+        })
+    })
+    .await
 }
 
 #[tauri::command]
