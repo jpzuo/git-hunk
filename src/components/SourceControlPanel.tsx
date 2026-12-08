@@ -413,14 +413,7 @@ export const SourceControlPanel = React.memo(function SourceControlPanel(props: 
         <>
           <IconButton
             size="xs"
-            tooltip="暂存 (加入版本控制)"
-            icon={<Plus size={12} strokeWidth={2} />}
-            onClick={() => props.onStageFile(f.path)}
-          />
-          <IconButton
-            size="xs"
             variant="danger"
-            align="right"
             tooltip="删除未跟踪文件"
             icon={<Undo2 size={12} strokeWidth={1.75} />}
             onClick={() => {
@@ -433,6 +426,12 @@ export const SourceControlPanel = React.memo(function SourceControlPanel(props: 
               });
             }}
           />
+          <IconButton
+            size="xs"
+            tooltip="暂存 (加入版本控制)"
+            icon={<Plus size={12} strokeWidth={2} />}
+            onClick={() => props.onStageFile(f.path)}
+          />
         </>
       );
     }
@@ -440,17 +439,16 @@ export const SourceControlPanel = React.memo(function SourceControlPanel(props: 
       <>
         <IconButton
           size="xs"
-          tooltip="暂存"
-          icon={<Plus size={12} strokeWidth={2} />}
-          onClick={() => props.onStageFile(f.path)}
-        />
-        <IconButton
-          size="xs"
           variant="danger"
-          align="right"
           tooltip="丢弃改动"
           icon={<Undo2 size={12} strokeWidth={1.85} />}
           onClick={() => props.onDiscardFile(f.path, "unstaged")}
+        />
+        <IconButton
+          size="xs"
+          tooltip="暂存"
+          icon={<Plus size={12} strokeWidth={2} />}
+          onClick={() => props.onStageFile(f.path)}
         />
       </>
     );

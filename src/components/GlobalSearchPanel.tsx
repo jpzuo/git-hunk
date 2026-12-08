@@ -413,11 +413,16 @@ export const GlobalSearchPanel = React.memo(function GlobalSearchPanel({
 
       {/* Progress reports the entire scan, independently of loaded result pages. */}
       {result && <div className="shrink-0 px-3 py-1 text-[11px] text-[#868686]" data-testid="content-search-progress">
-        <div>在 {result.total_files} 个文件中找到 {result.total_matches} 个结果{dismissedFiles.size > 0 ? `（隐藏 ${dismissedFiles.size} 个文件）` : ""}</div>
-        <div>{({ running: "搜索中", completed: "搜索完成", stopped: "已停止，保留部分结果", partial: "扫描结束，部分文件未能搜索", failed: "搜索失败，保留部分结果" })[result.state]} · 已扫描 {result.searched_files} 个文件</div>
-        {(result.skipped_binary > 0 || result.skipped_encoding > 0 || result.failed_files > 0) && <div>跳过二进制 {result.skipped_binary} · 编码不支持 {result.skipped_encoding} · 读取失败 {result.failed_files}
-          {(result.skipped_encoding + result.failed_files > 0) && <button className="ml-2 text-[#75beff]" onClick={() => void readIssues(0)}>查看详情</button>}
-        </div>}
+        <div>
+          在 {result.total_files} 个文件中找到 {result.total_matches} 个结果
+          {dismissedFiles.size > 0 ? `（隐藏 ${dismissedFiles.size} 个文件）` : ""}
+          {/* 只有真的存在跳过/失败文件时才给出入口，平时不占任何额外行。 */}
+          {result.skipped_encoding + result.failed_files > 0 && (
+            <button className="ml-2 text-[#75beff]" onClick={() => void readIssues(0)}>
+              跳过 {result.skipped_encoding + result.failed_files} 个文件
+            </button>
+          )}
+        </div>
         {issueError && <div className="text-[#f48771]">{issueError}</div>}
         {issues && <div className="mt-1 max-h-32 overflow-auto">
           {issues.map((issue, index) => <div className="break-all" key={index}>{issue.path || "目录遍历"}：{issue.reason}</div>)}

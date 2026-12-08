@@ -242,6 +242,11 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
   const expandedDirsRef = useRef<Set<string>>(expandedDirs);
   expandedDirsRef.current = expandedDirs;
   const isSearchModeRef = useRef(false);
+  // 自动定位：记住「已经为哪个路径展开过」，避免用户手动折叠后又被强行展开。
+  const revealedPathRef = useRef<string | null>(null);
+  // 已加载过的目录（childrenMap 的镜像，供定位逻辑同步读取，避免闭包读到旧值）。
+  const loadedDirsRef = useRef<Set<string>>(new Set());
+  const listRef = useRef<HTMLDivElement>(null);
 
   const loadRoot = useCallback(async () => {
     const reqSeq = ++rootLoadSeqRef.current;
@@ -256,8 +261,7 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
       const list = await api.readDir();
       if (!api.isCurrent() || reqSeq !== rootLoadSeqRef.current) return;
       setRootEntries(list);
-      performance.mark("workspace-files-ready");
-    } catch (e) {
+      performance.mark("workspace-files-ready");    } catch (e) {
       if (!api.isCurrent() || reqSeq !== rootLoadSeqRef.current) return;
       console.error("加载根目录失败:", e);
       setRootEntries([]);
@@ -271,6 +275,7 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
     try {
       const list = await api.readDir(dirPath);
       setChildrenMap((prev) => ({ ...prev, [dirPath]: list }));
+      loadedDirsRef.current.add(dirPath);
       return list;
     } catch (e) {
       console.error(`加载目录 [${dirPath}] 失败:`, e);
@@ -282,10 +287,13 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
 
   useEffect(() => {
     setChildrenMap({});
+    loadedDirsRef.current = new Set();
     setExpandedDirs(new Set());
     setCollapsedSearchDirs(new Set());
     setExpandedLeafSearchDirs(new Set());
     setSearchResult(null);
+    // 换工作区后需要为新选中的文件重新定位。
+    revealedPathRef.current = null;
     void loadRoot();
   }, [workdir, loadRoot]);
 
@@ -443,6 +451,59 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
     }
   }, [isSearchMode, searchTree]);
 
+  /**
+   * 把当前选中的文件在目录树里「展开祖先 + 滚动到可视区」。
+   *
+   * 目录是懒加载的，所以不能一步到位：先按路径逐级展开、等每级子项加载完，
+   * 再滚动。用 `revealedPathRef` 保证同一次选中只处理一次，用户随后手动
+   * 折叠目录不会被反复强行展开；换文件时才重新定位。
+   */
+  useEffect(() => {
+    if (!workdir || !selectedPath || isSearchMode) {
+      if (!selectedPath) revealedPathRef.current = null;
+      return;
+    }
+    if (revealedPathRef.current === selectedPath) return;
+    revealedPathRef.current = selectedPath;
+
+    let cancelled = false;
+    const segments = selectedPath.split("/").filter(Boolean);
+    // 最后一段是文件名，其余都是需要展开的祖先目录。
+    const ancestors = segments.slice(0, -1).map((_, index) => segments.slice(0, index + 1).join("/"));
+
+    void (async () => {
+      for (const dir of ancestors) {
+        if (cancelled) return;
+        // 用 ref 判断而不是 childrenMap：effect 闭包里的 childrenMap 可能是旧值。
+        if (!loadedDirsRef.current.has(dir)) {
+          await loadDir(dir);
+        }
+        if (cancelled) return;
+        setExpandedDirs((prev) => {
+          if (prev.has(dir)) return prev;
+          const next = new Set(prev);
+          next.add(dir);
+          return next;
+        });
+        // 让出一帧，等 React 把新展开的子项渲染出来再继续下一级。
+        await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+      }
+      if (cancelled) return;
+      // 再等一帧确保目标行已经进入 DOM。
+      await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+      if (cancelled) return;
+      const row = listRef.current?.querySelector<HTMLElement>(
+        `[data-file-path="${CSS.escape(selectedPath)}"]`,
+      );
+      row?.scrollIntoView({ block: "nearest" });
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+    // childrenMap 故意不进依赖：它每次加载都会变，进依赖会让定位反复重启。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workdir, selectedPath, isSearchMode, loadDir]);
   useEffect(() => {
     const handleOutsideClick = (e: MouseEvent) => {
       if (
@@ -475,6 +536,8 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
 
     return (
       <div
+        key={item.path}
+        data-file-path={item.path}
         className={`flex items-center h-[23px] pr-2.5 cursor-pointer text-[12px] transition-colors ${
           isSelected
             ? "bg-[#04395e] text-white"
@@ -640,6 +703,9 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
             icon={<RefreshCw size={13} className={rootLoading || searchLoading ? "animate-spin" : ""} />}
             onClick={() => {
               setChildrenMap({});
+              loadedDirsRef.current = new Set();
+              // 刷新后重新定位当前选中文件。
+              revealedPathRef.current = null;
               void loadRoot();
               if (isSearchMode) {
                 setSearchNonce((n) => n + 1);
@@ -695,7 +761,7 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
         )}
       </div>
 
-      <div className="flex-1 overflow-y-auto overflow-x-hidden min-h-0">
+      <div className="flex-1 overflow-y-auto overflow-x-hidden min-h-0" ref={listRef}>
         {isSearchMode ? (
           searchLoading && !searchResult ? (
             <div className="py-9 px-4 text-center text-[#868686] text-[12px]">

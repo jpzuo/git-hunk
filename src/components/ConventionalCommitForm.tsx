@@ -3,7 +3,7 @@
  */
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, Check, Loader2 } from "lucide-react";
+import { ChevronDown, ChevronUp, Check, Loader2, MoreHorizontal } from "lucide-react";
 import type { MenuEntry } from "../commands/menus";
 
 export interface CommitTypeOption {
@@ -421,10 +421,10 @@ export const ConventionalCommitForm = React.memo(
             {submissionError}
           </div>
         )}
-        <div className="pt-0.5">
+        <div className="flex items-stretch gap-1 pt-0.5">
           <button
             type="button"
-            className="w-full h-[28px] inline-flex items-center justify-center gap-1.5 rounded-[2px] bg-[#0078d4] hover:bg-[#026ec1] disabled:bg-[#0078d4]/45 disabled:text-white/50 disabled:cursor-default text-white text-[12px] font-medium border-none cursor-pointer transition-colors"
+            className="flex-1 h-[28px] min-w-0 inline-flex items-center justify-center gap-1.5 rounded-[2px] bg-[#0078d4] hover:bg-[#026ec1] disabled:bg-[#0078d4]/45 disabled:text-white/50 disabled:cursor-default text-white text-[12px] font-medium border-none cursor-pointer transition-colors"
             disabled={
               pushLoading ||
               committing ||
@@ -461,7 +461,7 @@ export const ConventionalCommitForm = React.memo(
             ) : (
               <Check size={14} strokeWidth={2} />
             )}
-            <span>
+            <span className="truncate">
               {committing
                 ? "提交中…"
                 : pushLoading
@@ -478,23 +478,24 @@ export const ConventionalCommitForm = React.memo(
             </span>
           </button>
           {menuEntries && menuEntries.length > 0 && (
-            <div className="relative mt-1">
+            <div className="relative shrink-0">
               <button
                 type="button"
-                className="inline-flex w-full items-center justify-center gap-1 rounded-[2px] border-none bg-transparent px-1.5 py-0.5 text-[11px] text-[#868686] transition-colors hover:bg-[#2a2d2e] hover:text-[#cccccc]"
+                className="flex h-[28px] w-[26px] items-center justify-center rounded-[2px] border border-[#454545] bg-[#313131] text-[#cccccc] transition-colors hover:bg-[#3c3c3c] hover:text-white"
                 aria-haspopup="menu"
                 aria-expanded={menuOpen}
+                aria-label="更多提交操作"
+                title="更多提交操作"
                 onClick={() => setMenuOpen((open) => !open)}
               >
-                <ChevronDown size={11} strokeWidth={2} />
-                <span>更多提交操作</span>
+                <MoreHorizontal size={14} strokeWidth={2} />
               </button>
               {menuOpen && (
                 <>
                   <div className="fixed inset-0 z-30" onClick={() => setMenuOpen(false)} />
                   <div
                     role="menu"
-                    className="absolute bottom-full left-0 z-40 mb-1 w-full min-w-[220px] rounded-[4px] border border-[#454545] bg-[#252526] py-1 text-[12px] text-[#cccccc] shadow-[0_6px_20px_rgba(0,0,0,0.6)]"
+                    className="absolute bottom-full right-0 z-40 mb-1 w-[240px] rounded-[4px] border border-[#454545] bg-[#252526] py-1 text-[12px] text-[#cccccc] shadow-[0_6px_20px_rgba(0,0,0,0.6)]"
                   >
                     {menuEntries.map((entry, index) =>
                       entry.kind === "separator" ? (
