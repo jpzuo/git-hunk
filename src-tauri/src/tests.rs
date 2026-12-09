@@ -169,6 +169,8 @@ fn read_status_lists_each_merge_conflict_once() {
         worktree_token: merge_data.worktree_token.clone(),
         result_content: merge_data.initial_result.clone(),
         result_bytes_base64: None,
+        // 本用例验证的是「仍有冲突标记时拒绝应用」，暂存与否无关，保持旧行为便于断言。
+        stage: false,
     };
     assert!(git::apply_conflict_merge_result(&repo, unresolved_apply).is_err());
     assert!(git::stage_file(&repo, "conflict-a.txt").is_err());
@@ -180,6 +182,7 @@ fn read_status_lists_each_merge_conflict_once() {
         worktree_token: "stale-worktree".into(),
         result_content: Some("should not overwrite".into()),
         result_bytes_base64: None,
+        stage: false,
     };
     assert!(git::apply_conflict_merge_result(&repo, stale_result).is_err());
     assert!(std::fs::read_to_string(repo.workdir().unwrap().join("conflict-a.txt"))
@@ -327,6 +330,7 @@ fn read_status_lists_each_merge_conflict_once() {
             worktree_token: binary_merge.worktree_token,
             result_content: None,
             result_bytes_base64: binary_merge.theirs_bytes_base64,
+            stage: false,
         },
     )
     .unwrap();
@@ -348,6 +352,7 @@ fn read_status_lists_each_merge_conflict_once() {
             worktree_token: delete_merge.worktree_token,
             result_content: None,
             result_bytes_base64: None,
+            stage: false,
         },
     )
     .unwrap();
@@ -409,6 +414,8 @@ fn conflict_merge_data_and_apply_keep_manual_staging_flow() {
             worktree_token: data.worktree_token.clone(),
             result_content: Some(resolved_content.clone()),
             result_bytes_base64: None,
+            // 这条断言守护「未暂存时文件仍是冲突状态」，因此显式关闭自动暂存。
+            stage: false,
         },
     )
     .unwrap();
@@ -431,6 +438,7 @@ fn conflict_merge_data_and_apply_keep_manual_staging_flow() {
         worktree_token: "stale".into(),
         result_content: Some("must not overwrite".into()),
         result_bytes_base64: None,
+        stage: false,
     };
     assert!(git::apply_conflict_merge_result(&repo, changed_worktree).is_err());
     assert_eq!(
@@ -448,9 +456,81 @@ fn conflict_merge_data_and_apply_keep_manual_staging_flow() {
         .all(|file| !(file.path == "merge.txt" && file.status == crate::model::FileStatus::Conflicted)));
 }
 
+/// 解决冲突后默认应当直接暂存：文件离开冲突状态，index 只剩 stage 0。
+///
+/// 这是 VS Code「Accept Current/Incoming」的语义。此前应用只写工作区、
+/// 文件仍是 Conflicted，用户必须再回面板手动暂存才能收尾。
 #[test]
-fn conflict_merge_data_automerge_disjoint_edits() {
+fn applying_a_conflict_merge_stages_the_file_by_default() {
     let tmp = tempdir();
+    let repo = init_repo(&tmp);
+    write_file(&repo, "stage.txt", "base\n");
+    commit_all(&repo, "base");
+
+    let main_ref = repo.head().unwrap().name().unwrap().to_owned();
+    let base = repo.head().unwrap().peel_to_commit().unwrap();
+    repo.branch("incoming", &base, false).unwrap();
+    repo.set_head("refs/heads/incoming").unwrap();
+    repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+        .unwrap();
+    write_file(&repo, "stage.txt", "incoming\n");
+    commit_all(&repo, "incoming");
+
+    repo.set_head(&main_ref).unwrap();
+    repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+        .unwrap();
+    write_file(&repo, "stage.txt", "local\n");
+    commit_all(&repo, "local");
+    let incoming = repo
+        .find_annotated_commit(repo.refname_to_id("refs/heads/incoming").unwrap())
+        .unwrap();
+    repo.merge(&[&incoming], None, None).unwrap();
+
+    let data = git::read_conflict_merge_data(&repo, "stage.txt").unwrap();
+    assert!(git::read_status(&repo)
+        .unwrap()
+        .unstaged
+        .iter()
+        .any(|file| file.path == "stage.txt" && file.status == crate::model::FileStatus::Conflicted));
+
+    git::apply_conflict_merge_result(
+        &repo,
+        crate::model::ConflictMergeApply {
+            path: data.path.clone(),
+            version_token: data.version_token.clone(),
+            worktree_token: data.worktree_token.clone(),
+            result_content: Some("resolved\n".into()),
+            result_bytes_base64: None,
+            stage: true,
+        },
+    )
+    .unwrap();
+
+    // 文件已写入。
+    assert_eq!(
+        std::fs::read_to_string(repo.workdir().unwrap().join("stage.txt"))
+            .unwrap()
+            .replace("\r\n", "\n"),
+        "resolved\n"
+    );
+    // 且不再处于冲突状态：用户可以直接提交。
+    let status = git::read_status(&repo).unwrap();
+    assert!(
+        !status
+            .unstaged
+            .iter()
+            .chain(status.staged.iter())
+            .any(|file| file.path == "stage.txt" && file.status == crate::model::FileStatus::Conflicted),
+        "解决后不应仍显示为冲突"
+    );
+    assert!(
+        status.staged.iter().any(|file| file.path == "stage.txt"),
+        "解决后应已进入暂存区"
+    );
+}
+
+#[test]
+fn conflict_merge_data_automerge_disjoint_edits() {    let tmp = tempdir();
     let repo = init_repo(&tmp);
     write_file(
         &repo,

@@ -561,6 +561,7 @@ fn conflict_merge_tokens_cannot_be_reused_in_another_workspace() {
             worktree_token: data.worktree_token,
             result_content: Some("wrong workspace\n".into()),
             result_bytes_base64: None,
+            stage: false,
         },
     )
     .unwrap_err();

@@ -89,5 +89,6 @@ test("keeps merge drafts after closing, reopening and reloading the page", async
   await expect(page.getByText("所有冲突已解决", { exact: false })).toBeVisible();
   await page.reload();
   await expect(page.getByText("所有冲突已解决", { exact: false })).toBeVisible();
-  await expect(page.getByRole("button", { name: "应用更改", exact: true })).toBeEnabled();
+  // 默认开启「解决后自动暂存」，主按钮文案随之变为「接受并暂存」。
+  await expect(page.getByRole("button", { name: "接受并暂存", exact: true })).toBeEnabled();
 });

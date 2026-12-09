@@ -2134,17 +2134,29 @@ export default function App() {
   });
   const loadConflictWorkspace = useCallback(async (initialPath?: string) => {
     const request = ++conflictRequest.current;
-    const files = status?.unstaged.filter((file) => file.status === "conflicted") ?? [];
     setConflictWorkspacePath(initialPath);
     setConflictWorkspaceOpen(true);
-    if (!files.length) {
-      setConflictMergeData([]);
-      setConflictMergeError(null);
+    setConflictMergeLoading(true);
+    setConflictMergeError(null);
+    // 先刷新状态：冲突可能是刚刚（或在工作区之外）产生的，直接用旧的
+    // status 会漏掉新出现的文件，或列出已经被解决的文件。
+    let files: { path: string }[] = [];
+    try {
+      const fresh = await api.sharedStatus();
+      if (!api.isCurrent()) return;
+      files = fresh.unstaged.filter((file) => file.status === "conflicted");
+    } catch (error) {
+      if (!api.isCurrent()) return;
+      setConflictMergeError(String(error));
       setConflictMergeLoading(false);
       return;
     }
-    setConflictMergeLoading(true);
-    setConflictMergeError(null);
+    if (request !== conflictRequest.current) return;
+    if (!files.length) {
+      setConflictMergeData([]);
+      setConflictMergeLoading(false);
+      return;
+    }
     try {
       const data = await Promise.all(files.map((file) => api.conflictMergeData(file.path)));
       if (!api.isCurrent() || request !== conflictRequest.current) return;
@@ -2155,7 +2167,7 @@ export default function App() {
     } finally {
       if (api.isCurrent() && request === conflictRequest.current) setConflictMergeLoading(false);
     }
-  }, [api, status]);
+  }, [api]);
   const openConflictWorkspace = useCallback(async (path?: string) => {
     await loadConflictWorkspace(path);
   }, [loadConflictWorkspace]);
@@ -2163,9 +2175,18 @@ export default function App() {
     async (input: ConflictMergeApply) => {
       await api.applyConflictMerge(input);
       await refreshStatus(true);
+      // 解决后从列表移除，保持「N 个已解决」与实际一致。
+      setConflictMergeData((previous) => previous.filter((file) => file.path !== input.path));
     },
     [api, refreshStatus],
   );
+
+  /** 冲突全部解决后继续未完成的 merge/rebase。 */
+  const continueOperationFromConflicts = useCallback(async () => {
+    await api.continueOperation();
+    await refreshCtx();
+    await reloadHistory();
+  }, [api, refreshCtx, reloadHistory]);
 
   // ---------------- 远端动作层（一键同步 / 拉取 / 推送 / 发布） ----------------
 
@@ -3041,6 +3062,21 @@ export default function App() {
                         : undefined
                     }
                     onOpenConflictWorkspace={() => void openConflictWorkspace()}
+                    onResolveConflict={async (blockIndex, expectedStartLine, resolution) => {
+                      // 与合并工作区共用同一个后端入口：解决该块后如果文件内已
+                      // 没有冲突标记，就顺手暂存，让文件离开冲突状态。
+                      await api.resolveConflict(
+                        activeTab.path,
+                        blockIndex,
+                        expectedStartLine,
+                        resolution,
+                      );
+                      const pair = await api.workdirFilePair(activeTab.path, "unstaged");
+                      if (pair.conflict_blocks.length === 0) {
+                        await api.stageFile(activeTab.path);
+                      }
+                      await refreshCtx();
+                    }}
                     onUnstageFile={
                       (activeTab.workdirArea || selectedArea) === "staged"
                         ? () => void onUnstageFile(activeTab.path)
@@ -4017,8 +4053,10 @@ export default function App() {
             initialPath={conflictWorkspacePath}
             loading={conflictMergeLoading}
             error={conflictMergeError}
+            operation={status?.operation ?? null}
             onApply={applyConflictMerge}
             onReload={loadConflictWorkspace}
+            onContinue={continueOperationFromConflicts}
             onClose={() => setConflictWorkspaceOpen(false)}
           />
         </Suspense>

@@ -364,6 +364,16 @@ pub struct ConflictMergeApply {
     pub result_content: Option<String>,
     #[serde(default)]
     pub result_bytes_base64: Option<String>,
+    /// 写入成功后是否立即暂存（把 index 的 stage 1/2/3 归并为 stage 0）。
+    ///
+    /// 与 VS Code 的「Accept Current/Incoming」一致：解决完就该离开冲突状态。
+    /// 缺省为 true；显式传 false 可保留「只写工作区、稍后手动暂存」的旧行为。
+    #[serde(default = "default_true")]
+    pub stage: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]

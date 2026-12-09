@@ -1507,6 +1507,16 @@ pub fn apply_conflict_merge_result(repo: &Repository, input: ConflictMergeApply)
         (None, None) => {}
         (Some(_), Some(_)) => unreachable!(),
     }
+
+    // 内容已经落盘，暂存是「完成这次解决」的最后一步。失败不回滚写入
+    // （用户确认的结果不该丢），但必须把原因说清楚，不能假装成功。
+    if input.stage {
+        stage_file(repo, &input.path).map_err(|error| {
+            AppError::State(format!(
+                "冲突内容已保存，但暂存失败：{error}。请在「源代码管理」中手动暂存该文件"
+            ))
+        })?;
+    }
     Ok(())
 }
 

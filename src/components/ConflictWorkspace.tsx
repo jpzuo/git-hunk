@@ -3,9 +3,26 @@ import { MergeCodePane as CodePane, type MergeScroll } from "./MergeCodePane";
 import { MergeConnector } from "./MergeConnector";
 import { buildMergeLayout } from "../utils/mergeLayout";
 import type { ConflictMergeApply, ConflictMergeData } from "../historyTypes";
+import {
+  allConflictsResolved,
+  containsConflictMarker,
+  resolveWholeFile,
+  type WholeFileSide,
+} from "../utils/conflictResolution";
 
 import { mergeDraftKey, readMergeDraft, saveMergeDraft, removeMergeDraft, previousMergeDraft, type MergeDraft } from "../utils/mergeDrafts";
 import { confirmGitAction } from "../commands/confirmation";
+
+/** 解决后是否自动暂存；与 VS Code 语义一致，默认开启。 */
+const AUTO_STAGE_KEY = "git-hunk.merge.auto-stage";
+
+function readAutoStage(): boolean {
+  try {
+    return localStorage.getItem(AUTO_STAGE_KEY) !== "false";
+  } catch {
+    return true;
+  }
+}
 
 interface Props {
   workspace?: string;
@@ -13,15 +30,16 @@ interface Props {
   initialPath?: string;
   loading: boolean;
   error: string | null;
+  /** 当前进行中的 Git 操作（merge/rebase/...），用于「继续操作」。 */
+  operation?: string | null;
   onApply: (input: ConflictMergeApply) => Promise<void>;
   onReload: () => Promise<void>;
+  /** 冲突清零后继续未完成的 merge/rebase。 */
+  onContinue?: () => Promise<void>;
   onClose: () => void;
 }
 
 interface ConflictRange { from: number; to: number; current: string; incoming: string }
-function containsConflictMarker(text: string): boolean {
-  return text.split(/\r?\n/).some((line) => /^(?:<{7}|>{7}|={7}|\|{7})(?:\s|$)/.test(line));
-}
 function conflictRanges(text: string): ConflictRange[] {
   const ranges: ConflictRange[] = [];
   const lines = text.split(/(?<=\n)/);
@@ -47,7 +65,7 @@ function conflictRanges(text: string): ConflictRange[] {
   return ranges;
 }
 
-export function ConflictWorkspace({ workspace = "", files, initialPath, loading, error, onApply, onReload, onClose }: Props) {
+export function ConflictWorkspace({ workspace = "", files, initialPath, loading, error, operation, onApply, onReload, onContinue, onClose }: Props) {
   const [selectedPath, setSelectedPath] = useState(initialPath ?? files[0]?.path ?? "");
   const selected = files.find((file) => file.path === selectedPath) ?? files[0] ?? null;
   const [result, setResult] = useState(selected?.initial_result ?? "");
@@ -62,6 +80,10 @@ export function ConflictWorkspace({ workspace = "", files, initialPath, loading,
   const [reveal, setReveal] = useState<number>();
   const [busy, setBusy] = useState(false);
   const [applyError, setApplyError] = useState<string | null>(null);
+  // 解决完就离开冲突状态：默认开启自动暂存，可在设置里关掉退回手动。
+  const [autoStage, setAutoStage] = useState(readAutoStage);
+  const [continueBusy, setContinueBusy] = useState(false);
+  const [continueError, setContinueError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!selected) {
@@ -82,13 +104,19 @@ export function ConflictWorkspace({ workspace = "", files, initialPath, loading,
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !busy) onClose();
+      if (event.key === "Escape" && !busy) requestClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
+    // requestClose 的语义见下方定义；这里只需要最新的 busy 与草稿状态。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [busy, onClose]);
 
-  const apply = async (content: string | null = resultExists ? resultRef.current : null) => {
+  /** 统一的应用入口：写工作区，并按设置决定是否立即暂存。 */
+  const apply = async (
+    content: string | null = resultExists ? resultRef.current : null,
+    bytes: string | null = null,
+  ) => {
     if (!selected || busy) return;
     setBusy(true);
     setApplyError(null);
@@ -97,13 +125,14 @@ export function ConflictWorkspace({ workspace = "", files, initialPath, loading,
         path: selected.path,
         version_token: selected.version_token,
         worktree_token: selected.worktree_token,
-        result_content: content,
-        result_bytes_base64: null,
+        result_content: bytes === null ? content : null,
+        result_bytes_base64: bytes,
+        stage: autoStage,
       });
       setResult(content ?? "");
       resultRef.current = content ?? "";
       removeMergeDraft(mergeDraftKey(workspace, selected));
-      setResultExists(content !== null);
+      setResultExists(bytes !== null || content !== null);
       setApplied((previous) => new Set(previous).add(selected.path));
       const next = files.find((file) => file.path !== selected.path && !applied.has(file.path));
       if (next) setSelectedPath(next.path);
@@ -112,6 +141,17 @@ export function ConflictWorkspace({ workspace = "", files, initialPath, loading,
     } finally {
       setBusy(false);
     }
+  };
+
+  /** 整文件接受某一侧：这是「两次点击解决一个文件」的主路径。 */
+  const acceptWholeFile = (side: WholeFileSide) => {
+    if (!selected) return;
+    const resolved = resolveWholeFile(selected, side);
+    if (!resolved.available) {
+      setApplyError(resolved.reason ?? "该操作在当前文件上不可用");
+      return;
+    }
+    void apply(resolved.content);
   };
 
   const ranges = useMemo(() => conflictRanges(result), [result]);
@@ -145,28 +185,71 @@ export function ConflictWorkspace({ workspace = "", files, initialPath, loading,
     setDraftPersistent(saveMergeDraft(mergeDraftKey(workspace, selected), { ...olderDraft, worktree: selected.worktree_token, updated: Date.now() }));
     setOlderDraft(null);
   };
-  const acceptBinary = async (side: "ours" | "theirs") => {
+  const acceptBinary = (side: "ours" | "theirs") => {
     if (!selected || busy) return;
-    const bytes = side === "ours" ? selected.ours_bytes_base64 : selected.theirs_bytes_base64;
-    setBusy(true);
-    setApplyError(null);
+    void apply(null, side === "ours" ? selected.ours_bytes_base64 : selected.theirs_bytes_base64);
+  };
+
+  const toggleAutoStage = () => {
+    const next = !autoStage;
+    setAutoStage(next);
     try {
-      await onApply({
-        path: selected.path,
-        version_token: selected.version_token,
-        worktree_token: selected.worktree_token,
-        result_content: null,
-        result_bytes_base64: bytes,
-      });
-      setResult("");
-      resultRef.current = "";
-      removeMergeDraft(mergeDraftKey(workspace, selected));
-      setResultExists(bytes !== null);
-      setApplied((previous) => new Set(previous).add(selected.path));
+      localStorage.setItem(AUTO_STAGE_KEY, String(next));
+    } catch {
+      // 存不下偏好不影响功能，只是下次回到默认值。
+    }
+  };
+
+  /** 全部文件解决后继续未完成的 merge/rebase。 */
+  const resolvedAll = allConflictsResolved(files, applied);
+  const continueOperation = async () => {
+    if (!onContinue || continueBusy) return;
+    setContinueBusy(true);
+    setContinueError(null);
+    try {
+      await onContinue();
+      onClose();
     } catch (cause) {
-      setApplyError(String(cause));
+      setContinueError(String(cause));
     } finally {
-      setBusy(false);
+      setContinueBusy(false);
+    }
+  };
+
+  /** 关闭保护：草稿只存在内存时，退出会真的丢东西，必须确认。 */
+  const requestClose = () => {
+    if (busy) return;
+    if (!draftPersistent && selected && result !== (selected.initial_result ?? "")) {
+      void (async () => {
+        if (await confirmGitAction(workspace, "关闭会丢弃未保存的合并结果？", [selected.path])) onClose();
+      })();
+      return;
+    }
+    onClose();
+  };
+
+  /** 下一个未解决冲突；跨文件继续，而不是在每个文件内循环。 */
+  const nextConflict = (direction: 1 | -1) => {
+    if (!selected) return;
+    const index = ranges.length ? (activeConflict + direction + ranges.length) % ranges.length : -1;
+    if (index >= 0 && (activeConflict + direction >= 0 && activeConflict + direction < ranges.length)) {
+      setActiveConflict(index);
+      setReveal(ranges[index]?.from);
+      return;
+    }
+    // 越界：跳到下一个仍有冲突的文件。
+    const order = files.map((file) => file.path);
+    const from = order.indexOf(selected.path);
+    for (let step = 1; step <= order.length; step += 1) {
+      const candidate = files[(from + step * direction + order.length * step) % order.length];
+      if (!candidate || candidate.path === selected.path) continue;
+      if (applied.has(candidate.path)) continue;
+      setSelectedPath(candidate.path);
+      return;
+    }
+    if (ranges.length) {
+      setActiveConflict(index);
+      setReveal(ranges[index]?.from);
     }
   };
 
@@ -175,10 +258,18 @@ export function ConflictWorkspace({ workspace = "", files, initialPath, loading,
       <div className="flex h-[94vh] w-[98vw] min-h-0 flex-col overflow-hidden rounded-md border border-[#454545] bg-[#1e1e1e] shadow-2xl">
         <header className="flex h-10 shrink-0 items-center gap-3 px-4">
           <span className="font-sans text-[13px] font-medium text-[#cccccc]">解决冲突</span>
-          <span className="text-[11px] text-[#858585]">{files.length} 个文件</span>
-          <span className="flex-1 text-[11px] text-[#858585]">{draftPersistent ? "编辑草稿自动保存在本机" : "草稿仅保存在内存，存储空间不足"}</span>
+          <span className="text-[11px] text-[#858585]">
+            {applied.size}/{files.length} 个已解决
+          </span>
+          <label className="flex cursor-pointer items-center gap-1 text-[11px] text-[#858585]" title="解决后立即暂存，使文件离开冲突状态">
+            <input type="checkbox" checked={autoStage} onChange={toggleAutoStage} />
+            <span>解决后自动暂存</span>
+          </label>
+          <span className="flex-1 text-[11px] text-[#858585]">
+            {draftPersistent ? "" : "草稿仅保存在内存，存储空间不足"}
+          </span>
           <button type="button" disabled={busy} className="rounded px-2 py-1 text-[11px] text-[#4daafc] disabled:opacity-40" onClick={() => void reloadFromDisk()}>重新读取磁盘</button>
-          <button type="button" disabled={busy} className="rounded px-2 py-1 text-[11px] text-[#cccccc] hover:bg-[#333333] disabled:opacity-40" onClick={onClose}>关闭</button>
+          <button type="button" disabled={busy} className="rounded px-2 py-1 text-[11px] text-[#cccccc] hover:bg-[#333333] disabled:opacity-40" onClick={requestClose}>关闭</button>
         </header>
 
         <div className="flex min-h-0 flex-1">
@@ -192,7 +283,9 @@ export function ConflictWorkspace({ workspace = "", files, initialPath, loading,
               >
                 <span className={`h-1.5 w-1.5 rounded-full ${applied.has(file.path) ? "bg-[#73c991]" : "bg-[#d7ba7d]"}`} />
                 <span title={file.path} className="min-w-0 flex-1 truncate">{file.path}</span>
-                {applied.has(file.path) && <span className="font-sans text-[10px] text-[#73c991]">待暂存</span>}
+                {applied.has(file.path) && (
+                  <span className="font-sans text-[10px] text-[#73c991]">{autoStage ? "已暂存" : "待暂存"}</span>
+                )}
               </button>
             ))}
           </nav>
@@ -206,16 +299,26 @@ export function ConflictWorkspace({ workspace = "", files, initialPath, loading,
               <>
                 <div className="flex h-10 shrink-0 items-center gap-2 border-b border-[#333333] px-3 font-sans">
                   <span title={selected.path} className="min-w-0 flex-1 truncate font-mono text-[11px] text-[#cccccc]">{selected.path}</span>
-                  {selected.binary && <button type="button" disabled={busy || applied.has(selected.path)} onClick={() => void acceptBinary("ours")} className="rounded border border-[#454545] px-2 py-1 text-[11px] text-[#cccccc] disabled:opacity-40">接受本地版本</button>}
-                  {selected.binary && <button type="button" disabled={busy || applied.has(selected.path)} onClick={() => void acceptBinary("theirs")} className="rounded border border-[#454545] px-2 py-1 text-[11px] text-[#cccccc] disabled:opacity-40">接受传入版本</button>}
-                  {!selected.binary && (!selected.ours_exists || !selected.theirs_exists) && <button type="button" disabled={busy || applied.has(selected.path)} onClick={() => void apply(selected.ours_exists ? selected.ours_content : null)} className="rounded border border-[#454545] px-2 py-1 text-[11px] text-[#cccccc] disabled:opacity-40">{selected.ours_exists ? "保留本地文件" : "接受本地删除"}</button>}
-                  {!selected.binary && (!selected.ours_exists || !selected.theirs_exists) && <button type="button" disabled={busy || applied.has(selected.path)} onClick={() => void apply(selected.theirs_exists ? selected.theirs_content : null)} className="rounded border border-[#454545] px-2 py-1 text-[11px] text-[#cccccc] disabled:opacity-40">{selected.theirs_exists ? "保留传入文件" : "接受传入删除"}</button>}
+                  {selected.binary ? (
+                    <>
+                      <button type="button" disabled={busy || applied.has(selected.path)} onClick={() => acceptBinary("ours")} className="rounded border border-[#454545] px-2 py-1 text-[11px] text-[#cccccc] disabled:opacity-40">接受本地版本</button>
+                      <button type="button" disabled={busy || applied.has(selected.path)} onClick={() => acceptBinary("theirs")} className="rounded border border-[#454545] px-2 py-1 text-[11px] text-[#cccccc] disabled:opacity-40">接受传入版本</button>
+                    </>
+                  ) : (
+                    <>
+                      {/* 整文件接受常驻：文本冲突也能一次解决，不必逐块点。 */}
+                      <button type="button" disabled={busy || applied.has(selected.path)} onClick={() => acceptWholeFile("ours")} className="rounded border border-[#454545] px-2 py-1 text-[11px] text-[#cccccc] disabled:opacity-40" title="用本地版本覆盖整个文件">{selected.ours_exists ? "接受当前版本" : "接受当前删除"}</button>
+                      <button type="button" disabled={busy || applied.has(selected.path)} onClick={() => acceptWholeFile("theirs")} className="rounded border border-[#454545] px-2 py-1 text-[11px] text-[#cccccc] disabled:opacity-40" title="用传入版本覆盖整个文件">{selected.theirs_exists ? "接受传入版本" : "接受传入删除"}</button>
+                      <button type="button" disabled={busy || applied.has(selected.path) || !selected.ours_exists || !selected.theirs_exists} onClick={() => acceptWholeFile("both")} className="rounded border border-[#454545] px-2 py-1 text-[11px] text-[#cccccc] disabled:opacity-40" title="先本地后传入拼接两版内容">接受双方</button>
+                      <button type="button" disabled={busy || applied.has(selected.path) || selected.base_content === null} onClick={() => acceptWholeFile("base")} className="rounded border border-[#454545] px-2 py-1 text-[11px] text-[#858585] disabled:opacity-40" title="回退到双方共同祖先版本">使用基版本</button>
+                    </>
+                  )}
                 </div>
 
                 {!selected.binary && <div className="flex h-9 shrink-0 items-center gap-2 border-b border-[#333333] bg-[#252526] px-3 text-[11px] text-[#cccccc]">
                   <span className="mr-auto">{ranges.length ? `${ranges.length} 个未解决冲突` : "所有冲突已解决"} · 绿色：源版本差异 · 蓝色：结果差异</span>
-                  <button type="button" disabled={!ranges.length} onClick={() => { const index = activeConflict < 0 ? ranges.length - 1 : (activeConflict - 1 + ranges.length) % ranges.length; setActiveConflict(index); setReveal(ranges[index]?.from); }} className="rounded px-2 py-1 hover:bg-[#37373d] disabled:opacity-40">↑ 上一个</button>
-                  <button type="button" disabled={!ranges.length} onClick={() => { const index = (activeConflict + 1) % ranges.length; setActiveConflict(index); setReveal(ranges[index]?.from); }} className="rounded px-2 py-1 hover:bg-[#37373d] disabled:opacity-40">↓ 下一个</button>
+                  <button type="button" disabled={!ranges.length} onClick={() => nextConflict(-1)} className="rounded px-2 py-1 hover:bg-[#37373d] disabled:opacity-40">↑ 上一个</button>
+                  <button type="button" disabled={!ranges.length} onClick={() => nextConflict(1)} className="rounded px-2 py-1 hover:bg-[#37373d] disabled:opacity-40">↓ 下一个</button>
                 </div>}
                 {selected.binary ? (
                   <div className="flex flex-1 items-center justify-center text-[13px] text-[#9d9d9d]">二进制冲突，请在上方接受本地版本或传入版本。</div>
@@ -248,9 +351,39 @@ export function ConflictWorkspace({ workspace = "", files, initialPath, loading,
                     )}
                   </div>
                 )}
+                {continueError && <div className="shrink-0 border-t border-[#333333] px-3 py-1.5 text-[11px] text-[#f48771]">{continueError}</div>}
                 <footer className="flex h-11 shrink-0 items-center gap-2 border-t border-[#333333] px-3 font-sans">
-                  <span className="flex-1 text-[11px] text-[#858585]">{applied.has(selected.path) ? "已写入工作区，待暂存。" : ranges.length ? `还有 ${ranges.length} 个冲突块未解决。` : "应用结果会写入工作区；完成后仍需手动暂存文件。"}</span>
-                  <button type="button" disabled={!selected || busy || selected.binary || ranges.length > 0 || containsConflictMarker(result) || applied.has(selected.path)} onClick={() => void apply()} className="rounded bg-[#0e639c] px-3 py-1.5 text-[11px] text-white hover:bg-[#1177bb] disabled:opacity-40">{applied.has(selected?.path ?? "") ? "已写入，待暂存" : busy ? "应用中…" : "应用更改"}</button>
+                  <span className="flex-1 text-[11px] text-[#858585]">
+                    {applied.has(selected.path)
+                      ? autoStage
+                        ? "已解决并暂存。"
+                        : "已写入工作区，待手动暂存。"
+                      : ranges.length
+                        ? `还有 ${ranges.length} 个冲突块未解决。`
+                        : autoStage
+                          ? "应用后会写入并暂存，文件离开冲突状态。"
+                          : "应用结果会写入工作区；需自行暂存。"}
+                  </span>
+                  {resolvedAll && onContinue && operation ? (
+                    <button
+                      type="button"
+                      disabled={continueBusy}
+                      onClick={() => void continueOperation()}
+                      className="rounded bg-[#0e639c] px-3 py-1.5 text-[11px] text-white hover:bg-[#1177bb] disabled:opacity-40"
+                      title={`所有冲突已解决，继续 ${operation}`}
+                    >
+                      {continueBusy ? "继续中…" : `继续 ${operation}`}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={!selected || busy || selected.binary || ranges.length > 0 || containsConflictMarker(result) || applied.has(selected.path)}
+                      onClick={() => void apply()}
+                      className="rounded bg-[#0e639c] px-3 py-1.5 text-[11px] text-white hover:bg-[#1177bb] disabled:opacity-40"
+                    >
+                      {applied.has(selected?.path ?? "") ? (autoStage ? "已解决并暂存" : "已写入，待暂存") : busy ? "应用中…" : autoStage ? "接受并暂存" : "应用更改"}
+                    </button>
+                  )}
                 </footer>
               </>
             ) : (

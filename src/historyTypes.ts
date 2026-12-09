@@ -107,4 +107,11 @@ export interface ConflictMergeApply {
   worktree_token: string;
   result_content: string | null;
   result_bytes_base64: string | null;
+  /**
+   * 写入成功后是否立即暂存（把 index 的 stage 1/2/3 归并为 stage 0）。
+   *
+   * 缺省为 true：与 VS Code 的「Accept Current/Incoming」一致，解决完就该
+   * 离开冲突状态，不需要用户再回面板手动暂存。
+   */
+  stage?: boolean;
 }
