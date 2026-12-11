@@ -14,8 +14,8 @@ async function calls(page: Page, command: string) {
 
 async function runCommand(page: Page, id: string) {
   await page.keyboard.press("Control+Shift+P");
-  await page.getByPlaceholder("输入命令名，或直接描述你想做什么…").fill(id);
-  await page.getByRole("option", { name: new RegExp(id.replace(/\./g, "\\.")) }).click();
+  await page.getByPlaceholder("搜索操作，例如：合并分支、拉取、提交…").fill(id);
+  await page.locator('[id="command-option-' + id + '"]').click();
 }
 
 test("the status bar sync runs fetch, integration and push in one action without a dialog", async ({

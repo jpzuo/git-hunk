@@ -6,7 +6,6 @@
 import { gitCommandAvailability, gitStateCommands } from "./availability";
 import { buildFileCommands } from "./fileActions";
 import { buildKeybindingHints } from "./keybindings";
-import { confirmGitAction } from "./confirmation";
 import { createApi } from "../api";
 import type { Command, CommandContext } from "./registry";
 
@@ -19,68 +18,13 @@ export function buildCommands(): Command[] {
     ...buildFileCommands(),
     {
       id: "git.mergeBranch",
+      aliases: ["git.mergeBranchQuick"],
       title: "Git: Merge Branch into Current Branch (合并分支到当前分支)", category: "Git",
       keywords: ["merge", "合并分支", "合入"],
-      detail: () => "选择来源与合并方式，可先预览提交范围",
-      run: ctx => ctx.openMergeBranchDialog?.(),
-    },
-    {
-      id: "git.mergeBranchQuick",
-      title: "Git: Merge Branch… (选择分支并合并)", category: "Git",
-      keywords: ["merge quick", "快速合并", "选择分支合并", "merge into current"],
-      detail: () => "选一个分支 → 确认，使用普通合并",
-      enabled: requireRepo,
-      run: async (ctx) => {
-        if (!ctx.requestPick) {
-          ctx.showToast?.("error", "当前无法打开选择器");
-          return;
-        }
-        const api = createApi(ctx.repoPath);
-        const branches = (await api.branches()).filter(branch => !branch.is_head);
-        if (!branches.length) {
-          ctx.showToast?.("error", "没有可合并的分支");
-          return;
-        }
-        const picked = await ctx.requestPick({
-          title: "选择要合并进来的分支",
-          placeholder: "输入以筛选分支…",
-          items: branches.map(branch => ({
-            id: branch.name,
-            label: branch.name,
-            description: branch.is_remote ? "远程分支" : "本地分支",
-            detail: branch.target_summary,
-          })),
-        });
-        if (!picked) return;
-        if (!await confirmGitAction(ctx.repoPath!, "合并分支？", [], `将把 ${picked} 合并进当前分支。`)) {
-          return;
-        }
-        const plan = await api.prepareMerge(picked, "normal");
-        if (plan.relation === "up_to_date") {
-          ctx.showToast?.("info", "当前分支已包含该分支的全部提交");
-          return;
-        }
-        if (plan.relation === "unrelated") {
-          ctx.showToast?.("error", "两个分支没有共同历史，无法合并");
-          return;
-        }
-        const result = await api.mergeBranch(
-          plan,
-          `Merge branch '${picked}' into current branch`,
-        );
-        await ctx.refresh();
-        await ctx.reloadHistory();
-        if (result.outcome === "conflicted") {
-          ctx.notify?.({
-            kind: "error",
-            text: `合并 ${picked} 时产生 ${result.conflict_count} 个冲突文件`,
-            actions: [
-              { label: "解决冲突", run: () => ctx.openResolveConflicts?.() },
-            ],
-          });
-          return;
-        }
-        ctx.showToast?.("info", result.stdout.trim() || `已合并 ${picked}`);
+      detail: ctx => `选择来源分支，直接合并到 ${ctx.status?.branch ?? "当前分支"}`,
+      run: ctx => {
+        if (!ctx.openMergeBranchDialog) throw new Error("当前无法打开分支选择器");
+        ctx.openMergeBranchDialog();
       },
     },
     {
@@ -127,7 +71,8 @@ export function buildCommands(): Command[] {
           ctx.showToast?.("info", "请输入提交信息后再执行提交");
           return;
         }
-        await api.commit(msg);
+        await api.commit(msg, ctx.getCommitOptions?.());
+        ctx.onCommitSucceeded?.();
         ctx.setCommitMessage("");
         await ctx.refresh();
         await ctx.reloadHistory();
@@ -150,7 +95,8 @@ export function buildCommands(): Command[] {
           ctx.showToast?.("info", "请输入修改后的提交信息");
           return;
         }
-        await api.amend(msg);
+        await api.amend(msg, ctx.getCommitOptions?.());
+        ctx.onCommitSucceeded?.();
         ctx.setCommitMessage("");
         await ctx.refresh();
         await ctx.reloadHistory();
@@ -174,7 +120,8 @@ export function buildCommands(): Command[] {
         }
         const status = await api.status();
         await api.stagePaths([...status.unstaged, ...status.untracked].map(file => file.path));
-        await api.commit(msg);
+        await api.commit(msg, ctx.getCommitOptions?.());
+        ctx.onCommitSucceeded?.();
         ctx.setCommitMessage("");
         await ctx.refresh();
         await ctx.reloadHistory();
@@ -198,7 +145,8 @@ export function buildCommands(): Command[] {
         }
         const status = await api.status();
         await api.stagePaths([...status.unstaged, ...status.untracked].map(file => file.path));
-        await api.amend(msg);
+        await api.amend(msg, ctx.getCommitOptions?.());
+        ctx.onCommitSucceeded?.();
         ctx.setCommitMessage("");
         await ctx.refresh();
         await ctx.reloadHistory();

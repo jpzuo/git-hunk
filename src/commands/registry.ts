@@ -7,7 +7,7 @@
  */
 
 import type { ReactNode } from "react";
-import type { BranchActionMode, FileAction, GitFileTarget, GitHunkTarget, NotificationInput, PullStrategy, RepoStatus, RemoteAction } from "../types";
+import type { BranchActionMode, CommitOptions, FileAction, GitFileTarget, GitHunkTarget, NotificationInput, PullStrategy, RepoStatus, RemoteAction } from "../types";
 import { confirmGitCommand } from "./confirmation";
 import { recentCommandIds, recordCommandUse } from "./mru";
 
@@ -45,6 +45,8 @@ export interface CommandContext {
   openDiff: (path: string) => void;
   /** 由 App 注入：提交信息草稿读写。 */
   getCommitMessage: () => string;
+  getCommitOptions?: () => CommitOptions;
+  onCommitSucceeded?: () => void;
   setCommitMessage: (v: string) => void;
   /** 由 App 注入：切换左侧导航视图。 */
   showView: (view: "files" | "search" | "changes" | "history" | "stash" | "scripts") => void;
@@ -144,6 +146,7 @@ export interface Command {
 
 export class CommandRegistry {
   private commands = new Map<string, Command>();
+  private running = new Set<string>();
   private listeners = new Set<() => void>();
 
   register(...commands: Command[]): void {
@@ -172,19 +175,32 @@ export class CommandRegistry {
   async execute(id: string, ctx: CommandContext): Promise<void> {
     const cmd = this.get(id);
     if (!cmd) throw new Error(`unknown command: ${id}`);
-    const check = () => {
-      const reason = getCommandDisabledReason(cmd, ctx);
-      if (reason) throw new Error(`command not available in current context: ${id}（${reason}）`);
-    };
-    check();
-    if (cmd.revalidate && ctx.revalidate) ctx = await ctx.revalidate(ctx, cmd.id);
-    check();
-    if (!await confirmGitCommand(cmd.id, cmd.title, ctx.repoPath)) return;
-    // 确认框打开期间，仓库状态可能已发生变化。
-    if (cmd.revalidate && ctx.revalidate) ctx = await ctx.revalidate(ctx, cmd.id);
-    check();
-    recordCommandUse(cmd.id);
-    await cmd.run(ctx);
+    const executionKey = `${ctx.repoPath ?? ""}:${cmd.id}`;
+    if (this.running.has(executionKey)) return;
+    this.running.add(executionKey);
+    let progress: ReturnType<NonNullable<CommandContext["notify"]>> | undefined;
+    try {
+      const check = () => {
+        const reason = getCommandDisabledReason(cmd, ctx);
+        if (reason) throw new Error(`command not available in current context: ${id}（${reason}）`);
+      };
+      check();
+      if (cmd.revalidate && !/^git\.(fetch|pull|push|publish|sync|mergeBranch|createWorktree)/.test(cmd.id)) {
+        const label = cmd.title.match(/[（(]([^()（）]*[一-龥][^()（）]*)[)）]$/)?.[1] ?? cmd.title;
+        progress = ctx.notify?.({ kind: "info", text: `正在执行：${label}…`, progress: true, source: ctx.repoPath });
+      }
+      if (cmd.revalidate && ctx.revalidate) ctx = await ctx.revalidate(ctx, cmd.id);
+      check();
+      if (!await confirmGitCommand(cmd.id, cmd.title, ctx.repoPath)) return;
+      // 确认框打开期间，仓库状态可能已发生变化。
+      if (cmd.revalidate && ctx.revalidate) ctx = await ctx.revalidate(ctx, cmd.id);
+      check();
+      await cmd.run(ctx);
+      recordCommandUse(cmd.id);
+    } finally {
+      progress?.close();
+      this.running.delete(executionKey);
+    }
   }
 
   /** 订阅变更，供 UI 重新渲染。返回取消订阅函数。 */

@@ -7,6 +7,7 @@
  */
 
 import type { ConflictBlock, ConflictMergeData } from "../historyTypes";
+import { isMergeMarkerLine } from "./mergeMarkers";
 
 /** 整文件接受的方向。 */
 export type WholeFileSide = "ours" | "theirs" | "both" | "base";
@@ -24,7 +25,7 @@ export interface WholeFileResult {
 export function containsConflictMarker(text: string): boolean {
   return text
     .split(/\r?\n/)
-    .some((line) => /^(?:<{7}|>{7}|={7}|\|{7})(?:\s|$)/.test(line));
+    .some(isMergeMarkerLine);
 }
 
 /**

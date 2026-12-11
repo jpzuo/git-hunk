@@ -4,8 +4,8 @@ test("create a worktree from the command palette without opening it", async ({ p
   await page.goto("/tests/fixtures/app.html?changed");
   await expect(page.getByRole("button", { name: "工作区", exact: true })).toBeVisible();
   await page.keyboard.press("Control+Shift+P");
-  await page.getByPlaceholder("输入命令名，或直接描述你想做什么…").fill("worktree");
-  await page.getByRole("button", { name: /Git: Create Worktree/ }).click();
+  await page.getByPlaceholder("搜索操作，例如：合并分支、拉取、提交…").fill("worktree");
+  await page.getByRole("option", { name: /创建工作树/ }).click();
   const dialog = page.getByRole("dialog", { name: "创建工作树", exact: true });
   await dialog.getByLabel("创建方式").selectOption("existing_branch");
   await expect(dialog.getByRole("option", { name: /main.*已占用/ })).toBeDisabled();

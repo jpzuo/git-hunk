@@ -7,6 +7,8 @@ import type { ConflictResolution, EditorTab, Hunk, HunkLine, StageArea } from ".
 import type { ConflictBlock, FilePair } from "../historyTypes";
 import { detectLanguage, highlightLines, type LineTokens } from "../highlighter";
 import { CodeLine, type CodeHighlightRange } from "./CodeLine";
+import { CodeWrapButton, useCodeWrap } from "../hooks/useCodeWrap";
+import { useCodeRows } from "../hooks/useCodeRows";
 import { EditorBreadcrumbs } from "./EditorBreadcrumbs";
 import { FindWidget } from "./FindWidget";
 import { registerFindHandler } from "../utils/findBridge";
@@ -439,6 +441,31 @@ export const SideBySideDiff = React.memo(function SideBySideDiff({
   }, [displayPair]);
 
   const scrollRef = useRef<HTMLDivElement>(null);
+  const wrap = useCodeWrap();
+  const rowLayout = useCodeRows(rows.length, scrollRef, rows, wrap);
+  const horizontalBars = useRef<Partial<Record<"old" | "new", HTMLDivElement>>>({});
+  const horizontalOffsets = useRef({ old: 0, new: 0 });
+  const horizontalWidths = useMemo(() => {
+    const columns = (text: string) => {
+      let size = 0;
+      for (const char of text) size += char === "\t" ? 8 - size % 8 : (char.codePointAt(0) ?? 0) >= 0x1100 ? 2 : 1;
+      return size;
+    };
+    return rows.reduce((widths, row) => ({ old: Math.max(widths.old, columns(row.left?.text ?? "")), new: Math.max(widths.new, columns(row.right?.text ?? "")) }), { old: 0, new: 0 });
+  }, [rows]);
+  const syncHorizontal = useCallback((side: "old" | "new", left: number) => {
+    horizontalOffsets.current[side] = left;
+    scrollRef.current?.querySelectorAll<HTMLElement>(`[data-code-side="${side}"]`).forEach(cell => { cell.scrollLeft = left; });
+  }, []);
+  useLayoutEffect(() => {
+    horizontalOffsets.current = { old: 0, new: 0 };
+    for (const bar of Object.values(horizontalBars.current)) if (bar) bar.scrollLeft = 0;
+  }, [displayPair?.path, wrap]);
+  useLayoutEffect(() => {
+    if (wrap) return;
+    syncHorizontal("old", horizontalOffsets.current.old);
+    syncHorizontal("new", horizontalOffsets.current.new);
+  });
   const rulerRef = useRef<HTMLDivElement>(null);
   const lastAutoScrolledKeyRef = useRef<string | null>(null);
   const [scrollTop, setScrollTop] = useState(0);
@@ -504,12 +531,12 @@ export const SideBySideDiff = React.memo(function SideBySideDiff({
     if (lastAutoScrolledKeyRef.current === scrollIdentity) return;
 
     const vh = el.clientHeight;
-    const total = Math.max(el.scrollHeight, rows.length * ROW_HEIGHT);
+    const total = Math.max(el.scrollHeight, rowLayout.total);
     let targetTop = 0;
     if (firstChangeIndex > 0) {
       const contextLead = Math.min(120, Math.max(60, Math.floor(vh * 0.22)));
       const maxTop = Math.max(0, total - vh);
-      targetTop = Math.min(maxTop, Math.max(0, firstChangeIndex * ROW_HEIGHT - contextLead));
+      targetTop = Math.min(maxTop, Math.max(0, rowLayout.offsets[firstChangeIndex] - contextLead));
     }
 
     el.scrollTop = targetTop;
@@ -517,7 +544,7 @@ export const SideBySideDiff = React.memo(function SideBySideDiff({
     if (el.clientHeight > 0) setViewportHeight(el.clientHeight);
     if (el.scrollHeight > 0) setContentHeight(el.scrollHeight);
     lastAutoScrolledKeyRef.current = scrollIdentity;
-  }, [loading, scrollIdentity, displayPair, rows.length, firstChangeIndex, viewportHeight]);
+  }, [loading, scrollIdentity, displayPair, rows.length, firstChangeIndex, viewportHeight, rowLayout.offsets, rowLayout.total]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -552,7 +579,7 @@ export const SideBySideDiff = React.memo(function SideBySideDiff({
       const rect = ruler.getBoundingClientRect();
       if (rect.height <= 0) return;
       const ratio = Math.min(1, Math.max(0, (clientY - rect.top) / rect.height));
-      const total = Math.max(el.scrollHeight, rows.length * ROW_HEIGHT);
+      const total = Math.max(el.scrollHeight, rowLayout.total);
       const vh = el.clientHeight > 0 ? el.clientHeight : viewportHeight;
       const targetTop = Math.min(
         Math.max(0, total - vh),
@@ -561,7 +588,7 @@ export const SideBySideDiff = React.memo(function SideBySideDiff({
       el.scrollTop = targetTop;
       setScrollTop(targetTop);
     },
-    [rows.length, viewportHeight],
+    [rows.length, viewportHeight, rowLayout.total],
   );
 
   useEffect(() => {
@@ -725,22 +752,30 @@ export const SideBySideDiff = React.memo(function SideBySideDiff({
     const el = scrollRef.current;
     if (!el) return;
     const vh = el.clientHeight > 0 ? el.clientHeight : viewportHeight;
-    const total = Math.max(el.scrollHeight, rows.length * ROW_HEIGHT);
+    const total = Math.max(el.scrollHeight, rowLayout.total);
     const maxTop = Math.max(0, total - vh);
     const targetTop = Math.min(
       maxTop,
-      Math.max(0, activeDiffMatch.rowIndex * ROW_HEIGHT - vh / 2 + ROW_HEIGHT / 2),
+      Math.max(0, rowLayout.offsets[activeDiffMatch.rowIndex] - vh / 2 + ROW_HEIGHT / 2),
     );
     el.scrollTop = targetTop;
     setScrollTop(targetTop);
     const raf = requestAnimationFrame(() => {
-      el.querySelector<HTMLElement>('[data-active-match="true"]')?.scrollIntoView({
+      const match = el.querySelector<HTMLElement>('[data-active-match="true"]');
+      match?.scrollIntoView({
         block: "nearest",
         inline: "nearest",
       });
+      const cell = match?.closest<HTMLElement>("[data-code-side]");
+      const side = cell?.dataset.codeSide as "old" | "new" | undefined;
+      if (!wrap && cell && side) {
+        const bar = horizontalBars.current[side];
+        if (bar) bar.scrollLeft = cell.scrollLeft;
+        syncHorizontal(side, cell.scrollLeft);
+      }
     });
     return () => cancelAnimationFrame(raf);
-  }, [findOpen, activeDiffMatch, findNavNonce, viewportHeight, rows.length]);
+  }, [findOpen, activeDiffMatch, findNavNonce, viewportHeight, rows.length, rowLayout.offsets, rowLayout.total, wrap, syncHorizontal]);
 
   useEffect(() => {
     if (!canSearchDiff) return;
@@ -778,18 +813,17 @@ export const SideBySideDiff = React.memo(function SideBySideDiff({
         visibleRows: rows,
       };
     }
-    const start = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN);
-    const visibleCount = Math.ceil(viewportHeight / ROW_HEIGHT) + OVERSCAN * 2;
-    const end = Math.min(rows.length, start + visibleCount);
-    const top = start * ROW_HEIGHT;
-    const bottom = Math.max(0, (rows.length - end) * ROW_HEIGHT);
+    const start = Math.max(0, rowLayout.indexAt(scrollTop) - OVERSCAN);
+    const end = Math.min(rows.length, rowLayout.indexAt(scrollTop + viewportHeight) + OVERSCAN + 1);
+    const top = rowLayout.offsets[start];
+    const bottom = Math.max(0, rowLayout.total - rowLayout.offsets[end]);
     return {
       startIndex: start,
       paddingTop: top,
       paddingBottom: bottom,
       visibleRows: rows.slice(start, end),
     };
-  }, [isVirtual, rows, scrollTop, viewportHeight]);
+  }, [isVirtual, rows, scrollTop, viewportHeight, rowLayout.offsets, rowLayout.total]);
 
   const language = useMemo(
     () => (displayPair ? detectLanguage(displayPair.path) : null),
@@ -926,11 +960,11 @@ export const SideBySideDiff = React.memo(function SideBySideDiff({
       activeTab={activeTab}
       workdir={workdir}
       onRevealInExplorer={onRevealInExplorer}
-      rightSlot={actionsSlot}
+      rightSlot={<><CodeWrapButton />{actionsSlot}</>}
     />
   ) : actionsSlot ? (
     <div className="flex items-center justify-end gap-1 min-h-[26px] px-3.5 py-0.5 bg-[#1f1f1f] shrink-0">
-      {actionsSlot}
+      <CodeWrapButton />{actionsSlot}
     </div>
   ) : null;
 
@@ -1005,7 +1039,7 @@ export const SideBySideDiff = React.memo(function SideBySideDiff({
   const totalOverviewHeight = Math.max(
     viewportHeight,
     contentHeight,
-    rows.length * ROW_HEIGHT,
+    rowLayout.total,
   );
   const thumbTopPct =
     totalOverviewHeight > 0
@@ -1114,7 +1148,7 @@ export const SideBySideDiff = React.memo(function SideBySideDiff({
           );
 
           return (
-            <div key={ri} onMouseDownCapture={() => {
+            <div key={ri} data-code-row={ri} onMouseDownCapture={() => {
               if (row.hunk && hasHunkActions) onSelectHunk?.(row.hunk.index, displayPair!.version_token!);
             }}>
               {hunkBarEl}
@@ -1125,7 +1159,7 @@ export const SideBySideDiff = React.memo(function SideBySideDiff({
                     <span className="w-[54px] shrink-0 text-right pr-3 text-[#6e7681] select-none text-[11.5px]">
                       {row.left?.no}
                     </span>
-                    <span className="flex-1 whitespace-pre px-2 text-[#cccccc] min-w-0 overflow-hidden">
+                    <span data-code-side="old" className={`flex-1 px-2 text-[#cccccc] min-w-0 ${wrap ? "whitespace-pre-wrap [overflow-wrap:anywhere]" : "whitespace-pre overflow-x-hidden"}`}>
                       <CodeLine
                         tokens={tokensFor("old", row.left?.no)}
                         fallback={row.left?.text ?? ""}
@@ -1137,7 +1171,7 @@ export const SideBySideDiff = React.memo(function SideBySideDiff({
                     <span className="w-[54px] shrink-0 text-right pr-3 text-[#6e7681] select-none text-[11.5px]">
                       {row.right?.no}
                     </span>
-                    <span className="flex-1 whitespace-pre px-2 text-[#cccccc] min-w-0 overflow-hidden">
+                    <span data-code-side="new" className={`flex-1 px-2 text-[#cccccc] min-w-0 ${wrap ? "whitespace-pre-wrap [overflow-wrap:anywhere]" : "whitespace-pre overflow-x-hidden"}`}>
                       <CodeLine
                         tokens={tokensFor("new", row.right?.no)}
                         fallback={row.right?.text ?? ""}
@@ -1159,7 +1193,7 @@ export const SideBySideDiff = React.memo(function SideBySideDiff({
                           <span>{row.left.no}</span>
                           <span className="w-2.5 text-center font-bold">-</span>
                         </span>
-                        <span className="flex-1 whitespace-pre px-2 text-[#cccccc] min-w-0 overflow-hidden">
+                        <span data-code-side="old" className={`flex-1 px-2 text-[#cccccc] min-w-0 ${wrap ? "whitespace-pre-wrap [overflow-wrap:anywhere]" : "whitespace-pre overflow-x-hidden"}`}>
                           <CodeLine
                             tokens={tokensFor("old", row.left.no)}
                             fallback={row.left.text}
@@ -1180,7 +1214,7 @@ export const SideBySideDiff = React.memo(function SideBySideDiff({
                           <span>{row.right.no}</span>
                           <span className="w-2.5 text-center font-bold">+</span>
                         </span>
-                        <span className="flex-1 whitespace-pre px-2 text-[#cccccc] min-w-0 overflow-hidden">
+                        <span data-code-side="new" className={`flex-1 px-2 text-[#cccccc] min-w-0 ${wrap ? "whitespace-pre-wrap [overflow-wrap:anywhere]" : "whitespace-pre overflow-x-hidden"}`}>
                           <CodeLine
                             tokens={tokensFor("new", row.right.no)}
                             fallback={row.right.text}
@@ -1216,7 +1250,7 @@ export const SideBySideDiff = React.memo(function SideBySideDiff({
               const rect = ruler.getBoundingClientRect();
               if (rect.height <= 0) return;
               const ratio = Math.min(1, Math.max(0, (e.clientY - rect.top) / rect.height));
-              const idx = Math.min(rows.length - 1, Math.max(0, Math.floor(ratio * rows.length)));
+              const idx = rowLayout.indexAt(ratio * rowLayout.total);
               const r = rows[idx];
               const lineNo = r?.right?.no || r?.left?.no || idx + 1;
               const kindText = r && !r.isContext
@@ -1235,8 +1269,8 @@ export const SideBySideDiff = React.memo(function SideBySideDiff({
           >
             {/* 变更色块标记 */}
             {overviewSpans.map((span, idx) => {
-              const topPct = (span.start / rows.length) * 100;
-              const heightPct = (span.count / rows.length) * 100;
+              const topPct = (rowLayout.offsets[span.start] / Math.max(1, rowLayout.total)) * 100;
+              const heightPct = ((rowLayout.offsets[span.start + span.count] - rowLayout.offsets[span.start]) / Math.max(1, rowLayout.total)) * 100;
               const barColor =
                 span.kind === "add"
                   ? "bg-[#73c991]/90"
@@ -1258,7 +1292,7 @@ export const SideBySideDiff = React.memo(function SideBySideDiff({
             {/* 查找命中鸟瞰指示点 */}
             {findOpen &&
               diffMatches.slice(0, 400).map((m, i) => {
-                const topPct = (m.rowIndex / Math.max(1, rows.length)) * 100;
+                const topPct = (rowLayout.offsets[m.rowIndex] / Math.max(1, rowLayout.total)) * 100;
                 const isActive = i === activeMatchIdx;
                 return (
                   <div
@@ -1295,6 +1329,15 @@ export const SideBySideDiff = React.memo(function SideBySideDiff({
         )}
       </div>
 
+      {!wrap && <div className="grid shrink-0 grid-cols-2 border-t border-[#2b2b2b] pr-[14px] font-mono text-[12.5px]">
+        {(["old", "new"] as const).map(side => <div key={side} className="min-w-0 pl-[54px]">
+          <div ref={element => { if (element) horizontalBars.current[side] = element; }}
+            role="region" aria-label={side === "old" ? "修改前横向滚动" : "修改后横向滚动"}
+            className="overflow-x-auto overflow-y-hidden" onScroll={event => syncHorizontal(side, event.currentTarget.scrollLeft)}>
+            <div style={{ width: `calc(${horizontalWidths[side]}ch + 16px)`, height: 1 }} />
+          </div>
+        </div>)}
+      </div>}
       {highlighting && (
         <div className="absolute bottom-2 right-6 px-2.5 py-1 rounded-[3px] bg-[#252526] border border-[#3c3c3c] text-[11px] text-[#9d9d9d] shadow-md pointer-events-none">
           正在应用语法高亮…

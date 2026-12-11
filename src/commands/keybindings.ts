@@ -92,6 +92,7 @@ export function matchesAccelerator(
 }
 
 interface Options {
+  onError?: (error: unknown) => void;
   /** 命令面板等浮层打开时暂停分发，避免同时触发背景命令。 */
   shouldHandle?: () => boolean;
   /** 不属于命令的快捷键（例如命令面板本身）。返回 true 表示已处理。 */
@@ -123,8 +124,8 @@ export function useCommandKeybindings(
         if (binding.handledBy) continue;
         if (!binding.keys.some((key) => matchesAccelerator(event, key))) continue;
         event.preventDefault();
-        void Promise.resolve(currentRegistry.execute(binding.id, currentCtx)).catch(() => {
-          // 命令不可用时不弹错误：快捷键可能只是上下文不匹配。
+        void Promise.resolve(currentRegistry.execute(binding.id, currentCtx)).catch(error => {
+          currentOptions.onError?.(error);
         });
         return;
       }

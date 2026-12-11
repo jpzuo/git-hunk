@@ -152,6 +152,8 @@ export type CommitAction = (
 ) => void | boolean | Promise<void | boolean>;
 
 interface Props {
+  noVerify?: boolean;
+  onNoVerifyChange?: (value: boolean) => void;
   initialMessage?: string;
   onMessageChange?: (message: string) => void;
   branch?: string | null;
@@ -178,6 +180,8 @@ const inputCls =
 
 export const ConventionalCommitForm = React.memo(
   function ConventionalCommitForm({
+    noVerify = false,
+    onNoVerifyChange,
     initialMessage = "",
     onMessageChange,
     branch,
@@ -416,6 +420,10 @@ export const ConventionalCommitForm = React.memo(
           )}
         </div>
 
+        <label className="flex items-center gap-2 text-[11px] text-[#9d9d9d]" title="使用 --no-verify 跳过本次提交的 pre-commit 和 commit-msg 校验；提交成功后自动恢复">
+          <input type="checkbox" checked={noVerify} disabled={committing || syncLoading} onChange={event => onNoVerifyChange?.(event.target.checked)} />
+          跳过本次校验
+        </label>
         {submissionError && (
           <div role="alert" className="text-xs text-[#f48771]">
             {submissionError}

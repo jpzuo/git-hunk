@@ -24,6 +24,8 @@ import { FileContextMenu, type ContextMenuTarget } from "./FileContextMenu";
 import { IconButton } from "./IconButton";
 
 interface Props {
+  noVerify?: boolean;
+  onNoVerifyChange?: (value: boolean) => void;
   commitMessage?: string;
   onCommitMessageChange?: (message: string) => void;
   /** 「…」菜单条目：与命令面板共用同一份命令定义。 */
@@ -610,6 +612,8 @@ export const SourceControlPanel = React.memo(function SourceControlPanel(props: 
       </div>
 
       <ConventionalCommitForm
+        noVerify={props.noVerify}
+        onNoVerifyChange={props.onNoVerifyChange}
         key={status.workdir}
         initialMessage={props.commitMessage}
         onMessageChange={props.onCommitMessageChange}

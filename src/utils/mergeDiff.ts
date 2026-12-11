@@ -3,14 +3,15 @@ import { diff } from "@codemirror/merge";
 /** Compare whole lines as atomic characters, preserving interior anchors in large files. */
 export function compareLines(source: string[], target: string[]): number[] {
   const mapping = Array<number>(source.length).fill(-1);
+  let prefix = 0;
+  while (prefix < source.length && prefix < target.length && source[prefix] === target[prefix]) {
+    mapping[prefix] = prefix; prefix++;
+  }
+  let endA = source.length, endB = target.length;
+  while (endA > prefix && endB > prefix && source[endA - 1] === target[endB - 1]) mapping[--endA] = --endB;
+  if (prefix === endA || prefix === endB) return mapping;
   // Bound the character dictionary for extremely large inputs.
   if (new Set([...source, ...target]).size > 60_000) {
-    let start = 0;
-    while (start < source.length && start < target.length && source[start] === target[start]) {
-      mapping[start] = start++;
-    }
-    let a = source.length - 1, b = target.length - 1;
-    while (a >= start && b >= start && source[a] === target[b]) mapping[a--] = b--;
     return mapping;
   }
   const dictionary = new Map<string, string>();
@@ -24,11 +25,11 @@ export function compareLines(source: string[], target: string[]): number[] {
     }
     return id;
   }).join("");
-  const a = encode(source), b = encode(target);
+  const a = encode(source.slice(prefix, endA)), b = encode(target.slice(prefix, endB));
   let fromA = 0, fromB = 0;
   for (const change of [...diff(a, b, { scanLimit: 10_000, timeout: 80 }), { fromA: a.length, toA: a.length, fromB: b.length, toB: b.length }]) {
     while (fromA < change.fromA && fromB < change.fromB) {
-      if (source[fromA] === target[fromB]) mapping[fromA] = fromB;
+      if (source[prefix + fromA] === target[prefix + fromB]) mapping[prefix + fromA] = prefix + fromB;
       fromA++; fromB++;
     }
     fromA = change.toA; fromB = change.toB;

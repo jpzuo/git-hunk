@@ -1,12 +1,12 @@
 import { expect, test } from "@playwright/test";
 
 const palette = (page: import("@playwright/test").Page, query: string) =>
-  page.getByPlaceholder("输入命令名，或直接描述你想做什么…");
+  page.getByPlaceholder("搜索操作，例如：合并分支、拉取、提交…");
 
-test("the palette opens prefilled with the command prefix", async ({ page }) => {
+test("the action search opens empty and ready to type", async ({ page }) => {
   await page.goto("/tests/fixtures/app.html");
   await page.keyboard.press("Control+Shift+P");
-  await expect(palette(page, "")).toHaveValue(">");
+  await expect(palette(page, "")).toHaveValue("");
   await expect(page.getByRole("combobox")).toBeVisible();
 });
 
@@ -15,7 +15,7 @@ test("an exact ID beats an alias prefix, so the intended command stays first", a
   await page.keyboard.press("Control+Shift+P");
   await palette(page, "").fill("git.commitStaged");
   const list = page.getByRole("listbox");
-  await expect(list.getByRole("option").first()).toContainText("Git: Commit Staged (提交已暂存)");
+  await expect(list.getByRole("option").first()).toContainText("提交已暂存");
   await expect(list.getByRole("option").first()).toHaveCount(1);
 });
 
@@ -41,14 +41,14 @@ test("disabled commands are hidden at the empty query and surface on demand", as
   await page.goto("/tests/fixtures/app.html");
   await page.keyboard.press("Control+Shift+P");
   const list = page.getByRole("listbox");
-  await expect(list.getByRole("option", { name: /Git: Stash Pop/ })).toHaveCount(0);
-  await expect(list.getByRole("option", { name: /Git: Cancel Running Operation/ })).toHaveCount(0);
+  await expect(list.getByRole("option", { name: /弹出最新储藏/ })).toHaveCount(0);
+  await expect(list.getByRole("option", { name: /取消正在执行的操作/ })).toHaveCount(0);
 
   await page.getByRole("button", { name: /显示不可用命令/ }).click();
-  await expect(list.getByRole("option", { name: /Git: Stash Pop/ })).toHaveCount(1);
-  await expect(list.getByRole("option", { name: /Git: Cancel Running Operation/ })).toHaveCount(1);
-  await expect(list.getByRole("option", { name: /Git: Cancel Running Operation/ })).toBeDisabled();
-  await expect(list.getByRole("option", { name: /Git: Cancel Running Operation/ })).toContainText(
+  await expect(list.getByRole("option", { name: /弹出最新储藏/ })).toHaveCount(1);
+  await expect(list.getByRole("option", { name: /取消正在执行的操作/ })).toHaveCount(1);
+  await expect(list.getByRole("option", { name: /取消正在执行的操作/ })).toBeDisabled();
+  await expect(list.getByRole("option", { name: /取消正在执行的操作/ })).toContainText(
     "当前没有正在执行的 Git 任务",
   );
 });
@@ -57,7 +57,7 @@ test("typing a query reveals disabled commands with their reason", async ({ page
   await page.goto("/tests/fixtures/app.html");
   await page.keyboard.press("Control+Shift+P");
   await palette(page, "").fill("git.stashPop");
-  const option = page.getByRole("option", { name: /Git: Stash Pop/ }).first();
+  const option = page.getByRole("option", { name: /弹出最新储藏/ }).first();
   await expect(option).toBeDisabled();
   await expect(option).toContainText("当前没有 Stash 储藏记录");
 });
@@ -76,6 +76,6 @@ test("a command without an injected action is reported as unavailable", async ({
   await page.goto("/tests/fixtures/app.html");
   await page.keyboard.press("Control+Shift+P");
   await palette(page, "").fill("git.sync");
-  const option = page.getByRole("option", { name: /Git: Sync/ }).first();
+  const option = page.getByRole("option", { name: /同步/ }).first();
   await expect(option).toBeVisible();
 });

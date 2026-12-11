@@ -1,4 +1,5 @@
 import type { ConflictMergeData } from "../historyTypes";
+import type { MergeSession } from "./mergeModel";
 
 export interface MergeDraft {
   content: string;
@@ -6,6 +7,7 @@ export interface MergeDraft {
   version: string;
   worktree: string;
   updated: number;
+  mergeSession?: MergeSession;
 }
 const memory = new Map<string, MergeDraft>();
 const prefix = "git-hunk.merge-draft.v1:";

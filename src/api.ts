@@ -8,6 +8,7 @@ import type {
   BranchInfo,
   CatalogItemSummary,
   CommitResult,
+  CommitOptions,
   FileDiff,
   RemoteInfo,
   RepoStatus,
@@ -204,8 +205,8 @@ export function createApi(workspace: string | null) {
     discardHunk: (path: string, hunkIndex: number, expectedVersion: string) =>
       call<void>("repo_discard_hunk", { path, hunkIndex, expectedVersion }),
 
-    commit: (message: string) => call<CommitResult>("repo_commit", { message }),
-    amend: (message: string) => call<CommitResult>("repo_amend", { message }),
+    commit: (message: string, options: CommitOptions = {}) => call<CommitResult>("repo_commit", { message, noVerify: options.noVerify ?? false }),
+    amend: (message: string, options: CommitOptions = {}) => call<CommitResult>("repo_amend", { message, noVerify: options.noVerify ?? false }),
     undoCommit: () => call<SyncResult>("repo_undo_commit"),
     discardAllChanges: () => call<SyncResult>("repo_discard_all_changes"),
     cleanUntracked: () => call<SyncResult>("repo_clean_untracked"),

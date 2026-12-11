@@ -1,76 +1,63 @@
-import { compareText } from "./mergeDiff";
+import { fragmentRanges, type MergeFragment } from "./mergeDisplay";
 
 export type MergeSide = "ours" | "result" | "theirs";
 export interface LineRange { from: number; to: number }
-interface Change { source: LineRange; result: LineRange }
 export interface MergeBlock {
   ours: LineRange; result: LineRange; theirs: LineRange;
-  row: number; height: number;
   changed: { ours: boolean; theirs: boolean };
 }
-export interface MergeLayout {
-  blocks: MergeBlock[];
-  spacers: Record<MergeSide, { before: number; rows: number }[]>;
-  rows: number;
-}
-export const MERGE_LINE_HEIGHT = 20;
+/** Correspondence only. Each editor lays out its own text without alignment padding. */
+export interface MergeLayout { blocks: MergeBlock[] }
+export const MERGE_LINE_HEIGHT = 22;
+export type MergeScrollRegion = Record<MergeSide, LineRange>;
+export interface MergeScrollAnchor { origin: MergeSide; line: number; fraction: number; region?: MergeScrollRegion; progress?: number }
 
-function changes(source: string, result: string): Change[] {
-  const mapping = compareText(source, result);
-  const output: Change[] = [];
-  let a = 0, b = 0;
-  const append = (nextA: number, nextB: number) => {
-    if (nextA > a || nextB > b) output.push({ source: { from: a, to: nextA }, result: { from: b, to: nextB } });
-  };
-  mapping.forEach((match, index) => {
-    if (match < 0) return;
-    append(index, match); a = index + 1; b = match + 1;
-  });
-  append(mapping.length, result.split("\n").length);
-  return output;
-}
-
-/** All three panes share block boundaries and a single visual row coordinate system. */
-export function buildMergeLayout(ours: string, result: string, theirs: string): MergeLayout {
-  [ours, result, theirs] = [ours, result, theirs].map(text => text.replace(/\r\n/g, "\n"));
-  const left = changes(ours, result), right = changes(theirs, result);
-  const lines = { ours: ours.split("\n"), result: result.split("\n"), theirs: theirs.split("\n") };
-  const groups: LineRange[] = [];
-  for (const range of [...left, ...right].map(change => change.result).sort((a, b) => a.from - b.from || a.to - b.to)) {
-    const last = groups[groups.length - 1];
-    if (last && range.from <= last.to) last.to = Math.max(last.to, range.to);
-    else groups.push({ ...range });
+/** Shared context gives collapsed ranges scroll distance, without inserting editor rows. */
+export function buildMergeScrollRegions(layout: MergeLayout, contextLines: number): MergeScrollRegion[] {
+  const sides = ["ours", "result", "theirs"] as const;
+  const context = Math.max(1, Math.ceil(contextLines));
+  const regions: MergeScrollRegion[] = [];
+  for (const block of layout.blocks) {
+    const region = Object.fromEntries(sides.map(side => [side, { from: Math.max(0, block[side].from - context), to: block[side].to + context }])) as MergeScrollRegion;
+    const previous = regions[regions.length - 1];
+    if (previous && sides.some(side => region[side].from <= previous[side].to)) {
+      for (const side of sides) previous[side].to = Math.max(previous[side].to, region[side].to);
+    } else regions.push(region);
   }
-  const sourceRange = (group: LineRange, edits: Change[]): LineRange => {
-    let delta = 0;
-    for (const edit of edits) {
-      if (edit.result.to < group.from || (edit.result.to === group.from && edit.result.from < group.from)) {
-        delta += edit.source.to - edit.source.from - (edit.result.to - edit.result.from);
-      }
-    }
-    const from = group.from + delta;
-    let length = group.to - group.from;
-    for (const edit of edits) {
-      if (edit.result.from >= group.from && edit.result.to <= group.to) length += edit.source.to - edit.source.from - (edit.result.to - edit.result.from);
-    }
-    return { from, to: from + length };
-  };
-  const spacers: MergeLayout["spacers"] = { ours: [], result: [], theirs: [] };
-  let row = 0, cursor = 0;
-  const blocks = groups.map(group => {
-    row += group.from - cursor;
-    const ranges = { ours: sourceRange(group, left), result: group, theirs: sourceRange(group, right) };
-    const height = Math.max(...Object.values(ranges).map(range => range.to - range.from));
+  return regions;
+}
+
+/** Keep source coordinates until the destination is known; do not round via result. */
+export function mergeScrollTarget(layout: MergeLayout, anchor: MergeScrollAnchor, side: MergeSide): { from: number; to: number; progress: number } {
+  if (anchor.region && anchor.progress !== undefined) return { ...anchor.region[side], progress: Math.max(0, Math.min(1, anchor.progress)) };
+  let delta = 0;
+  for (const change of layout.blocks) {
+    if (change[anchor.origin].to > anchor.line) break;
+    delta = change[side].to - change[anchor.origin].to;
+  }
+  const from = Math.max(0, anchor.line + delta);
+  return { from, to: from + 1, progress: Math.max(0, Math.min(1, anchor.fraction)) };
+}
+
+/** Map a logical line through shared anchors, interpolating only inside a change. */
+export function mapMergeLine(layout: MergeLayout, from: MergeSide, to: MergeSide, line: number): number {
+  if (from === to) return line;
+  let delta = 0;
+  for (const block of layout.blocks) {
+    const source = block[from], target = block[to];
+    if (line < source.from) return line + delta;
+    if (line < source.to) return target.from + Math.min(Math.max(0, target.to - target.from - 1), (line - source.from) * (target.to - target.from) / Math.max(1, source.to - source.from));
+    delta = target.to - source.to;
+  }
+  return line + delta;
+}
+
+export function buildMergeLayout(ours: string, result: string, theirs: string, fragments?: MergeFragment[]): MergeLayout {
+  const lines = { ours: ours.replace(/\r\n/g, "\n").split("\n"), result: result.replace(/\r\n/g, "\n").split("\n"), theirs: theirs.replace(/\r\n/g, "\n").split("\n") };
+  const ranges = fragments ?? fragmentRanges(lines.ours, lines.result, lines.theirs);
+  return { blocks: ranges.map(ranges => {
     const content = (side: MergeSide) => lines[side].slice(ranges[side].from, ranges[side].to).join("\n");
-    const changed = (side: "ours" | "theirs") => ranges[side].to - ranges[side].from !== group.to - group.from || content(side) !== content("result");
-    const block = { ...ranges, row, height, changed: { ours: changed("ours"), theirs: changed("theirs") } };
-    for (const side of ["ours", "result", "theirs"] as const) {
-      const range = ranges[side];
-      const missing = height - (range.to - range.from);
-      if (missing) spacers[side].push({ before: range.to, rows: missing });
-    }
-    row += height; cursor = group.to;
-    return block;
-  });
-  return { blocks, spacers, rows: row + result.split("\n").length - cursor };
+    const changed = (side: "ours" | "theirs") => ranges[side].to - ranges[side].from !== ranges.result.to - ranges.result.from || content(side) !== content("result");
+    return { ours: ranges.ours, result: ranges.result, theirs: ranges.theirs, changed: { ours: changed("ours"), theirs: changed("theirs") } };
+  }) };
 }

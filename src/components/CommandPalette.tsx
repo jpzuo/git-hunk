@@ -1,14 +1,13 @@
 /**
- * 命令面板（QuickPick）：Ctrl+Shift+P 唤起，模糊匹配，键盘导航。
- *
- * 交互对齐 VS Code：
- * - `>` 命令模式（默认预填），`?` 帮助，`:` 在当前编辑器查找；
+ * 查找操作：双 Shift / Ctrl+Shift+P 唤起，直接输入、键盘导航。
+ * - 兼容旧的 `>`、`?` 帮助、`:` 文件内查找前缀；
  * - 命中分层由 `matchCommands` 决定，精确 ID/别名永远排第一；
  * - 空查询按最近使用排序，并隐藏不可用命令以减少噪音；
  * - 有查询时保留不可用命令并给出原因（这是本项目的行动指引，不是噪音）。
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Search, Terminal, ChevronRight } from "lucide-react";
 import { isCancelledAction } from "../utils/actionErrors";
 import { requestFind } from "../utils/findBridge";
 import {
@@ -42,7 +41,7 @@ function modeOf(value: string): "command" | "find" | "help" {
 }
 
 export function CommandPalette({ open, registry, ctx, onClose, onError, onInspectCommand }: Props) {
-  const [query, setQuery] = useState(">");
+  const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const [showDisabled, setShowDisabled] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -81,7 +80,7 @@ export function CommandPalette({ open, registry, ctx, onClose, onError, onInspec
       return;
     }
     previousFocus.current = document.activeElement as HTMLElement | null;
-    setQuery(">");
+    setQuery("");
     setActive(0);
     setShowDisabled(false);
     const timer = setTimeout(() => inputRef.current?.focus(), 0);
@@ -132,17 +131,19 @@ export function CommandPalette({ open, registry, ctx, onClose, onError, onInspec
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/45 pt-[48px]"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/25 pt-[12vh]"
       onMouseDown={onClose}
     >
       <div
-        className="flex w-[620px] max-w-[92vw] flex-col overflow-hidden rounded-[6px] border border-[#454545] bg-[#252526] shadow-[0_12px_36px_rgba(0,0,0,0.7)]"
+        className="flex w-[680px] max-w-[92vw] flex-col overflow-hidden rounded-lg border border-[#4b4d50] bg-[#2b2d30] shadow-[0_12px_36px_rgba(0,0,0,0.55)]"
         onMouseDown={(event) => event.stopPropagation()}
         role="dialog"
         aria-modal="true"
         aria-label="命令面板"
       >
-        <div className="border-b border-[#2b2b2b] p-2">
+        <div className="flex items-center gap-2 border-b border-[#43454a] px-4 py-2 text-[12px] text-[#dfe1e5]"><Terminal size={14} /><span className="font-medium">查找操作</span><span className="ml-auto text-[11px] text-[#9da0a8]">双 Shift · Ctrl+Shift+P</span></div>
+        <div className="relative border-b border-[#43454a] p-2">
+          <Search size={16} className="pointer-events-none absolute left-5 top-5 text-[#9da0a8]" />
           <input
             ref={inputRef}
             role="combobox"
@@ -150,8 +151,8 @@ export function CommandPalette({ open, registry, ctx, onClose, onError, onInspec
             aria-controls="command-palette-list"
             aria-activedescendant={activeId ? `command-option-${activeId}` : undefined}
             aria-autocomplete="list"
-            className="w-full rounded-[2px] border border-[#3c3c3c] bg-[#313131] px-2.5 py-1.5 text-[13px] text-[#cccccc] outline-none placeholder-[#868686] focus:border-[#0078d4]"
-            placeholder="输入命令名，或直接描述你想做什么…"
+            className="w-full rounded border border-[#43454a] bg-[#1e1f22] py-2 pl-9 pr-3 text-[14px] text-[#dfe1e5] outline-none placeholder-[#868a93] focus:border-[#6b8ac5]"
+            placeholder="搜索操作，例如：合并分支、拉取、提交…"
             value={query}
             onChange={(event) => {
               setQuery(event.target.value);
@@ -212,7 +213,7 @@ export function CommandPalette({ open, registry, ctx, onClose, onError, onInspec
         ) : (
           <>
             <div
-              className="max-h-[360px] overflow-y-auto py-1"
+              className="max-h-[420px] overflow-y-auto py-1"
               ref={listRef}
               id="command-palette-list"
               role="listbox"
@@ -245,14 +246,14 @@ export function CommandPalette({ open, registry, ctx, onClose, onError, onInspec
                       title={match.disabledReason}
                       className={`flex w-full items-center justify-between gap-3 border-none px-3 py-1.5 text-left text-[12.5px] transition-colors ${
                         index === active
-                          ? "bg-[#04395e] text-white"
-                          : "bg-transparent text-[#cccccc] hover:bg-[#2a2d2e]"
+                          ? "bg-[#2e436e] text-[#dfe1e5]"
+                          : "bg-transparent text-[#dfe1e5] hover:bg-[#393b40]"
                       } ${match.disabledReason ? "cursor-default text-[#868686]" : "cursor-pointer"}`}
                       onMouseEnter={() => setActive(index)}
                       onClick={() => void run(match)}
                     >
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate">{match.command.title}</span>
+                        <span className="block truncate">{match.command.title.match(/[（(]([^()（）]*[一-龥][^()（）]*)[)）]$/)?.[1] ?? match.command.title}</span>
                         {(match.disabledReason || detail) && (
                           <span className="mt-0.5 block truncate text-[11px] opacity-85">
                             {match.disabledReason ?? detail}
@@ -260,6 +261,7 @@ export function CommandPalette({ open, registry, ctx, onClose, onError, onInspec
                         )}
                       </span>
                       <span className="ml-3 flex shrink-0 items-center gap-2">
+                        {index === active && !match.disabledReason && <ChevronRight size={13} className="text-[#9da0a8]" />}
                         {match.command.keybindingHint && (
                           <kbd className="rounded-[3px] border border-[#3c3c3c] bg-[#181818] px-1.5 py-0.5 font-mono text-[10.5px] text-[#cccccc]">
                             {match.command.keybindingHint}
@@ -278,7 +280,7 @@ export function CommandPalette({ open, registry, ctx, onClose, onError, onInspec
             {mode === "command" && (
               <div className="flex items-center justify-between border-t border-[#2b2b2b] px-3 py-1 text-[11px] text-[#868686]">
                 <span>
-                  {visible.length} 个结果
+                  ↑↓ 选择 · Enter 执行 · Esc 关闭 · {visible.length} 个结果
                   {disabledCount > 0 && ` · ${disabledCount} 个不可用`}
                 </span>
                 <button

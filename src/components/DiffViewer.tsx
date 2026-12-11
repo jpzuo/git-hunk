@@ -6,6 +6,7 @@ import { memo, useMemo, type ReactNode } from "react";
 import { Plus, Minus, Undo2 } from "lucide-react";
 import type { FileDiff, Hunk, HunkLine } from "../types";
 import { IconButton } from "./IconButton";
+import { CodeWrapButton, useCodeWrap } from "../hooks/useCodeWrap";
 
 interface Props {
   diff: FileDiff | null;
@@ -89,6 +90,7 @@ export const DiffViewer = memo(function DiffViewer({
   onUnstageHunk,
   onDiscardHunk,
 }: Props) {
+  const wrap = useCodeWrap();
   const canStage = diff?.area === "unstaged" && !!onStageHunk;
   const canUnstage = diff?.area === "staged" && !!onUnstageHunk;
   const canDiscard = diff?.area === "unstaged" && !!onDiscardHunk && diff.status !== "untracked";
@@ -137,6 +139,7 @@ export const DiffViewer = memo(function DiffViewer({
         <span className="font-mono text-[12px] text-[#cccccc] truncate" title={diff.path}>
           {header}
         </span>
+        <CodeWrapButton />
       </div>
 
       {diff.hunks.length === 0 ? (
@@ -192,7 +195,7 @@ export const DiffViewer = memo(function DiffViewer({
                         <span className="w-[46px] shrink-0 text-right pr-2.5 text-[#6e7681] select-none text-[11.5px]">
                           {gutter(row.left?.old_lineno ?? null)}
                         </span>
-                        <span className="flex-1 whitespace-pre px-2 text-[#cccccc] overflow-hidden">
+                        <span className={`flex-1 min-w-0 px-2 text-[#cccccc] ${wrap ? "whitespace-pre-wrap [overflow-wrap:anywhere]" : "whitespace-pre overflow-x-auto"}`}>
                           {row.left?.content ?? ""}
                         </span>
                       </div>
@@ -204,7 +207,7 @@ export const DiffViewer = memo(function DiffViewer({
                         <span className="w-[46px] shrink-0 text-right pr-2.5 text-[#6e7681] select-none text-[11.5px]">
                           {gutter(row.right?.new_lineno ?? null)}
                         </span>
-                        <span className="flex-1 whitespace-pre px-2 text-[#cccccc] overflow-hidden">
+                        <span className={`flex-1 min-w-0 px-2 text-[#cccccc] ${wrap ? "whitespace-pre-wrap [overflow-wrap:anywhere]" : "whitespace-pre overflow-x-auto"}`}>
                           {row.right?.content ?? ""}
                         </span>
                       </div>

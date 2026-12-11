@@ -23,6 +23,8 @@ import { marked } from "marked";
 import { createApi } from "../api";
 import { detectLanguage, highlightLines, type LineTokens } from "../highlighter";
 import { CodeLine } from "./CodeLine";
+import { CodeWrapButton, useCodeWrap } from "../hooks/useCodeWrap";
+import { useCodeRows } from "../hooks/useCodeRows";
 import { usePreviewSearch } from "../hooks/usePreviewSearch";
 import { EditorBreadcrumbs } from "./EditorBreadcrumbs";
 import { FindWidget } from "./FindWidget";
@@ -36,7 +38,6 @@ import { sanitizeMarkdownHtml } from "../utils/sanitizeHtml";
 import { registerFindHandler } from "../utils/findBridge";
 import type { EditorTab, FilePreviewResult } from "../types";
 
-const ROW_HEIGHT = 20;
 const OVERSCAN = 30;
 
 interface Props {
@@ -73,6 +74,7 @@ export const FilePreviewPage = React.memo(function FilePreviewPage({
   const scrollRafRef = useRef<number | null>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(600);
+  const wrap = useCodeWrap();
 
   // 文件内查找浮层状态 (Ctrl+F)
   const [findOpen, setFindOpen] = useState(false);
@@ -145,17 +147,18 @@ export const FilePreviewPage = React.memo(function FilePreviewPage({
     if (!data?.text_content) return [];
     return data.text_content.split(/\r?\n/);
   }, [data?.text_content]);
+  const rowLayout = useCodeRows(lines.length, codeContainerRef, lines, wrap);
 
   const scrollToLineNumber = useCallback(
     (lineNumber: number) => {
       const container = codeContainerRef.current;
       if (!container || lines.length === 0) return;
       const vh = container.clientHeight > 0 ? container.clientHeight : viewportHeight;
-      const totalHeight = Math.max(container.scrollHeight, lines.length * ROW_HEIGHT + 16);
+      const totalHeight = Math.max(container.scrollHeight, rowLayout.total + 16);
       const maxTop = Math.max(0, totalHeight - vh);
       const targetTop = Math.min(
         maxTop,
-        Math.max(0, (lineNumber - 1) * ROW_HEIGHT - Math.floor(vh * 0.42)),
+        Math.max(0, (rowLayout.offsets[lineNumber - 1] ?? 0) - Math.floor(vh * 0.42)),
       );
       container.scrollTop = targetTop;
       setScrollTop(targetTop);
@@ -164,7 +167,7 @@ export const FilePreviewPage = React.memo(function FilePreviewPage({
         activeSpan?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "auto" });
       });
     },
-    [lines.length, viewportHeight],
+    [lines.length, viewportHeight, rowLayout.offsets, rowLayout.total],
   );
 
   // 全局搜索跳行定位（非文件内主动 Find 状态时执行）
@@ -454,6 +457,7 @@ export const FilePreviewPage = React.memo(function FilePreviewPage({
 
   const actionsBar = (
     <>
+      {canSearchText && <CodeWrapButton />}
       {canSearchText && (
         <IconButton
           tooltip="在当前文件中查找 (Ctrl+F)"
@@ -603,14 +607,10 @@ export const FilePreviewPage = React.memo(function FilePreviewPage({
           <div className="flex flex-1 min-h-0 overflow-hidden relative bg-[#1f1f1f]">
             {(() => {
               const totalRows = lines.length;
-              const visibleCount = Math.max(1, Math.ceil(viewportHeight / ROW_HEIGHT));
-              const startIndex = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN);
-              const endIndex = Math.min(
-                totalRows,
-                Math.floor(scrollTop / ROW_HEIGHT) + visibleCount + OVERSCAN,
-              );
-              const paddingTop = startIndex * ROW_HEIGHT;
-              const paddingBottom = Math.max(0, (totalRows - endIndex) * ROW_HEIGHT);
+              const startIndex = Math.max(0, rowLayout.indexAt(scrollTop - 8) - OVERSCAN);
+              const endIndex = Math.min(totalRows, rowLayout.indexAt(scrollTop + viewportHeight) + OVERSCAN + 1);
+              const paddingTop = rowLayout.offsets[startIndex];
+              const paddingBottom = Math.max(0, rowLayout.total - rowLayout.offsets[endIndex]);
               const visibleLines = lines.slice(startIndex, endIndex);
 
               return (
@@ -624,7 +624,7 @@ export const FilePreviewPage = React.memo(function FilePreviewPage({
                       正在分析代码语法…
                     </div>
                   )}
-                  <div className="min-w-full w-max py-2 font-mono text-[12.5px] leading-[20px]">
+                  <div className={`${wrap ? "w-full" : "min-w-full w-max"} py-2 font-mono text-[12.5px] leading-[20px]`}>
                     {paddingTop > 0 && <div style={{ height: paddingTop }} />}
                     {visibleLines.map((lineText, offset) => {
                       const idx = startIndex + offset;
@@ -637,7 +637,8 @@ export const FilePreviewPage = React.memo(function FilePreviewPage({
                       return (
                         <div
                           key={idx}
-                          className={`flex h-[20px] items-center ${
+                          data-code-row={idx}
+                          className={`flex min-h-[20px] items-stretch ${
                             isTargetRow
                               ? "bg-[#04395e]/45"
                               : "hover:bg-white/[0.03]"
@@ -653,7 +654,7 @@ export const FilePreviewPage = React.memo(function FilePreviewPage({
                           >
                             {lineNumber}
                           </div>
-                          <div className="pl-3.5 pr-5 whitespace-pre text-[#cccccc]">
+                          <div className={`pl-3.5 pr-5 text-[#cccccc] ${wrap ? "min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]" : "whitespace-pre"}`}>
                             <CodeLine
                               tokens={tokens}
                               fallback={lineText}
@@ -682,7 +683,7 @@ export const FilePreviewPage = React.memo(function FilePreviewPage({
                   const rect = ruler.getBoundingClientRect();
                   if (rect.height <= 0) return;
                   const ratio = Math.min(1, Math.max(0, (e.clientY - rect.top) / rect.height));
-                  const targetLn = Math.max(1, Math.min(lines.length, Math.round(ratio * lines.length)));
+                  const targetLn = rowLayout.indexAt(ratio * rowLayout.total) + 1;
                   let bestIdx = 0;
                   let bestDist = Infinity;
                   for (let i = 0; i < findOccurrences.length; i++) {
@@ -697,7 +698,7 @@ export const FilePreviewPage = React.memo(function FilePreviewPage({
                 }}
               >
                 {findOccurrences.slice(0, 400).map((occ, i) => {
-                  const topPct = ((occ.lineNumber - 1) / Math.max(1, lines.length)) * 100;
+                  const topPct = ((rowLayout.offsets[occ.lineNumber - 1] ?? 0) / Math.max(1, rowLayout.total)) * 100;
                   const isActive = i === activeMatchIdx;
                   return (
                     <div

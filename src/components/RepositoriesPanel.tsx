@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import type { CatalogItemSummary, WorktreeInfo } from "../types";
 import { IconButton } from "./IconButton";
+import { sameWorkspace, workspaceIdentity } from "../utils/workspaceIdentity";
 
 interface Props {
   catalog: CatalogItemSummary[];
@@ -184,7 +185,7 @@ export const RepositoriesPanel = memo(function RepositoriesPanel({
         {groups.map(([groupName, repos]) => {
           const isCollapsed = collapsedGroups.has(groupName);
 
-          const existingPaths = new Set(repos.map((r) => r.path.toLowerCase()));
+          const existingPaths = new Set(repos.map((r) => workspaceIdentity(r.path)));
           const missingWorktreesMap = new Map<string, WorktreeInfo>();
           let rootRepoPath = repos[0]?.path;
 
@@ -193,7 +194,7 @@ export const RepositoriesPanel = memo(function RepositoriesPanel({
               rootRepoPath = repo.path;
             }
             for (const wt of repo.linked_worktrees ?? []) {
-              const norm = wt.path.toLowerCase();
+              const norm = workspaceIdentity(wt.path);
               if (!existingPaths.has(norm)) {
                 missingWorktreesMap.set(norm, wt);
               }
@@ -272,7 +273,7 @@ export const RepositoriesPanel = memo(function RepositoriesPanel({
                       const isActive =
                         repo.is_active ||
                         (activePath &&
-                          repo.path.toLowerCase() === activePath.toLowerCase());
+                          sameWorkspace(repo.path, activePath));
 
                       return (
                         <div
@@ -344,10 +345,7 @@ export const RepositoriesPanel = memo(function RepositoriesPanel({
                                   </span>
                                 )}
                                 {repo.is_main_worktree && (
-                                  <span className="text-[10px] text-[#73c991]">主工作区</span>
-                                )}
-                                {!repo.is_main_worktree && repo.is_worktree && (
-                                  <span className="text-[10px] text-[#3794ff]">工作树</span>
+                                  <span className="shrink-0 whitespace-nowrap text-[10px] text-[#73c991]">主工作区</span>
                                 )}
                               </div>
                             )}

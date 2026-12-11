@@ -219,6 +219,9 @@ export default function App() {
   } | null>(null);
   const [loading, setLoading] = useState(false);
   const [commitMessage, setCommitMessage] = useState("");
+  const [noVerify, setNoVerify] = useState(false);
+  const noVerifyRef = useRef(false);
+  noVerifyRef.current = noVerify;
   // 通知栈：进度 + 动作按钮，替代原来只能显示一句话的 toast。
   const { notifications, notify, showToast, dismiss: dismissNotification } = useNotifications();
   const [gitOutputOpen, setGitOutputOpen] = useState(false);
@@ -272,6 +275,8 @@ export default function App() {
     area: StageArea;
   } | null>(null);
   const [conflictWorkspaceOpen, setConflictWorkspaceOpen] = useState(false);
+  const conflictCloseGuard = useRef<() => Promise<boolean>>(async () => true);
+  const conflictLoadedFor = useRef<string | null>(null);
   const [conflictWorkspacePath, setConflictWorkspacePath] = useState<string | undefined>();
   const [conflictMergeData, setConflictMergeData] = useState<ConflictMergeData[]>([]);
   const [conflictMergeLoading, setConflictMergeLoading] = useState(false);
@@ -827,7 +832,9 @@ export default function App() {
     }
   }, [status?.workdir, commits, reviewingOid, loadCommitDetail]);
 
-  const closeTab = useCallback((id: string) => {
+  const closeTab = useCallback(async (id: string) => {
+    if (id === "conflict-workspace" && !await conflictCloseGuard.current()) return;
+    if (id === "conflict-workspace") setConflictWorkspaceOpen(false);
     setTabs((prev) => {
       const idx = prev.findIndex((t) => t.id === id);
       if (idx === -1) return prev;
@@ -847,13 +854,19 @@ export default function App() {
     });
   }, []);
 
-  const closeOtherTabs = useCallback((id: string) => {
+  const closeOtherTabs = useCallback(async (id: string) => {
+    if (id !== "conflict-workspace" && !await conflictCloseGuard.current()) return;
+    if (id !== "conflict-workspace") setConflictWorkspaceOpen(false);
     setTabs((prev) => prev.filter((t) => t.id === id));
     setActiveTabId(id);
     setTabPairs((prev) => (prev[id] ? { [id]: prev[id] } : {}));
   }, []);
 
-  const closeTabsToRight = useCallback((id: string) => {
+  const closeTabsToRight = useCallback(async (id: string) => {
+    const index = tabs.findIndex(tab => tab.id === id);
+    const removesConflict = tabs.slice(index + 1).some(tab => tab.kind === "conflict-workspace");
+    if (removesConflict && !await conflictCloseGuard.current()) return;
+    if (removesConflict) setConflictWorkspaceOpen(false);
     setTabs((prev) => {
       const idx = prev.findIndex((t) => t.id === id);
       if (idx === -1) return prev;
@@ -864,9 +877,11 @@ export default function App() {
       });
       return next;
     });
-  }, []);
+  }, [tabs]);
 
-  const closeAllTabs = useCallback(() => {
+  const closeAllTabs = useCallback(async () => {
+    if (!await conflictCloseGuard.current()) return;
+    setConflictWorkspaceOpen(false);
     setTabs([]);
     setActiveTabId(null);
     setTabPairs({});
@@ -935,6 +950,10 @@ export default function App() {
       stashDetailRequest.current++;
       statusRequest.current++;
       setConflictWorkspaceOpen(false);
+      conflictCloseGuard.current = async () => true;
+      conflictLoadedFor.current = null;
+      setConflictWorkspacePath(undefined);
+      setNoVerify(false);
       setConflictMergeData([]);
       setConflictMergeError(null);
       setConflictMergeLoading(false);
@@ -975,6 +994,7 @@ export default function App() {
         setWorkdirSelection(cached.workdirSelection);
         setSelectedPreviewFile(cached.selectedPreviewFile ?? null);
         setTabs(cached.tabs || []);
+        setConflictWorkspaceOpen(cached.tabs?.some(tab => tab.kind === "conflict-workspace") ?? false);
         setActiveTabId(cached.activeTabId || null);
         graphScrollTopRef.current = cached.graphScrollTop ?? 0;
         setHistoryBranchScope(restoredScope);
@@ -1730,6 +1750,8 @@ export default function App() {
         openWorkdirDiffTab(p, area, fileStatus);
       },
       getCommitMessage: () => commitMessage,
+      getCommitOptions: () => ({ noVerify: noVerifyRef.current }),
+      onCommitSucceeded: () => { if (api.isCurrent()) setNoVerify(false); },
       setCommitMessage: value => setCommitMessage(current => !value && current !== commitMessage ? current : value),
       showView: (v) => {
         setNav(v);
@@ -1953,6 +1975,26 @@ export default function App() {
   }, [allChangedFiles, currentFileIndex, hasNextFile, openWorkdirDiffTab]);
 
   // ---------------- 快捷键 ----------------
+  const shiftTap = useRef({ down: false, used: false, last: 0 });
+  useEffect(() => {
+    const down = (event: KeyboardEvent) => {
+      if (event.key !== "Shift") { shiftTap.current.used = true; shiftTap.current.last = 0; return; }
+      if (event.repeat || event.ctrlKey || event.altKey || event.metaKey || event.isComposing) { shiftTap.current.used = true; return; }
+      shiftTap.current.down = true; shiftTap.current.used = false;
+    };
+    const up = (event: KeyboardEvent) => {
+      if (event.key !== "Shift" || !shiftTap.current.down) return;
+      shiftTap.current.down = false;
+      if (shiftTap.current.used || event.isComposing) return;
+      const now = performance.now();
+      if (shiftTap.current.last && now - shiftTap.current.last < 400) {
+        shiftTap.current.last = 0; setPaletteOpen(true);
+      } else shiftTap.current.last = now;
+    };
+    const reset = () => { shiftTap.current = { down: false, used: false, last: 0 }; };
+    window.addEventListener("keydown", down); window.addEventListener("keyup", up); window.addEventListener("blur", reset);
+    return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); window.removeEventListener("blur", reset); };
+  }, []);
   // 命令类快捷键（Ctrl+B / Ctrl+Shift+F / Ctrl+Shift+G / Ctrl+O / Ctrl+= / Ctrl+0 …）
   // 统一由 commands/keybindings.ts 分发并在那里维护展示文案；
   // 这里只保留「操作对象不是命令」的按键：命令面板、标签页、工作区快切、变更文件跳转。
@@ -1963,7 +2005,6 @@ export default function App() {
       worktreeDialog ||
       mergeDialog ||
       updaterOpen ||
-      conflictWorkspaceOpen ||
       fileActionPicker ||
       creatingTagModal.open ||
       deletingTagModal ||
@@ -1973,6 +2014,7 @@ export default function App() {
   );
 
   useCommandKeybindings(registry, ctx, {
+    onError: handleError,
     shouldHandle: () => !overlayOpen,
     extra: (e) => {
       const mod = e.ctrlKey || e.metaKey;
@@ -2133,9 +2175,12 @@ export default function App() {
     await api.stageFile(path);
   });
   const loadConflictWorkspace = useCallback(async (initialPath?: string) => {
+    conflictLoadedFor.current = repoPath;
     const request = ++conflictRequest.current;
     setConflictWorkspacePath(initialPath);
     setConflictWorkspaceOpen(true);
+    setTabs(previous => previous.some(tab => tab.kind === "conflict-workspace") ? previous : [...previous, { id: "conflict-workspace", kind: "conflict-workspace", title: "解决冲突", path: "" }]);
+    setActiveTabId("conflict-workspace");
     setConflictMergeLoading(true);
     setConflictMergeError(null);
     // 先刷新状态：冲突可能是刚刚（或在工作区之外）产生的，直接用旧的
@@ -2143,10 +2188,11 @@ export default function App() {
     let files: { path: string }[] = [];
     try {
       const fresh = await api.sharedStatus();
-      if (!api.isCurrent()) return;
+      if (!api.isCurrent() || request !== conflictRequest.current) return;
+      setStatus(fresh);
       files = fresh.unstaged.filter((file) => file.status === "conflicted");
     } catch (error) {
-      if (!api.isCurrent()) return;
+      if (!api.isCurrent() || request !== conflictRequest.current) return;
       setConflictMergeError(String(error));
       setConflictMergeLoading(false);
       return;
@@ -2167,14 +2213,25 @@ export default function App() {
     } finally {
       if (api.isCurrent() && request === conflictRequest.current) setConflictMergeLoading(false);
     }
-  }, [api]);
+  }, [api, repoPath, setStatus]);
   const openConflictWorkspace = useCallback(async (path?: string) => {
+    if (path && conflictWorkspaceOpen && !conflictMergeError && conflictMergeData.some(file => file.path === path)) {
+      setConflictWorkspacePath(path);
+      setActiveTabId("conflict-workspace");
+      return;
+    }
     await loadConflictWorkspace(path);
-  }, [loadConflictWorkspace]);
+  }, [loadConflictWorkspace, conflictWorkspaceOpen, conflictMergeError, conflictMergeData]);
+  useEffect(() => {
+    if (conflictWorkspaceOpen && activeTab?.kind === "conflict-workspace" && status?.workdir === repoPath && conflictLoadedFor.current !== repoPath) {
+      void loadConflictWorkspace();
+    }
+  }, [repoPath, conflictWorkspaceOpen, activeTab?.kind, status?.workdir, loadConflictWorkspace]);
   const applyConflictMerge = useCallback(
     async (input: ConflictMergeApply) => {
       await api.applyConflictMerge(input);
       await refreshStatus(true);
+      if (!api.isCurrent()) return;
       // 解决后从列表移除，保持「N 个已解决」与实际一致。
       setConflictMergeData((previous) => previous.filter((file) => file.path !== input.path));
     },
@@ -2240,14 +2297,16 @@ export default function App() {
 
   const doCommitWithMessage = withCommit(async (msg: string) => {
     if (!msg.trim()) return;
-    const res = await api.commit(msg);
+    const res = await api.commit(msg, { noVerify: noVerifyRef.current });
+    setNoVerify(false);
     setCommitMessage("");
     showToast("info", `已提交 ${res.short_oid} ${res.summary}`);
   });
 
   const doAmendWithMessage = withCommit(async (msg: string) => {
     if (!msg.trim()) return;
-    const res = await api.amend(msg);
+    const res = await api.amend(msg, { noVerify: noVerifyRef.current });
+    setNoVerify(false);
     setCommitMessage("");
     showToast("info", `已 amend 为 ${res.short_oid}`);
   });
@@ -2699,6 +2758,8 @@ export default function App() {
         {nav === "changes" && (
           <aside className="flex min-h-0 w-[320px] shrink-0 flex-col overflow-hidden bg-[#181818]">
             <SourceControlPanel
+              noVerify={noVerify}
+              onNoVerifyChange={setNoVerify}
               commitMessage={commitMessage}
               onCommitMessageChange={setCommitMessage}
               onCancelOperation={() => void api.cancelOperation().catch(handleError)}
@@ -2710,7 +2771,9 @@ export default function App() {
               status={status}
               loading={loading}
               selectedPath={
-                activeTab?.kind === "workdir-diff"
+                activeTab?.kind === "conflict-workspace"
+                  ? conflictWorkspacePath ?? conflictMergeData[0]?.path ?? null
+                  : activeTab?.kind === "workdir-diff"
                   ? activeTab.path
                   : (workdirSelection?.path ?? null)
               }
@@ -2729,7 +2792,7 @@ export default function App() {
                 }
               }}
               onStageFile={(p) => void onStageFile(p)}
-              onResolveConflicts={() => void openConflictWorkspace()}
+              onResolveConflicts={path => void openConflictWorkspace(path)}
               onUnstageFile={(p) => void onUnstageFile(p)}
               onDiscardFile={(p, a) => void onDiscardFile(p, a)}
               onStagePaths={async (paths) => {
@@ -3009,6 +3072,25 @@ export default function App() {
                 }}
               />
 
+              {conflictWorkspaceOpen && <div className={activeTab?.kind === "conflict-workspace" ? "flex min-h-0 min-w-0 flex-1" : "hidden"}>
+                <Suspense fallback={<div className="p-4 text-[13px] text-[#9d9d9d]">正在打开冲突工作区…</div>}>
+                  <ConflictWorkspace
+                    key={repoPath}
+                    workspace={status?.workdir ?? ""}
+                    files={conflictMergeData}
+                    initialPath={conflictWorkspacePath}
+                    onSelectFile={setConflictWorkspacePath}
+                    loading={conflictMergeLoading}
+                    error={conflictMergeError}
+                    operation={status?.operation ?? null}
+                    onApply={applyConflictMerge}
+                    onReload={loadConflictWorkspace}
+                    onContinue={continueOperationFromConflicts}
+                    closeGuard={conflictCloseGuard}
+                    onClose={() => { conflictCloseGuard.current = async () => true; void closeTab("conflict-workspace"); }}
+                  />
+                </Suspense>
+              </div>}
               {activeTab ? (
                 activeTab.kind === "preview" ? (
                   <FilePreviewPage
@@ -4043,23 +4125,6 @@ export default function App() {
           onInstall={updater.install}
           onSkip={updater.skip}
         />
-      )}
-
-      {conflictWorkspaceOpen && (
-        <Suspense fallback={<div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/65 text-[13px] text-[#cccccc]">正在打开冲突工作区…</div>}>
-          <ConflictWorkspace
-            workspace={status?.workdir ?? ""}
-            files={conflictMergeData}
-            initialPath={conflictWorkspacePath}
-            loading={conflictMergeLoading}
-            error={conflictMergeError}
-            operation={status?.operation ?? null}
-            onApply={applyConflictMerge}
-            onReload={loadConflictWorkspace}
-            onContinue={continueOperationFromConflicts}
-            onClose={() => setConflictWorkspaceOpen(false)}
-          />
-        </Suspense>
       )}
 
       <NotificationCenter

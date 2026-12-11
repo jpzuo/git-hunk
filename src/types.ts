@@ -394,7 +394,11 @@ export interface FilePreviewResult {
 
 // ---------------- 全局多标签页系统 (VS Code 风格) ----------------
 
-export type TabKind = "preview" | "workdir-diff" | "commit-diff" | "stash-diff";
+export type TabKind = "preview" | "workdir-diff" | "commit-diff" | "stash-diff" | "conflict-workspace";
+
+export interface CommitOptions {
+  noVerify?: boolean;
+}
 
 export interface EditorTab {
   id: string;

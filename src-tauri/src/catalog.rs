@@ -145,6 +145,39 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> AppResult<()> {
 }
 
 impl RepositoryCatalog {
+    /// Older catalogs may contain Windows paths with different casing or separators.
+    /// Merge by workspace path, keeping recent metadata without losing aliases or pins.
+    fn normalize_repos(&mut self) {
+        let mut repos: Vec<CatalogRepo> = Vec::with_capacity(self.repos.len());
+        let mut indices = std::collections::HashMap::new();
+        for mut repo in std::mem::take(&mut self.repos) {
+            repo.path = normalize_path(&repo.path);
+            if let Some(&index) = indices.get(&repo.path) {
+                let existing: &mut CatalogRepo = &mut repos[index];
+                existing.is_pinned |= repo.is_pinned;
+                if repo.last_opened > existing.last_opened {
+                    existing.last_opened = repo.last_opened;
+                    if repo
+                        .alias
+                        .as_ref()
+                        .is_some_and(|alias| !alias.trim().is_empty())
+                    {
+                        existing.alias = repo.alias;
+                    }
+                    if !repo.group.trim().is_empty() && repo.group != "默认分组" {
+                        existing.group = repo.group;
+                    }
+                } else if existing.alias.is_none() {
+                    existing.alias = repo.alias;
+                }
+            } else {
+                indices.insert(repo.path.clone(), repos.len());
+                repos.push(repo);
+            }
+        }
+        self.repos = repos;
+    }
+
     /// 从文件加载仓库清单，文件不存在或损坏时返回默认初始结构
     pub fn load_from_file(path: &Path) -> Self {
         if !path.exists() {
@@ -170,6 +203,7 @@ impl RepositoryCatalog {
         };
         match primary.or(recovered) {
             Some(mut catalog) => {
+                catalog.normalize_repos();
                 for repo in &mut catalog.repos {
                     if repo.group == "默认分组" || repo.group.trim().is_empty() {
                         repo.group = resolve_project_name(&repo.path);
@@ -230,6 +264,7 @@ impl RepositoryCatalog {
         alias: Option<String>,
         group: Option<String>,
     ) -> &CatalogRepo {
+        self.normalize_repos();
         let norm_path = normalize_path(raw_path);
         let now = current_timestamp_ms();
 

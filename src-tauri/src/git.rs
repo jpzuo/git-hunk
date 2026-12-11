@@ -2152,6 +2152,14 @@ pub fn discard_hunk(repo: &Repository, path: &str, hunk_index: usize) -> AppResu
 // ---------------------------------------------------------------------------
 
 pub fn commit(repo: &Repository, message: &str) -> AppResult<CommitResult> {
+    commit_with_options(repo, message, false)
+}
+
+pub fn commit_with_options(
+    repo: &Repository,
+    message: &str,
+    no_verify: bool,
+) -> AppResult<CommitResult> {
     if message.trim().is_empty() {
         return Err(AppError::State("commit message must not be empty".into()));
     }
@@ -2164,17 +2172,30 @@ pub fn commit(repo: &Repository, message: &str) -> AppResult<CommitResult> {
             ));
         }
     }
-    commit_via_cli(repo, message, false)
+    commit_via_cli(repo, message, false, no_verify)
 }
 
 pub fn amend(repo: &Repository, message: &str) -> AppResult<CommitResult> {
+    amend_with_options(repo, message, false)
+}
+
+pub fn amend_with_options(
+    repo: &Repository,
+    message: &str,
+    no_verify: bool,
+) -> AppResult<CommitResult> {
     if repo.state() != git2::RepositoryState::Clean {
         return Err(AppError::State("存在进行中的 Git 操作，不能 amend".into()));
     }
-    commit_via_cli(repo, message, true)
+    commit_via_cli(repo, message, true, no_verify)
 }
 
-fn commit_via_cli(repo: &Repository, message: &str, amend: bool) -> AppResult<CommitResult> {
+fn commit_via_cli(
+    repo: &Repository,
+    message: &str,
+    amend: bool,
+    no_verify: bool,
+) -> AppResult<CommitResult> {
     if message.trim().is_empty() {
         return Err(AppError::State("commit message must not be empty".into()));
     }
@@ -2182,6 +2203,9 @@ fn commit_via_cli(repo: &Repository, message: &str, amend: bool) -> AppResult<Co
     let mut args = vec!["commit", "-m", message];
     if amend {
         args.push("--amend");
+    }
+    if no_verify {
+        args.push("--no-verify");
     }
     crate::operations::run_git_cli(workdir, &args)?;
     let commit = repo.head()?.peel_to_commit()?;

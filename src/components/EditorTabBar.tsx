@@ -14,6 +14,7 @@ import {
   Copy,
   FolderOpen,
   GitGraph,
+  GitMerge,
 } from "lucide-react";
 import { IconButton } from "./IconButton";
 import type { EditorTab, FileStatus } from "../types";
@@ -43,6 +44,7 @@ const STATUS_COLOR_MAP: Partial<Record<FileStatus, string>> = {
 };
 
 function renderTabIcon(tab: EditorTab) {
+  if (tab.kind === "conflict-workspace") return <GitMerge size={13} className="text-[#e2c08d]" />;
   const ext = tab.path.split(".").pop()?.toLowerCase() ?? "";
   if (ext === "vue") return <span className="font-mono text-[11px] font-extrabold leading-none text-[#42b883]">V</span>;
   if (ext === "ts" || ext === "tsx") return <span className="font-mono text-[10px] font-extrabold leading-none text-[#3178c6]">TS</span>;

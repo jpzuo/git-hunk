@@ -501,8 +501,12 @@ pub async fn repo_commit(
     workspace: String,
     app: tauri::AppHandle,
     message: String,
+    no_verify: Option<bool>,
 ) -> AppResult<CommitResult> {
-    run_with_repo_write(app, workspace, move |repo| git::commit(repo, &message)).await
+    run_with_repo_write(app, workspace, move |repo| {
+        git::commit_with_options(repo, &message, no_verify.unwrap_or(false))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -510,8 +514,12 @@ pub async fn repo_amend(
     workspace: String,
     app: tauri::AppHandle,
     message: String,
+    no_verify: Option<bool>,
 ) -> AppResult<CommitResult> {
-    run_with_repo_write(app, workspace, move |repo| git::amend(repo, &message)).await
+    run_with_repo_write(app, workspace, move |repo| {
+        git::amend_with_options(repo, &message, no_verify.unwrap_or(false))
+    })
+    .await
 }
 
 // ---------------------------------------------------------------------------

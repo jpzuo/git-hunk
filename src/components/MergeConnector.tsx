@@ -1,35 +1,76 @@
-import { MERGE_LINE_HEIGHT, type MergeLayout } from "../utils/mergeLayout";
+import { useId, useLayoutEffect, useRef, useState } from "react";
+import type { MergeLayout, MergeSide } from "../utils/mergeLayout";
+import type { MergeChoice } from "../utils/mergeModel";
+import type { MergeFragment } from "../utils/mergeDisplay";
+import { mergeColors } from "../utils/mergeAppearance";
+import type { MergeMetrics } from "./MergeCodePane";
+import { projectMergeRange, shouldConnectMergeRanges } from "../utils/mergeGeometry";
 
-/** Bands use the same visual rows as the editor's block spacers. */
-export function MergeConnector({ layout, side, top, result, conflicts, locked, onAccept }: {
-  layout: MergeLayout; side: "ours" | "theirs"; top: number; result: string;
-  conflicts: { from: number; to: number }[]; locked: boolean;
-  onAccept: (index: number, side: "current" | "incoming" | "both") => void;
+/** Project a coherent document-coordinate snapshot into this connector viewport. */
+export function MergeConnector({ fragments, layout, metrics, side, locked, onChoose }: {
+  fragments: MergeFragment[]; layout: MergeLayout; metrics: Partial<Record<MergeSide, MergeMetrics>>;
+  side: "ours" | "theirs"; locked: boolean;
+  onChoose: (index: number, choice: MergeChoice) => void;
 }) {
-  const lineAt = (offset: number) => result.slice(0, offset).split("\n").length - 1;
-  return <div className="relative min-h-0 overflow-hidden bg-[#252526] shadow-[inset_1px_0_#383838,inset_-1px_0_#383838]" aria-label={side === "ours" ? "本地差异连接带" : "传入差异连接带"}>
+  const host = useRef<HTMLDivElement>(null);
+  const gradientPrefix = useId().replace(/:/g, "");
+  const [height, setHeight] = useState(0);
+  useLayoutEffect(() => {
+    if (!host.current) return;
+    const observer = new ResizeObserver(entries => setHeight(entries[0].contentRect.height));
+    observer.observe(host.current); return () => observer.disconnect();
+  }, []);
+  const source = metrics[side], result = metrics.result;
+  const current = source?.fragments === fragments && result?.fragments === fragments && source.layout === layout && result.layout === layout && source.frame === result.frame;
+  const candidates = current ? fragments.flatMap(fragment => {
+    if (!fragment.pending || !fragment.painted[side] || fragment.changeIndex === null) return [];
+    const a = source.geometry.find(range => range.id === fragment.id), b = result.geometry.find(range => range.id === fragment.id);
+    if (!a || !b) return [];
+    return [{ fragment, source: projectMergeRange(a, source.documentOffset, height), result: projectMergeRange(b, result.documentOffset, height) }];
+  }) : [];
+  const visible = candidates.filter(item => shouldConnectMergeRanges(item.source, item.result));
+  const groups = new Map<number, typeof candidates>();
+  for (const item of candidates) {
+    if (item.source.visibility !== "visible") continue;
+    const index = item.fragment.changeIndex!;
+    const group = groups.get(index) ?? []; group.push(item); groups.set(index, group);
+  }
+  return <div ref={host} className="relative min-h-0 flex-1 overflow-hidden bg-[#1e1f22]" aria-label={side === "ours" ? "本地差异连接带" : "传入差异连接带"}>
     <svg className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true">
-      {layout.blocks.map((block, index) => {
-        if (!block.changed[side]) return null;
-        const y = block.row * MERGE_LINE_HEIGHT - top;
-        const sourceHeight = Math.max(1, (block[side].to - block[side].from) * MERGE_LINE_HEIGHT);
-        const resultHeight = Math.max(1, (block.result.to - block.result.from) * MERGE_LINE_HEIGHT);
-        const left = side === "ours" ? sourceHeight : resultHeight;
-        const right = side === "ours" ? resultHeight : sourceHeight;
-        const unresolved = conflicts.some(conflict => lineAt(conflict.from) < block.result.to && lineAt(conflict.to) >= block.result.from);
-        const color = unresolved ? "#c97567" : "#609477";
-        return <path key={index} d={`M 0 ${y} C 26 ${y} 26 ${y} 52 ${y} L 52 ${y + right} C 26 ${y + right} 26 ${y + left} 0 ${y + left} Z`} fill={color} fillOpacity="0.2" stroke={color} strokeOpacity="0.65" strokeWidth="1" />;
+      {visible.map(({ fragment, source, result }) => {
+        const left = side === "ours" ? source : result, right = side === "ours" ? result : source;
+        const color = mergeColors[fragment.kind];
+        const leftEmpty = left.empty, rightEmpty = right.empty;
+        const gradient = gradientPrefix + "-" + fragment.id;
+        // Match the editor boundary without adding document height.
+        const leftBottom = left.bottom;
+        const rightBottom = right.bottom;
+        return <g key={fragment.id} data-merge-fragment={fragment.id} data-merge-change={fragment.changeIndex} data-merge-frame={metrics[side]?.frame} data-source-visibility={source.visibility} data-result-visibility={result.visibility}>
+          <path d={"M 0 " + left.top + " C 18 " + left.top + " 18 " + right.top + " 36 " + right.top + " L 36 " + rightBottom + " C 18 " + rightBottom + " 18 " + leftBottom + " 0 " + leftBottom + " Z"} fill={leftEmpty || rightEmpty ? "url(#" + gradient + ")" : color.background} />
+          {(leftEmpty || rightEmpty) && <defs><linearGradient id={gradient} x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0" stopColor={leftEmpty ? color.border : color.background} stopOpacity={leftEmpty ? 0.75 : 1} />
+            <stop offset="1" stopColor={rightEmpty ? color.border : color.background} stopOpacity={rightEmpty ? 0.75 : 1} />
+          </linearGradient></defs>}
+        </g>;
       })}
     </svg>
-    {conflicts.map((conflict, index) => {
-      const line = lineAt(conflict.from);
-      const block = layout.blocks.find(block => line >= block.result.from && line < block.result.to);
-      if (!block) return null;
-      const y = (block.row + line - block.result.from) * MERGE_LINE_HEIGHT - top;
-      return <div key={`${conflict.from}-${index}`} style={{ top: y }} className="absolute left-0 flex h-5 w-full items-center justify-center gap-0.5">
-        <button type="button" disabled={locked} title={`冲突 ${index + 1}：接受${side === "ours" ? "本地" : "传入"}`} aria-label={`冲突 ${index + 1}：接受${side === "ours" ? "本地" : "传入"}`} onClick={() => onAccept(index, side === "ours" ? "current" : "incoming")} className="h-5 rounded border border-[#75614e] bg-[#38302d] px-1 text-[12px] text-[#e3b98a] hover:bg-[#554437] disabled:opacity-40">{side === "ours" ? "→" : "←"}</button>
-        {side === "ours" && <button type="button" disabled={locked} title={`冲突 ${index + 1}：接受双方`} aria-label={`冲突 ${index + 1}：接受双方`} onClick={() => onAccept(index, "both")} className="h-5 rounded border border-[#75614e] bg-[#38302d] px-0.5 text-[10px] text-[#e3b98a] hover:bg-[#554437] disabled:opacity-40">双</button>}
-      </div>;
+    {[...groups].map(([index, items]) => {
+      const { fragment } = items[0];
+      const first = items[0].source.top, last = items[items.length - 1].source.bottom;
+      const top = Math.max(0, Math.min(first, height - 22));
+      if (last < 0 || first > height) return null;
+      const title = side === "ours" ? "本地" : "传入";
+      const prefix = (fragment.kind === "conflict" ? "冲突 " : "更改 ") + (index + 1) + "：";
+      const button = "inline-flex h-[22px] w-[18px] shrink-0 items-center justify-center text-[#a8abb3] hover:bg-[#ffffff0d] hover:text-[#dfe1e5] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#6b9bfa] disabled:opacity-35";
+      const accept = <button type="button" className={button} disabled={locked} title={"接受" + title + "更改"} aria-label={prefix + "接受" + title} onClick={() => onChoose(index, side)}>
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d={side === "ours" ? "m4 4 4 4-4 4m5-8 4 4-4 4" : "m12 4-4 4 4 4M7 4 3 8l4 4"} /></svg>
+      </button>;
+      const opposite = side === "ours" ? "theirs" : "ours";
+      const oppositeChanged = fragments.some(part => part.changeIndex === index && part.painted[opposite]);
+      const ignore = <button type="button" className={button} disabled={locked} title={"忽略" + title + "更改"} aria-label={prefix + "忽略" + title} onClick={() => onChoose(index, oppositeChanged ? opposite : "base")}>
+        <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><path d="m4 4 8 8m0-8-8 8" /></svg>
+      </button>;
+      return <div key={index} className="absolute left-0 flex w-full items-center" style={{ top }}>{side === "ours" ? <>{ignore}{accept}</> : <>{accept}{ignore}</>}</div>;
     })}
   </div>;
 }

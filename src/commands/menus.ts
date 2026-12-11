@@ -28,7 +28,6 @@ export const menuOrder: Record<MenuId, string[]> = {
     "-",
     "git.checkout",
     "git.branch",
-    "git.mergeBranchQuick",
     "git.mergeBranch",
     "-",
     "git.stash",

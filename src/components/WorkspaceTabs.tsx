@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { GitBranch, X, Plus, Pencil, XSquare } from "lucide-react";
+import { X, Plus, Pencil, XSquare } from "lucide-react";
 import type { WorkspaceSummary } from "../types";
 import { sameWorkspace } from "../utils/workspaceIdentity";
 
@@ -71,6 +71,7 @@ export const WorkspaceTabs = React.memo(function WorkspaceTabs({
               : "(无分支)";
 
           const projectName = ws.alias || ws.project_name || ws.group || ws.original_name || ws.name;
+          const directoryName = ws.path.replace(/\\/g, "/").split("/").filter(Boolean).pop() || ws.original_name || ws.name;
           const tooltip = `项目: ${projectName}\n分支: ${branchLabel}\n路径: ${ws.path}${ws.alias ? `\n别名: ${ws.alias}` : ""}`;
 
           return (
@@ -101,15 +102,7 @@ export const WorkspaceTabs = React.memo(function WorkspaceTabs({
               }}
               title={ws.restore_error ? `${tooltip}\n${ws.restore_error}` : tooltip}
             >
-              <span className="font-medium whitespace-nowrap shrink-0">{projectName}</span>
-
-              <span
-                className="inline-flex items-center text-[11px] text-[#868686] font-mono whitespace-nowrap shrink-0"
-                title={`当前分支: ${branchLabel}`}
-              >
-                <GitBranch size={11} strokeWidth={1.75} className="mr-0.5 shrink-0" />
-                <span className="whitespace-nowrap">{branchLabel}</span>
-              </span>
+              <span className="font-medium whitespace-nowrap shrink-0">{directoryName}</span>
 
               {ws.has_changes && (
                 <span
