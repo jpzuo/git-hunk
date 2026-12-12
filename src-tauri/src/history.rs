@@ -26,6 +26,8 @@ use git2::{Oid, Repository};
 mod paging;
 mod snapshot;
 pub use snapshot::{CommitTreeEntry, read_commit_tree, read_commit_file_preview};
+mod statistics;
+pub(crate) use statistics::commit_statistics;
 
 pub(crate) fn close_readers(workspace: &str) {
     if let Ok(repo) = Repository::open(workspace) {

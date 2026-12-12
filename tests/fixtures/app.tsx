@@ -320,6 +320,12 @@ Object.assign(window, {
       }
       if (command === "repo_history")
         return { commits: [], lane_count: 1, has_more: false };
+      if (command === "repo_commit_statistics")
+        return [
+          { name: "Alice", email: "alice@example.com", commits: 24, additions: 1024, deletions: 320 },
+          { name: "Bob", email: "bob@example.com", commits: 10, additions: 128, deletions: 160 },
+          { name: "陈晨", email: "chen@example.com", commits: 6, additions: 90, deletions: 35 },
+        ];
       if (command === "repo_branches")
         return [
           {

@@ -60,6 +60,7 @@ import { SideBySideDiff, CommitList, BranchQuickPick, CreateWorktreeDialog, Merg
 import { gitCommandAvailability } from "./commands/availability";
 import { SourceControlPanel } from "./components/SourceControlPanel";
 import { IconButton } from "./components/IconButton";
+import { CommitStatistics } from "./components/CommitStatistics";
 import { StashPanel } from "./components/StashPanel";
 import { ResizableSplit } from "./components/ResizableSplit";
 import { TagManagerDialog } from "./components/TagManagerDialog";
@@ -3586,6 +3587,13 @@ export default function App() {
                             {hasMore ? "+" : ""} 条
                           </span>
                         )}
+                        <CommitStatistics
+                          key={status.workdir}
+                          api={api}
+                          branch={historyBranchScope}
+                          scopeLabel={historyScopeLabel}
+                          query={historyFilterQuery.trim()}
+                        />
                         <IconButton
                           tooltip="刷新提交历史"
                           size="sm"
