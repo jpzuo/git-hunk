@@ -62,7 +62,10 @@ export const UpdateDialog = React.memo(function UpdateDialog({
         className="w-[460px] max-w-[92vw] rounded-[6px] border border-[#454545] bg-[#252526] p-5 text-[#cccccc] shadow-[0_12px_36px_rgba(0,0,0,0.65)]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="mb-1 text-[15px] font-semibold text-white">git-hunk</div>
+        <div className="mb-2 flex items-center gap-3">
+          <img src="/app-logo.png" alt="git-hunk Logo" className="h-10 w-10 shrink-0 rounded-[8px] object-contain" draggable={false} />
+          <span className="text-[15px] font-semibold text-white">git-hunk</span>
+        </div>
         <div className="mb-4 text-[12px] text-[#9d9d9d]">
           当前版本 v{currentVersion ?? "…"} · 以 Git 为主要工作入口的桌面工具
         </div>

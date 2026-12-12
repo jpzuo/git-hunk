@@ -2644,7 +2644,7 @@ export default function App() {
               });
             }}
           >
-            <FolderGit2 size={17} strokeWidth={1.75} />
+            <img src="/app-logo.png" alt="git-hunk" className="h-[22px] w-[22px] shrink-0 rounded-[4px] object-contain" draggable={false} />
           </button>
           {reposDropdownOpen && (
             <div
@@ -3083,6 +3083,7 @@ export default function App() {
             </div>
           ) : !status ? (
             <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto bg-[#1f1f1f] px-8 py-10 text-center">
+              <img src="/app-logo.png" alt="git-hunk Logo" className="mb-5 h-24 w-24 rounded-[18px] object-contain" draggable={false} />
               <h1 className="m-0 text-[28px] font-semibold tracking-tight text-white">
                 {startup.restoring ? "正在恢复工作区…" : "git-hunk"}
               </h1>

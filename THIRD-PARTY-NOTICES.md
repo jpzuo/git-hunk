@@ -4,16 +4,17 @@
 
 ## 1. 授权范围
 
-- 本项目的原创源代码、文档与自绘应用图标以 **MIT** 协议发布，全文见 [LICENSE](./LICENSE)，版权人：左金谱（jpzuo），2026。
-- 仓库内不存在以其他许可分发的第三方标识、图标或字体；`public/` 只保留自有素材（见第 2 节）。
+- 本项目的原创源代码与文档以 **MIT** 协议发布，全文见 [LICENSE](./LICENSE)，版权人：左金谱（jpzuo），2026。
+- 当前应用图标由用户提供并指定用于本应用，来源及派生文件见第 2 节；不将该图片标记为本项目自行绘制的素材。
 - 本项目与 Tauri 官方及其维护组织无隶属关系，Tauri 官方亦未对本项目背书。文档中对 Tauri、React、Vite、libgit2 等名称的提及仅用于说明技术栈，属于指名性使用，不构成商标使用或授权。
 
 ## 2. 随仓库分发的素材
 
 | 文件 | 来源 | 许可 | 说明 |
 | --- | --- | --- | --- |
-| `public/app-icon.svg` | 本项目自行绘制 | MIT（同本仓库） | 应用图标源文件：深色圆角底板、Git 主干与绿 / 红 hunk 块，`index.html` 用作 favicon。 |
-| `src-tauri/icons/*`（`32x32.png`、`128x128.png`、`128x128@2x.png`、`icon.icns`、`icon.ico`、`icon.png`、`Square*Logo.png`、`StoreLogo.png`） | 由 `public/app-icon.svg` 生成 | MIT（派生自自有素材） | 重新生成：`pnpm tauri icon public/app-icon.svg`。该命令会整体重写 `src-tauri/icons/`，请确认 `src-tauri/tauri.conf.json` 的 `bundle.icon` 列表仍全部存在。 |
+| `public/app-icon.png` | 用户于 2026-12-12 提供的带代码符号彩色光环图片 | 用户指定用于本应用；未另附独立许可声明 | 按用户要求裁去四周背景：从 1024×1024 原图的 (96, 96) 位置裁取 832×832 正方形，作为图标生成源文件。 |
+| `public/app-logo.png`、`public/favicon.png` | 由 `public/app-icon.png` 缩放生成 | 同源图片 | 分别用于界面品牌 Logo 和浏览器图标。 |
+| `src-tauri/icons/*`（`32x32.png`、`64x64.png`、`128x128.png`、`128x128@2x.png`、`icon.icns`、`icon.ico`、`icon.png`、`Square*Logo.png`、`StoreLogo.png`） | 由 `public/app-icon.png` 生成 | 同源图片 | 重新生成：`pnpm tauri icon public/app-icon.png`；桌面图标包含 Windows、macOS 及 Linux 所需尺寸，`bundle.icon` 保持指向这些文件。 |
 
 素材准入规则：新增图片、图标、字体或截图前，必须确认其为原创或采用与 MIT 兼容的许可，并在本文件第 2 节登记；未登记的素材会导致 `scripts/verify-licensing.mjs` 校验失败。
 

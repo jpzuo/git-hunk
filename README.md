@@ -228,6 +228,6 @@ pnpm verify:licensing                                   # 素材与许可声明�
 
 ## 📄 许可证
 
-本项目原创代码、文档与自绘应用图标以 [MIT](./LICENSE) 发布 © 2026 jpzuo。
+本项目原创代码与文档以 [MIT](./LICENSE) 发布 © 2026 jpzuo。当前应用图标使用用户提供的带代码符号彩色光环图片，来源说明见 [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md)。
 
 仓库不分发第三方标识或图标：模板残留的 `tauri.svg`（CC-BY-NC-ND，非本项目资产）已在 v0.2.3 移除，历史版本的署名说明与依赖许可记录见 [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md)。本项目与 Tauri 官方无隶属或背书关系。

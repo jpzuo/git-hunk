@@ -22,7 +22,7 @@ import { dirname, join, relative, sep } from "node:path";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 // 自有素材白名单：新增素材必须先登记到 THIRD-PARTY-NOTICES.md，再写进这里。
-const PUBLIC_ALLOWLIST = new Set(["app-icon.svg"]);
+const PUBLIC_ALLOWLIST = new Set(["app-icon.png", "app-logo.png", "favicon.png"]);
 // src/assets 下的素材同样需要登记；当前为空，故白名单为空。
 const SRC_ASSET_ALLOWLIST = new Set();
 
@@ -76,7 +76,7 @@ function checkLicenseFiles() {
   if (missing.length) bad(`THIRD-PARTY-NOTICES.md 缺少关键条目：${missing.join("、")}`);
   else ok("THIRD-PARTY-NOTICES.md 含历史标识署名与许可说明");
 
-  if (!exists("public/app-icon.svg")) bad("缺少自有图标 public/app-icon.svg");
+  if (!exists("public/app-icon.png")) bad("缺少应用图标源文件 public/app-icon.png");
   else ok("自有应用图标存在");
 }
 
