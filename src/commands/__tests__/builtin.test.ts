@@ -164,7 +164,7 @@ describe("commit scope", () => {
   ] as const)("%s commits only its stated scope", async (id, action, stageAll) => {
     const { registry, ctx } = setup();
     await registry.execute(id, ctx);
-    expect(api[action]).toHaveBeenCalledExactlyOnceWith("message");
+    expect(api[action]).toHaveBeenCalledExactlyOnceWith("message", undefined);
     if (stageAll) {
       expect(api.stagePaths).toHaveBeenCalledExactlyOnceWith(["tracked.ts", "new.ts"]);
       expect(api.stagePaths.mock.invocationCallOrder[0]).toBeLessThan(
@@ -174,6 +174,20 @@ describe("commit scope", () => {
       expect(api.stagePaths).not.toHaveBeenCalled();
     }
     expect(ctx.setCommitMessage).toHaveBeenCalledExactlyOnceWith("");
+  });
+
+  it.each([
+    ["git.commit", "commit"],
+    ["git.commitAmend", "amend"],
+    ["git.commitAll", "commit"],
+    ["git.commitAllAmend", "amend"],
+  ] as const)("%s forwards the current commit options", async (id, action) => {
+    const { registry, ctx } = setup();
+    ctx.getCommitOptions = () => ({ noVerify: true });
+    ctx.onCommitSucceeded = vi.fn();
+    await registry.execute(id, ctx);
+    expect(api[action]).toHaveBeenCalledExactlyOnceWith("message", { noVerify: true });
+    expect(ctx.onCommitSucceeded).toHaveBeenCalledOnce();
   });
 });
 

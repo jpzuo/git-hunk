@@ -360,7 +360,9 @@ test("wrapped Vue changes keep their connections when one endpoint leaves the sc
         const visibleIds = (pane: Element, box: DOMRect) => [...pane.querySelectorAll('[data-merge-highlight], [data-merge-empty]')]
           .filter(element => { const rect = element.getBoundingClientRect(); return rect.bottom > box.top && rect.top < box.bottom; })
           .map(element => element.getAttribute("data-merge-highlight") ?? element.getAttribute("data-merge-empty"));
-        const ids = new Set([...visibleIds(source, sourceBox), ...visibleIds(target, targetBox)]);
+        // Result highlights can belong only to the opposite source side.
+        const sourceIds = new Set((source.getAttribute("data-merge-fragments") ?? "").split(" "));
+        const ids = new Set([...visibleIds(source, sourceBox), ...visibleIds(target, targetBox)].filter(id => id !== null && sourceIds.has(id)));
         for (const id of ids) {
           const group = connector.querySelector('g[data-merge-fragment="' + id + '"]');
           if (!group) throw new Error("Visible change lost connector: " + side + " / " + id);

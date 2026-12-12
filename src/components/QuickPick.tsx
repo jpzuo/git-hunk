@@ -25,6 +25,7 @@ interface Props {
   title?: string;
   placeholder?: string;
   items: QuickPickItem[];
+  /** 选择回调负责完成请求并关闭选择器；onClose 仅用于取消。 */
   onSelect: (item: QuickPickItem) => void | Promise<void>;
   onClose: () => void;
   /** 关闭后把焦点还给打开前的元素。 */
@@ -90,7 +91,6 @@ export function QuickPick({
 
   const commit = async (item: QuickPickItem | undefined) => {
     if (!item || item.disabled) return;
-    onClose();
     await onSelect(item);
   };
 
@@ -98,7 +98,6 @@ export function QuickPick({
   const commitFreeText = async () => {
     const value = query.trim();
     if (!value || !canFreeText) return false;
-    onClose();
     await onSubmit!(value);
     return true;
   };

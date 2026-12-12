@@ -8,12 +8,12 @@ test("full content search streams, virtualizes and pages results while keeping t
   await page.goto("/tests/fixtures/content-search.html");
   const input = page.getByPlaceholder("搜索文件内容（Enter 立即搜索）…");
   await input.fill("needle");
-  await expect(page.getByTestId("content-search-progress")).toContainText("搜索中");
+  await expect(page.getByTitle("立即停止当前后台搜索")).toBeVisible();
   await expect(page.getByText("needle line 1", { exact: true })).toBeVisible();
   expect(await calls(page, "repo_search_content_start")).toHaveLength(1);
   await page.evaluate(() => (window as unknown as { __search: { finish: (id: string) => void } }).__search.finish("1"));
   await expect(page.getByTestId("content-search-progress")).toContainText("300 个文件中找到 10598 个结果");
-  await expect(page.getByTestId("content-search-progress")).toContainText("搜索完成");
+  await expect(page.getByTitle("立即停止当前后台搜索")).toHaveCount(0);
   const results = page.getByTestId("content-search-results");
   await results.evaluate(element => { element.scrollTop = 128 * 24; });
   const row = page.getByTitle("src/file-0.ts:129:1", { exact: true });
@@ -34,7 +34,9 @@ test("full content search streams, virtualizes and pages results while keeping t
   await expect(page.getByTestId("content-search-progress")).toContainText("200 个结果");
   await expect(page.getByText("second line 1", { exact: true })).toBeVisible();
   await page.getByTitle("立即停止当前后台搜索").click();
-  await expect(page.getByTestId("content-search-progress")).toContainText("已停止，保留部分结果");
+  await expect.poll(async () => (await calls(page, "repo_cancel_content_search")).length).toBe(1);
+  await expect(page.getByTitle("立即停止当前后台搜索")).toHaveCount(0);
+  await expect(page.getByTestId("content-search-progress")).toContainText("200 个结果");
   await expect(page.getByText("second line 1", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "切换工作区" }).click();
   await expect.poll(async () => (await calls(page, "repo_search_content_start")).length).toBe(3);
@@ -51,7 +53,7 @@ test("many single-hit files stay loaded and clearing permits the same query agai
   await page.goto("/tests/fixtures/content-search.html?single=1");
   const input = page.getByPlaceholder("搜索文件内容（Enter 立即搜索）…");
   await input.fill("needle");
-  await expect(page.getByTestId("content-search-progress")).toContainText("搜索中");
+  await expect(page.getByTitle("立即停止当前后台搜索")).toBeVisible();
   await page.evaluate(() => (window as unknown as { __search: { finish: (id: string) => void } }).__search.finish("1"));
   await expect(page.locator('[data-search-row="file"]')).not.toHaveCount(1);
   await expect.poll(() => page.locator('[title="加载结果…"]').count()).toBe(0);

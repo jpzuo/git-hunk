@@ -19,7 +19,7 @@ async function calls(page: Page, command: string) {
 }
 
 async function paletteCommand(page: Page, id: string) {
-  await page.keyboard.press("Control+Shift+P");
+  await page.getByRole("button", { name: "命令面板 Ctrl+Shift+P", exact: true }).click();
   await page.getByPlaceholder("搜索操作，例如：合并分支、拉取、提交…").fill(id);
 }
 
@@ -44,7 +44,7 @@ test("multiple remotes require choosing one and cancelling publishes nothing", a
   expect(await calls(page, "repo_publish_branch")).toHaveLength(0);
 
   await page.getByRole("button", { name: "发布分支", exact: true }).click();
-  await page.getByRole("option", { name: "upstream", exact: true }).click();
+  await picker.getByRole("button", { name: "upstream", exact: true }).click();
   await expect.poll(async () => (await calls(page, "repo_publish_branch")).length).toBe(1);
   expect((await calls(page, "repo_publish_branch"))[0].args).toMatchObject({ remote: "upstream" });
 });
@@ -65,7 +65,7 @@ test("a deliberately different-name upstream does not require republication", as
   await expect(page.getByRole("button", { name: "发布分支", exact: true })).toHaveCount(0);
   // 需要指定远端/目标分支的场景仍走高级表单。
   await paletteCommand(page, "git.pushAdvanced");
-  await page.getByRole("option", { name: /Git: Push \(Advanced\)/ }).click();
+  await page.locator('[id="command-option-git.pushAdvanced"]').click();
   const dialog = page.getByRole("dialog", { name: "Push 推送", exact: true });
   await expect(dialog.getByLabel("目标分支", { exact: true })).toHaveValue("main");
   await expect(dialog.getByLabel("推送成功后设置上游")).not.toBeChecked();
@@ -115,7 +115,7 @@ test("the command palette commits the visible message and clears it after succes
   await openChanges(page, "?staged");
   const input = page.getByPlaceholder("消息 (Ctrl+Enter 提交)");
   await input.fill("commit from palette");
-  await page.keyboard.press("Control+Shift+P");
+  await page.getByRole("button", { name: "命令面板 Ctrl+Shift+P", exact: true }).click();
   await page
     .getByPlaceholder("搜索操作，例如：合并分支、拉取、提交…")
     .fill("Git: Commit Staged");
@@ -147,7 +147,7 @@ for (const { id, title, command, options } of [
 ]) {
   test(`the palette executes ${id} with its displayed scope`, async ({ page }) => {
     await openChanges(page, "?changed&multiple");
-    await page.keyboard.press("Control+Shift+P");
+    await page.getByRole("button", { name: "命令面板 Ctrl+Shift+P", exact: true }).click();
     await page.getByPlaceholder("搜索操作，例如：合并分支、拉取、提交…").fill(id);
     await page.getByText(title.match(/[（(]([^()（）]*[一-龥][^()（）]*)[)）]$/)?.[1] ?? title, { exact: true }).click();
     await expect.poll(async () => (await calls(page, command)).length).toBe(1);
@@ -160,7 +160,7 @@ for (const { id, title, command, options } of [
 test("an old commit ID finds one primary command without staging other changes", async ({ page }) => {
   await openChanges(page, "?staged&changed");
   await page.getByPlaceholder("消息 (Ctrl+Enter 提交)").fill("only staged");
-  await page.keyboard.press("Control+Shift+P");
+  await page.getByRole("button", { name: "命令面板 Ctrl+Shift+P", exact: true }).click();
   await page.getByPlaceholder("搜索操作，例如：合并分支、拉取、提交…").fill("git.commitStaged");
   const primary = page.getByText("提交已暂存", { exact: true });
   await expect(primary).toHaveCount(1);
@@ -172,9 +172,9 @@ test("an old commit ID finds one primary command without staging other changes",
 test("a failed publication stays retryable, while unborn, detached and remote-less branches cannot publish", async ({ page }) => {
   await openChanges(page, "?push-error");
   await page.getByRole("button", { name: "发布分支", exact: true }).click();
-  // 失败只在通知里出现，并提供「重试」；不会被吞掉。
+  // 远端拒绝发布时提供拉取后重试，不自动强推。
   await expect(page.getByText(/发布分支失败/)).toBeVisible();
-  await expect(page.getByRole("button", { name: "重试", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "拉取后重试", exact: true })).toBeVisible();
 
   await openChanges(page, "?unborn");
   await expect(page.getByRole("button", { name: "发布分支", exact: true })).toBeDisabled();
@@ -191,7 +191,7 @@ test("declining a destructive command from the palette leaves Git unchanged", as
   page,
 }) => {
   await openChanges(page, "?changed&decline");
-  await page.keyboard.press("Control+Shift+P");
+  await page.getByRole("button", { name: "命令面板 Ctrl+Shift+P", exact: true }).click();
   await page
     .getByPlaceholder("搜索操作，例如：合并分支、拉取、提交…")
     .fill("Discard All Changes");
@@ -205,9 +205,9 @@ test("declining a destructive command from the palette leaves Git unchanged", as
 
 test("the palette explains an empty index and blocks commit by keyboard", async ({ page }) => {
   await openChanges(page);
-  await page.keyboard.press("Control+Shift+P");
+  await page.getByRole("button", { name: "命令面板 Ctrl+Shift+P", exact: true }).click();
   await page.getByPlaceholder("搜索操作，例如：合并分支、拉取、提交…").fill("git.commitStaged");
-  const command = page.getByRole("option", { name: /Git: Commit Staged \(提交已暂存\)/ });
+  const command = page.locator('[id="command-option-git.commit"]');
   await expect(command).toBeDisabled();
   await expect(command).toContainText("暂存区为空");
   // Enter 执行的是**当前高亮项**，而 "git.commitStaged" 同时是 `git.commit` 的精确别名与
@@ -220,7 +220,7 @@ test("the palette explains an empty index and blocks commit by keyboard", async 
 
 test("the palette explains missing Stash records and running tasks", async ({ page }) => {
   await openChanges(page);
-  await page.keyboard.press("Control+Shift+P");
+  await page.getByRole("button", { name: "命令面板 Ctrl+Shift+P", exact: true }).click();
   const input = page.getByPlaceholder("搜索操作，例如：合并分支、拉取、提交…");
   await input.fill("git.stashPop");
   const pop = page.getByRole("option", { name: /弹出最新储藏/ });
@@ -239,7 +239,7 @@ test("the palette blocks continue until merge conflicts are staged", async ({ pa
     state.operation = "merge";
     state.unstaged[0].status = "conflicted";
   });
-  await page.keyboard.press("Control+Shift+P");
+  await page.getByRole("button", { name: "命令面板 Ctrl+Shift+P", exact: true }).click();
   await page.getByPlaceholder("搜索操作，例如：合并分支、拉取、提交…").fill("git.continueOperation");
   const command = page.getByRole("option", { name: /继续合并/ });
   await expect(command).toBeDisabled();

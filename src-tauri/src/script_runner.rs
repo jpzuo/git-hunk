@@ -519,9 +519,19 @@ mod tests {
                 .into_iter()
                 .collect();
 
-        let key = crate::catalog::normalize_path("e:/proj");
+        let key = crate::catalog::normalize_path("e:/Proj");
         let targets = select_targets(&processes, |item| item.session.workspace == key);
         assert_eq!(targets, vec![301]);
+    }
+
+    #[test]
+    fn workspace_key_case_follows_the_platform() {
+        let upper = crate::catalog::normalize_path("/workspace/Proj");
+        let lower = crate::catalog::normalize_path("/workspace/proj");
+        #[cfg(windows)]
+        assert_eq!(upper, lower);
+        #[cfg(not(windows))]
+        assert_ne!(upper, lower);
     }
 
     /// 会话必须能回答「属于哪个工作区」。

@@ -13,7 +13,7 @@ async function calls(page: Page, command: string) {
 }
 
 async function runCommand(page: Page, id: string) {
-  await page.keyboard.press("Control+Shift+P");
+  await page.getByRole("button", { name: "命令面板 Ctrl+Shift+P", exact: true }).click();
   await page.getByPlaceholder("搜索操作，例如：合并分支、拉取、提交…").fill(id);
   await page.locator('[id="command-option-' + id + '"]').click();
 }
@@ -114,7 +114,7 @@ test("several remotes ask which one to publish to and publish nothing on cancel"
   expect(await calls(page, "repo_publish_branch")).toHaveLength(0);
 
   await page.getByRole("button", { name: "发布分支", exact: true }).click();
-  await page.getByRole("option", { name: "upstream", exact: true }).click();
+  await picker.getByRole("button", { name: "upstream", exact: true }).click();
   await expect.poll(async () => (await calls(page, "repo_publish_branch")).length).toBe(1);
   expect((await calls(page, "repo_publish_branch"))[0].args).toMatchObject({ remote: "upstream" });
 });

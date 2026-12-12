@@ -256,5 +256,5 @@ export function MergeCodePane({ value, path, editable = false, locked = false, o
     });
     return () => { cancelled = true; };
   }, [value, path]);
-  return <div ref={host} data-merge-pane={pane} className="h-full min-h-0 min-w-0 overflow-hidden" />;
+  return <div ref={host} data-merge-pane={pane} data-merge-fragments={fragments.filter(fragment => fragment.pending && fragment.painted[pane]).map(fragment => fragment.id).join(" ")} className="h-full min-h-0 min-w-0 overflow-hidden" />;
 }
