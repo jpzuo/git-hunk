@@ -284,6 +284,7 @@ export default function App() {
   const conflictRequest = useRef(0);
   const commitDetailRequest = useRef(0);
   const stashDetailRequest = useRef(0);
+  const stashPairRequest = useRef(0);
   const statusRequest = useRef(0);
 
   // ---------------- 文件目录预览 & 全局搜索 ----------------
@@ -546,26 +547,33 @@ export default function App() {
 
   const loadStashFilePair = useCallback(
     async (oid: string, path: string, tabId?: string) => {
-      const cacheKey = tabId ?? `stash:${oid}:${path}`;
-      const reqSeq = (tabPairReqRef.current.get(cacheKey) ?? 0) + 1;
-      tabPairReqRef.current.set(cacheKey, reqSeq);
-      setStashPairLoading(true);
-      setTabLoadingMap((prev) => ({ ...prev, [cacheKey]: true }));
-      setSelectedStashFile(path);
+      const request = tabId
+        ? (tabPairReqRef.current.get(tabId) ?? 0) + 1
+        : ++stashPairRequest.current;
+      const isCurrent = () => api.isCurrent() && (tabId
+        ? tabPairReqRef.current.get(tabId) === request
+        : stashPairRequest.current === request);
+      if (tabId) {
+        tabPairReqRef.current.set(tabId, request);
+        setTabLoadingMap((prev) => ({ ...prev, [tabId]: true }));
+      } else {
+        setStashPairLoading(true);
+        setSelectedStashFile(path);
+        setStashPair(null);
+      }
       try {
         const p = await api.commitFilePair(oid, path);
-        if (tabPairReqRef.current.get(cacheKey) !== reqSeq) return;
-        setStashPair(p);
-        putBoundedTabPair(cacheKey, p, tabs);
+        if (!isCurrent()) return;
+        if (tabId) putBoundedTabPair(tabId, p, tabs);
+        else setStashPair(p);
       } catch (e) {
-        if (!api.isCurrent()) return;
-        if (tabPairReqRef.current.get(cacheKey) !== reqSeq) return;
+        if (!isCurrent()) return;
         handleError(e);
-        setStashPair(null);
+        if (!tabId) setStashPair(null);
       } finally {
-        if (api.isCurrent() && tabPairReqRef.current.get(cacheKey) === reqSeq) {
-          setStashPairLoading(false);
-          setTabLoadingMap((prev) => ({ ...prev, [cacheKey]: false }));
+        if (isCurrent()) {
+          if (tabId) setTabLoadingMap((prev) => ({ ...prev, [tabId]: false }));
+          else setStashPairLoading(false);
         }
       }
     },
@@ -575,10 +583,13 @@ export default function App() {
   const loadStashDetail = useCallback(
     async (s: StashInfo) => {
       const request = ++stashDetailRequest.current;
+      stashPairRequest.current++;
       setSelectedStash(s);
       setStashDetailLoading(true);
+      setStashDetail(null);
       setSelectedStashFile(null);
       setStashPair(null);
+      setStashPairLoading(false);
       try {
         const d = await api.commitDetail(s.oid);
         if (request !== stashDetailRequest.current) return;
@@ -769,34 +780,6 @@ export default function App() {
     [loadFilePair],
   );
 
-  const openStashDiffTab = useCallback(
-    (index: number, oid: string, path: string, fileStatus?: FileStatus) => {
-      const id = `stash:${oid}:${path}`;
-      const filename = path.split("/").pop() ?? path;
-      setTabs((prev) => {
-        if (prev.some((t) => t.id === id)) return prev;
-        return [
-          ...prev,
-          {
-            id,
-            kind: "stash-diff",
-            title: filename,
-            subtitle: `(stash@{${index}})`,
-            path,
-            stashOid: oid,
-            stashIndex: index,
-            isReadOnly: true,
-            statusKind: fileStatus,
-            statusLabel: fileStatus ? STATUS_LABEL[fileStatus] : undefined,
-          },
-        ];
-      });
-      setActiveTabId(id);
-      void loadStashFilePair(oid, path, id);
-    },
-    [loadStashFilePair],
-  );
-
   const loadCommitDetail = useCallback(
     async (oid: string, openFirstTab = false) => {
       const request = ++commitDetailRequest.current;
@@ -901,7 +884,6 @@ export default function App() {
         void loadFilePair(activeTab.commitOid, activeTab.path, activeTab.id);
       }
     } else if (activeTab.kind === "stash-diff" && activeTab.stashOid) {
-      setSelectedStashFile(activeTab.path);
       if (!tabPairs[activeTab.id]) {
         void loadStashFilePair(activeTab.stashOid, activeTab.path, activeTab.id);
       }
@@ -948,6 +930,7 @@ export default function App() {
       conflictRequest.current++;
       commitDetailRequest.current++;
       stashDetailRequest.current++;
+      stashPairRequest.current++;
       statusRequest.current++;
       setConflictWorkspaceOpen(false);
       conflictCloseGuard.current = async () => true;
@@ -967,6 +950,12 @@ export default function App() {
       setTabLoadingMap({});
       setBranches([]);
       setStashes([]);
+      setSelectedStash(null);
+      setStashDetail(null);
+      setStashDetailLoading(false);
+      setSelectedStashFile(null);
+      setStashPair(null);
+      setStashPairLoading(false);
       setTags([]);
       setScriptGroups([]);
       setCommits([]);
@@ -1593,9 +1582,13 @@ export default function App() {
           void loadStashDetail(stashes[0]);
         }
       } else {
+        stashDetailRequest.current++;
+        stashPairRequest.current++;
         setSelectedStash(null);
         setStashDetail(null);
+        setStashDetailLoading(false);
         setStashPair(null);
+        setStashPairLoading(false);
         setSelectedStashFile(null);
       }
     }
@@ -3230,13 +3223,7 @@ export default function App() {
                     selectedPath={selectedStashFile}
                     onSelectFile={(path) => {
                       if (selectedStash) {
-                        const f = stashDetail?.files.find((sf) => sf.path === path);
-                        openStashDiffTab(
-                          selectedStash.index,
-                          selectedStash.oid,
-                          path,
-                          f?.status,
-                        );
+                        void loadStashFilePair(selectedStash.oid, path);
                       }
                     }}
                     onPop={(i) => void onStashPop(i)}

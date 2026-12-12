@@ -139,7 +139,7 @@ export function StashReviewPage({
               该储藏中没有检测到文件变更
             </div>
           ) : (
-            <SideBySideDiff pair={pair} loading={pairLoading} />
+            <SideBySideDiff key={stash.oid + ":" + selectedPath} pair={pair} loading={pairLoading} />
           )}
         </section>
       </div>
