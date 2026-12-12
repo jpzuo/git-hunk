@@ -51,6 +51,14 @@ export interface CommitDetail {
   deletions: number;
 }
 
+export interface CommitTreeEntry {
+  name: string;
+  path: string;
+  oid: string;
+  kind: "tree" | "blob" | "gitlink";
+  file_mode: number;
+}
+
 /**
  * 某提交中单个文件的「修改前 / 修改后」完整内容。
  *

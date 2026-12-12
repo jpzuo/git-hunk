@@ -22,6 +22,7 @@ import { buildFileTree, type TreeNode } from "./FileTree";
 import { ConventionalCommitForm } from "./ConventionalCommitForm";
 import { FileContextMenu, type ContextMenuTarget } from "./FileContextMenu";
 import { IconButton } from "./IconButton";
+import { StashSaveForm } from "./StashSaveForm";
 
 interface Props {
   noVerify?: boolean;
@@ -54,6 +55,8 @@ interface Props {
   onStageAllAndCommit?: (message: string) => void;
   onStageAll: () => void;
   onRefresh: () => void;
+  onStashSave: (message: string, includeUntracked: boolean, keepIndex: boolean) => Promise<boolean>;
+  operationRunning: boolean;
   onCancelOperation?: () => void;
   onContinueOperation?: () => void;
   onAbortOperation?: () => void;
@@ -632,6 +635,12 @@ export const SourceControlPanel = React.memo(function SourceControlPanel(props: 
         syncLoading={props.syncLoading}
         menuEntries={props.commitMenuEntries}
         onMenuCommand={props.onMenuCommand}
+      />
+      <StashSaveForm
+        key={status.workdir}
+        hasChanges={totalChanges > 0}
+        disabled={loading || props.operationRunning}
+        onSave={props.onStashSave}
       />
 
       {props.syncLoading && <div className="mx-3 mb-2 flex items-center justify-between text-xs text-[#9d9d9d]"><span>正在执行 Git 操作…</span><button type="button" className="text-[#4daafc]" onClick={props.onCancelOperation}>取消操作</button></div>}

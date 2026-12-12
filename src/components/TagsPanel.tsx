@@ -30,6 +30,7 @@ interface Props {
   onPushAllTags: () => Promise<void>;
   onCheckoutTag: (tag: TagInfo) => Promise<void>;
   onSelectCommit?: (oid: string) => void;
+  onClose?: () => void;
 }
 
 interface GroupedTagItem {
@@ -93,6 +94,7 @@ export const TagsPanel = memo(function TagsPanel({
   onPushAllTags,
   onCheckoutTag,
   onSelectCommit,
+  onClose,
 }: Props) {
   const [filter, setFilter] = useState("");
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
@@ -235,6 +237,8 @@ export const TagsPanel = memo(function TagsPanel({
             icon={<RefreshCw size={12} strokeWidth={1.75} className={loading ? "animate-spin" : ""} />}
             onClick={() => void onRefresh()}
           />
+          {onClose && <IconButton tooltip="关闭标签管理 (Esc)" align="right"
+            icon={<X size={13} />} onClick={onClose} />}
         </div>
       </div>
 

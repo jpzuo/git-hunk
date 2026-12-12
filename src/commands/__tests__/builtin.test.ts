@@ -19,6 +19,7 @@ import type { RepoStatus } from "../../types";
 import { buildCommands } from "../builtin";
 import { buildKeybindingHints, keybindings } from "../keybindings";
 import { buildMenuEntries } from "../menus";
+import { paletteGroups } from "../paletteGroups";
 import { CommandRegistry, matchCommands, type CommandContext } from "../registry";
 
 function setup() {
@@ -67,6 +68,22 @@ beforeEach(() => {
 });
 
 describe("command identity and compatibility", () => {
+  it("assigns every builtin to an object category, including cross-object actions", () => {
+    const { registry } = setup();
+    const groups = new Set<string>(paletteGroups.map(group => group.id));
+    for (const command of registry.all()) {
+      expect(command.paletteGroup, command.id).toBeDefined();
+      expect(groups.has(command.paletteGroup!), command.id).toBe(true);
+      expect(command.paletteGroup).not.toBe("other");
+    }
+    expect(registry.get("git.pushTags")!.paletteGroup).toBe("tags");
+    expect(registry.get("git.pushTag")!.paletteGroup).toBe("tags");
+    expect(registry.get("git.stashBranch")!.paletteGroup).toBe("stash");
+    expect(registry.get("git.viewHistory")!.paletteGroup).toBe("commits");
+    expect(registry.get("git.createWorktree")!.paletteGroup).toBe("workspace");
+    expect(registry.get("git.stageCurrentHunk")!.paletteGroup).toBe("changes");
+  });
+
   it("registers unique primary IDs, aliases and display titles", () => {
     const { registry } = setup();
     const commands = registry.all();

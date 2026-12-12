@@ -3,21 +3,22 @@
  */
 
 import { memo, useMemo, useState } from "react";
-import { Archive, RefreshCw, Trash2, X } from "lucide-react";
+import { RefreshCw, Trash2, X } from "lucide-react";
 import type { StashInfo } from "../types";
+import type { CommitDetail } from "../historyTypes";
+import { FileTree } from "./FileTree";
 
 interface Props {
   stashes: StashInfo[];
   selectedStashOid: string | null;
   loading: boolean;
-  hasChanges: boolean;
+  detail: CommitDetail | null;
+  detailLoading: boolean;
+  detailError: string | null;
+  selectedPath: string | null;
+  onSelectFile: (path: string) => void;
   onRefresh: () => Promise<void>;
   onSelectStash: (stash: StashInfo) => void;
-  onSave: (
-    message: string,
-    includeUntracked: boolean,
-    keepIndex: boolean,
-  ) => Promise<void>;
   onClear: () => Promise<void>;
 }
 
@@ -34,17 +35,16 @@ export const StashPanel = memo(function StashPanel({
   stashes,
   selectedStashOid,
   loading,
-  hasChanges,
+  detail,
+  detailLoading,
+  detailError,
+  selectedPath,
+  onSelectFile,
   onRefresh,
   onSelectStash,
-  onSave,
   onClear,
 }: Props) {
   const [filter, setFilter] = useState("");
-  const [message, setMessage] = useState("");
-  const [includeUntracked, setIncludeUntracked] = useState(false);
-  const [keepIndex, setKeepIndex] = useState(false);
-  const [saving, setSaving] = useState(false);
   const [clearingAll, setClearingAll] = useState(false);
 
   const filteredStashes = useMemo(() => {
@@ -58,17 +58,6 @@ export const StashPanel = memo(function StashPanel({
         formatDate(s.timestamp).toLowerCase().includes(q),
     );
   }, [stashes, filter]);
-
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSaving(true);
-    try {
-      await onSave(message.trim(), includeUntracked, keepIndex);
-      setMessage("");
-    } finally {
-      setSaving(false);
-    }
-  };
 
   const handleClearConfirm = async () => {
     setClearingAll(false);
@@ -131,59 +120,10 @@ export const StashPanel = memo(function StashPanel({
         </div>
       </div>
 
-      <form
-        className="px-2.5 py-2.5 bg-[#202020] flex flex-col gap-2 shrink-0"
-        onSubmit={handleSave}
-      >
-        <div className="text-[11px] font-semibold text-[#9d9d9d]">储藏未提交变更</div>
-        <input
-          type="text"
-          className="w-full bg-[#313131] text-[#cccccc] placeholder-[#868686] border border-[#3c3c3c] focus:border-[#0078d4] outline-none rounded-[2px] px-2 py-1 text-[12px]"
-          placeholder="储藏说明（可选，如 wip: refactor auth）"
-          value={message}
-          onChange={(e) => setMessage(e.target.value)}
-        />
-        <div className="flex flex-col gap-1">
-          <label
-            className="inline-flex items-center gap-1.5 text-[11.5px] text-[#cccccc] cursor-pointer select-none"
-            title="包含新添加但尚未 git add 的文件"
-          >
-            <input
-              type="checkbox"
-              checked={includeUntracked}
-              onChange={(e) => setIncludeUntracked(e.target.checked)}
-              className="accent-[#0078d4]"
-            />
-            <span>包含未跟踪文件 (-u)</span>
-          </label>
-          <label
-            className="inline-flex items-center gap-1.5 text-[11.5px] text-[#cccccc] cursor-pointer select-none"
-            title="储藏未暂存修改的同时，保留暂存区的已暂存状态"
-          >
-            <input
-              type="checkbox"
-              checked={keepIndex}
-              onChange={(e) => setKeepIndex(e.target.checked)}
-              className="accent-[#0078d4]"
-            />
-            <span>保留暂存区 (--keep-index)</span>
-          </label>
-        </div>
-        <button
-          type="submit"
-          className="w-full h-[28px] inline-flex items-center justify-center gap-1.5 rounded-[2px] bg-[#0078d4] hover:bg-[#026ec1] disabled:bg-[#0078d4]/45 disabled:text-white/50 disabled:cursor-default text-white text-[12px] font-medium border-none cursor-pointer transition-colors"
-          disabled={saving || !hasChanges}
-          title={hasChanges ? "保存当前修改到 Stash" : "工作区无变更可储藏"}
-        >
-          <Archive size={13} strokeWidth={1.75} />
-          <span>{saving ? "正在储藏…" : "储藏当前工作区变更"}</span>
-        </button>
-      </form>
-
-      <div className="flex-1 overflow-y-auto min-h-0 py-1">
+      <div className="flex-[2_1_0%] overflow-y-auto min-h-0 py-1" aria-label="储藏记录">
         {filteredStashes.length === 0 ? (
           <div className="py-8 px-4 text-center text-[#868686] text-[12px]">
-            {filter ? "无匹配的储藏记录" : "暂无 Stash 储藏记录"}
+            {loading ? "正在读取储藏记录…" : filter ? "无匹配的储藏记录" : "暂无 Stash 储藏记录"}
           </div>
         ) : (
           filteredStashes.map((s) => {
@@ -219,6 +159,24 @@ export const StashPanel = memo(function StashPanel({
           })
         )}
       </div>
+
+      <section className="flex flex-[3_1_0%] min-h-0 flex-col overflow-hidden border-t border-[#2b2b2b]" aria-label="储藏的文件修改">
+        {detailLoading ? (
+          <div role="status" className="px-3 py-6 text-center text-[12px] text-[#868686]">正在读取储藏文件…</div>
+        ) : detailError ? (
+          <div role="alert" className="px-3 py-6 break-words text-[12px] text-[#f48771]">读取储藏文件失败：{detailError}</div>
+        ) : !selectedStashOid ? (
+          <div className="px-3 py-6 text-center text-[12px] text-[#868686]">选择储藏记录后查看修改文件</div>
+        ) : detail ? (
+          <FileTree
+            key={selectedStashOid}
+            files={detail.files}
+            selectedPath={selectedPath}
+            onSelectFile={onSelectFile}
+            title="储藏的文件修改"
+          />
+        ) : null}
+      </section>
 
       {clearingAll && (
         <div

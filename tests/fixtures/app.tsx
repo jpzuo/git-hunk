@@ -5,6 +5,7 @@ import "../../src/index.css";
 
 const query = new URLSearchParams(location.search);
 const path = "/fixture/repo";
+const otherPath = "/fixture/other";
 const change: ChangedFile = {
   path: "file.ts",
   old_path: null,
@@ -46,10 +47,14 @@ const clone = <T,>(value: T): T => structuredClone(value);
 const callbacks = new Map<number, (payload: unknown) => void>();
 let callbackId = 0;
 let revealCount = 0;
+const snapshotOids = ["1".repeat(40), "2".repeat(40)];
+let releaseSnapshot: (() => void) | undefined;
+let snapshotTreeFailed = false;
+let snapshotPreviewFailed = false;
 
 Object.assign(window, {
   isTauri: true,
-  __fixture: { calls, status },
+  __fixture: { calls, status, releaseSnapshot: () => releaseSnapshot?.() },
   __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: () => {} },
   __TAURI_INTERNALS__: {
     metadata: {
@@ -70,10 +75,15 @@ Object.assign(window, {
           "repo_list_running_scripts",
           "repo_stop_script",
         ].includes(command) &&
-        args.workspace !== path
+        args.workspace !== path && !(query.has("snapshot") && args.workspace === otherPath)
       )
         throw new Error(`Wrong workspace: ${command} ${JSON.stringify(args)}`);
       if (command === "repo_discover") return path;
+      if (query.has("snapshot") && command === "workspace_activate") {
+        const target = String(args.path);
+        return { workdir: target, repository_id: `${target}/.git`, branch: status.branch, detached: false, summary: { path: target, name: target === path ? "repo" : "other", original_name: "repo", project_name: "repo", branch: status.branch, detached: false, is_active: true, has_changes: false } };
+      }
+      if (query.has("snapshot") && command === "repo_status") return { ...clone(status), workdir: args.workspace };
       if (command === "workspace_activate") return {
         workdir: path, repository_id: "/fixture/repo/.git", branch: status.branch, detached: status.detached,
         summary: { path, name: "repo", original_name: "repo", project_name: "repo", branch: status.branch, detached: status.detached, is_active: true, has_changes: null },
@@ -93,6 +103,7 @@ Object.assign(window, {
             is_active: true,
             has_changes: status.staged.length + status.unstaged.length > 0,
           },
+          ...(query.has("snapshot") && query.has("two-workspaces") ? [{ path: otherPath, name: "other", branch: status.branch, detached: false, is_active: false, has_changes: false }] : []),
         ];
       if (command === "repo_remotes") return clone(remotes);
       if (command === "repo_remote_options") return {
@@ -190,7 +201,7 @@ Object.assign(window, {
         status.has_head = true;
         return { oid: "commit1", short_oid: "commit1", summary: args.message };
       }
-      if (command === "repo_workdir_file_pair")
+      if (command === "repo_workdir_file_pair" || (query.has("snapshot") && command === "repo_commit_file_pair"))
         return {
           path: "file.ts",
           old_path: null,
@@ -247,6 +258,33 @@ Object.assign(window, {
         if (revealCount++ > 0) throw new Error("无法在文件管理器中显示文件：文件不存在");
         return null;
       }
+      if (query.has("snapshot")) {
+        if (command === "repo_tags") return [
+          { name: "v1.0.0", target_oid: snapshotOids[0], target_summary: "first release", message: "release one", tagger: "Release Author", timestamp: 1700000000 },
+          { name: "v2.0.0", target_oid: snapshotOids[1], target_summary: "second release", message: null, tagger: null, timestamp: null },
+        ];
+        const treeEntry = (name: string, kind = "blob", prefix = "") => ({ name, path: prefix + name, kind, oid: "a".repeat(40), file_mode: kind === "tree" ? 0o040000 : 0o100644 });
+        if (command === "repo_history") return {
+          commits: snapshotOids.map((oid, i) => ({ oid, short_oid: oid.slice(0, 7), summary: `snapshot commit ${i + 1}`, author_name: "Snapshot Author", author_email: "test@example.com", timestamp: 1700000000 - i, parents: i === 0 ? [snapshotOids[1]] : [], lane: 0, segments: [], merge_lanes: [], refs: [], is_head: i === 0 })), lane_count: 1, has_more: false,
+        };
+        if (command === "repo_commit_detail") return {
+          oid: args.oid, short_oid: String(args.oid).slice(0, 7), message: "selected commit details\n\nFull commit body\n", summary: "selected commit details", author_name: "Snapshot Author", author_email: "test@example.com", timestamp: 1700000000, parents: args.oid === snapshotOids[0] ? [snapshotOids[1]] : [], files: [change], file_count: 1, additions: 1, deletions: 1,
+        };
+        if (command === "repo_commit_tree") {
+          if (query.has("tree-error") && !snapshotTreeFailed) { snapshotTreeFailed = true; throw new Error("tree unavailable"); }
+          if (query.has("slow-tree") && args.oid === snapshotOids[0]) await new Promise<void>(resolve => { releaseSnapshot = resolve; });
+          if (query.has("empty-tree")) return [];
+          if (args.workspace === otherPath) return [treeEntry("other.txt")];
+          return args.path ? [treeEntry("unchanged.ts", "blob", "src/")] : [treeEntry("src", "tree"), treeEntry(".hidden"), treeEntry("deleted.txt"), treeEntry("README.md"), treeEntry("image.png"), treeEntry("large.dat"), treeEntry("module", "gitlink")];
+        }
+        if (command === "repo_commit_file_preview") {
+          if (query.has("preview-error") && !snapshotPreviewFailed) { snapshotPreviewFailed = true; throw new Error("blob unavailable"); }
+          if (query.has("slow-preview") && args.path === "deleted.txt") await new Promise<void>(resolve => { releaseSnapshot = resolve; });
+          const is_markdown = args.path === "README.md"; const is_image = args.path === "image.png"; const is_binary = args.path === "large.dat";
+          return { path: args.path, name: String(args.path).split("/").pop(), text_content: is_markdown ? "# Historical README" : is_image || is_binary ? null : `historical version ${args.oid === snapshotOids[0] ? 1 : 2} — ${args.path}`, is_binary, is_markdown, is_image, size: 64, line_count: 1, mime_type: is_image ? "image/png" : null, base64_content: is_image ? "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j1XkAAAAASUVORK5CYII=" : null };
+        }
+        if (command === "repo_read_file") return { path: args.path, name: "file.ts", text_content: "current workspace version", is_binary: false, is_image: false, is_markdown: false, size: 25, line_count: 1 };
+      }
       if (command === "repo_history")
         return { commits: [], lane_count: 1, has_more: false };
       if (command === "repo_branches")
@@ -287,4 +325,8 @@ Object.assign(window, {
   },
 });
 localStorage.setItem("git-hunk.recent-repo", path);
+if (query.has("two-workspaces")) {
+  localStorage.setItem("git-hunk.open-workspaces", JSON.stringify([path, otherPath]));
+  localStorage.setItem("git-hunk.active-workspace", path);
+}
 createRoot(document.getElementById("root")!).render(<App />);

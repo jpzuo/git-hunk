@@ -49,6 +49,7 @@ import type {
 import type {
   CommitDetail,
   CommitPage,
+  CommitTreeEntry,
   ConflictMergeApply,
   ConflictMergeData,
   FilePair,
@@ -234,6 +235,10 @@ export function createApi(workspace: string | null) {
       }),
     commitDetail: (oid: string) =>
       call<CommitDetail>("repo_commit_detail", { oid }),
+    commitTree: (oid: string, path = "") =>
+      call<CommitTreeEntry[]>("repo_commit_tree", { oid, path }),
+    commitFilePreview: (oid: string, path: string) =>
+      call<FilePreviewResult>("repo_commit_file_preview", { oid, path }),
     commitFileDiff: (oid: string, path: string) =>
       call<FileDiff>("repo_commit_file_diff", { oid, path }),
     /** 提交中单个文件的修改前后完整内容（全文对比用）。 */

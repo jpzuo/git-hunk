@@ -18,17 +18,17 @@ export function fileActionCandidates(status: RepoStatus, action: FileAction): Gi
 export function buildFileCommands(): Command[] {
   return actions.flatMap(({ action, name, english }): Command[] => [
     {
-      id: `git.${action}CurrentFile`, title: `Git: ${english} Current File (${name}当前文件)`, category: "Git",
+      id: `git.${action}CurrentFile`, title: `Git: ${english} Current File (${name}当前文件)`, category: "Git", paletteGroup: "changes",
       keywords: [`${name}当前文件`, `${name}文件`, `${action} current file`],
       run: ctx => ctx.applyFileAction!(action, [ctx.activeFile!]),
     },
     {
-      id: `git.${action}Files`, title: `Git: ${english} Files... (选择文件并${name}…)`, category: "Git",
+      id: `git.${action}Files`, title: `Git: ${english} Files... (选择文件并${name}…)`, category: "Git", paletteGroup: "changes",
       keywords: [`${name}所选文件`, `${name}多个文件`, `选择文件并${name}`, `${action} files`, "多选文件"],
       run: ctx => ctx.openFileActionPicker!(action),
     },
     {
-      id: `git.${action}CurrentHunk`, title: `Git: ${english} Current Hunk (${name}当前变更块)`, category: "Git",
+      id: `git.${action}CurrentHunk`, title: `Git: ${english} Current Hunk (${name}当前变更块)`, category: "Git", paletteGroup: "changes",
       keywords: [`${name}当前变更块`, `${name}当前hunk`, `${action} current hunk`, "局部修改"],
       run: ctx => ctx.applyHunkAction!(action, ctx.activeHunk!),
     },

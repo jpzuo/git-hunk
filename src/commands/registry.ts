@@ -7,6 +7,7 @@
  */
 
 import type { ReactNode } from "react";
+import type { PaletteGroupId } from "./paletteGroups";
 import type { BranchActionMode, CommitOptions, FileAction, GitFileTarget, GitHunkTarget, NotificationInput, PullStrategy, RepoStatus, RemoteAction } from "../types";
 import { confirmGitCommand } from "./confirmation";
 import { recentCommandIds, recordCommandUse } from "./mru";
@@ -124,6 +125,8 @@ export interface Command {
   title: string;
   /** 分组，用于命令面板分类展示（例如 "Git"、"View"、"Terminal"）。 */
   category: string;
+  /** 命令面板按操作对象分类；未填写时展示于“其他”。 */
+  paletteGroup?: PaletteGroupId;
   /** 额外搜索关键词（别名），提升模糊匹配命中率。 */
   keywords?: string[];
   /** 展示用快捷键文本，例如 "Ctrl+Shift+P"。 */

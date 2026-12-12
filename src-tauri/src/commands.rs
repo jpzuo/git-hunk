@@ -575,6 +575,32 @@ pub async fn repo_commit_detail(
     .await
 }
 
+#[tauri::command]
+pub async fn repo_commit_tree(
+    workspace: String,
+    app: tauri::AppHandle,
+    oid: String,
+    path: String,
+) -> AppResult<Vec<crate::history::CommitTreeEntry>> {
+    run_with_repo_unlocked(app, workspace, move |repo| {
+        crate::history::read_commit_tree(repo, &oid, &path)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn repo_commit_file_preview(
+    workspace: String,
+    app: tauri::AppHandle,
+    oid: String,
+    path: String,
+) -> AppResult<FilePreviewResult> {
+    run_with_repo_unlocked(app, workspace, move |repo| {
+        crate::history::read_commit_file_preview(repo, &oid, &path)
+    })
+    .await
+}
+
 /// 读取某个提交中某个文件的 diff。
 #[tauri::command]
 pub async fn repo_commit_file_diff(
@@ -1498,8 +1524,22 @@ pub fn read_file_internal(workdir: &std::path::Path, path: &str) -> AppResult<Fi
         ));
     }
 
-    let size = metadata.len();
-    let name = target
+    file_preview(&path.replace('\\', "/"), metadata.len(), false, || {
+        Ok(std::fs::read(&target)?)
+    })
+}
+
+pub(crate) fn preview_bytes(path: &str, bytes: &[u8], force_text: bool) -> AppResult<FilePreviewResult> {
+    file_preview(path, bytes.len() as u64, force_text, || Ok(bytes.to_vec()))
+}
+
+fn file_preview(
+    path: &str,
+    size: u64,
+    force_text: bool,
+    read: impl FnOnce() -> AppResult<Vec<u8>>,
+) -> AppResult<FilePreviewResult> {
+    let name = std::path::Path::new(path)
         .file_name()
         .map(|s| s.to_string_lossy().to_string())
         .unwrap_or_else(|| path.to_string());
@@ -1507,9 +1547,9 @@ pub fn read_file_internal(workdir: &std::path::Path, path: &str) -> AppResult<Fi
         .extension()
         .and_then(|s| s.to_str())
         .unwrap_or("");
-    let is_markdown = is_markdown_extension(ext);
-    let is_image = is_image_extension(ext);
-    let rel_path_clean = path.replace('\\', "/");
+    let is_markdown = !force_text && is_markdown_extension(ext);
+    let is_image = !force_text && is_image_extension(ext);
+    let rel_path_clean = path.to_string();
 
     // 图片文件处理
     if is_image {
@@ -1530,7 +1570,7 @@ pub fn read_file_internal(workdir: &std::path::Path, path: &str) -> AppResult<Fi
             });
         }
 
-        let bytes = std::fs::read(&target)?;
+        let bytes = read()?;
         let b64 = to_base64(&bytes);
         return Ok(FilePreviewResult {
             path: rel_path_clean,
@@ -1563,7 +1603,7 @@ pub fn read_file_internal(workdir: &std::path::Path, path: &str) -> AppResult<Fi
         });
     }
 
-    let bytes = std::fs::read(&target)?;
+    let bytes = read()?;
 
     // 二进制启发式检测（首 8KB 是否包含 null byte）
     let check_len = bytes.len().min(8192);

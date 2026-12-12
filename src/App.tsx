@@ -17,7 +17,6 @@ import {
   FolderTree,
   GitBranch,
   Archive,
-  Tag,
   FolderOpen,
   Folder,
   GitFork,
@@ -62,7 +61,7 @@ import { gitCommandAvailability } from "./commands/availability";
 import { SourceControlPanel } from "./components/SourceControlPanel";
 import { IconButton } from "./components/IconButton";
 import { StashPanel } from "./components/StashPanel";
-import { TagsPanel } from "./components/TagsPanel";
+import { TagManagerDialog } from "./components/TagManagerDialog";
 import { WorkspaceTabs } from "./components/WorkspaceTabs";
 import { WindowControls } from "./components/WindowControls";
 import { FileExplorerPanel } from "./components/FileExplorerPanel";
@@ -78,6 +77,7 @@ import { useUpdater } from "./updater/useUpdater";
 import { useZoom } from "./zoom/useZoom";
 import { formatZoom, isDefaultZoom } from "./zoom/zoomUtils";
 import { CommitDetailSidebar } from "./components/CommitDetailSidebar";
+import type { SnapshotTreeState } from "./components/CommitSnapshotTree";
 import type {
   BranchActionMode,
   RemoteAction,
@@ -172,6 +172,13 @@ const NAV_ITEMS: NavItem[] = [
 ];
 
 export default function App() {
+  useEffect(() => {
+    // 仅阻止 WebView 默认菜单，不拦截事件传播，保留各区域的自定义菜单。
+    const preventDefaultContextMenu = (event: MouseEvent) => event.preventDefault();
+    window.addEventListener("contextmenu", preventDefaultContextMenu);
+    return () => window.removeEventListener("contextmenu", preventDefaultContextMenu);
+  }, []);
+
   const registryRef = useRef<CommandRegistry | null>(null);
   if (!registryRef.current) registryRef.current = new CommandRegistry();
   const registry = registryRef.current;
@@ -249,6 +256,8 @@ export default function App() {
   const [selectedOid, setSelectedOid] = useState<string | null>(null);
   const [detail, setDetail] = useState<CommitDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [snapshotOid, setSnapshotOid] = useState<string | null>(null);
+  const snapshotTrees = useRef(new Map<string, SnapshotTreeState>());
   /** 正在审查的提交 oid；非空表示侧栏展示提交详情与变更树。 */
   const [reviewingOid, setReviewingOid] = useState<string | null>(null);
   const graphScrollTopRef = useRef<number>(0);
@@ -261,8 +270,7 @@ export default function App() {
   const [historyScopeOpen, setHistoryScopeOpen] = useState(false);
   const [historyScopeQuery, setHistoryScopeQuery] = useState("");
   const historyScopeRef = useRef<HTMLDivElement>(null);
-  const [tagsPopoverOpen, setTagsPopoverOpen] = useState(false);
-  const tagsPopoverRef = useRef<HTMLDivElement>(null);
+  const [tagManagerOpen, setTagManagerOpen] = useState(false);
 
   // ---------------- diff 查看 ----------------
   const [workdirPair, setWorkdirPair] = useState<FilePair | null>(null);
@@ -304,13 +312,25 @@ export default function App() {
     () => tabs.find((t) => t.id === activeTabId) ?? null,
     [tabs, activeTabId],
   );
+  const snapshot = useMemo(() => {
+    if (!status?.workdir || !snapshotOid || detail?.oid !== snapshotOid) return null;
+    const key = JSON.stringify([status.workdir, snapshotOid]);
+    let state = snapshotTrees.current.get(key);
+    if (!state) {
+      state = { directories: new Map(), expanded: new Set() };
+      snapshotTrees.current.set(key, state);
+    }
+    return { workdir: status.workdir, state };
+  }, [status?.workdir, snapshotOid, detail?.oid]);
 
   // ---------------- 扩展能力状态 ----------------
   const [selectedStash, setSelectedStash] = useState<StashInfo | null>(null);
   const [stashDetail, setStashDetail] = useState<CommitDetail | null>(null);
   const [stashDetailLoading, setStashDetailLoading] = useState(false);
+  const [stashDetailError, setStashDetailError] = useState<string | null>(null);
   const [stashPair, setStashPair] = useState<FilePair | null>(null);
   const [stashPairLoading, setStashPairLoading] = useState(false);
+  const [stashPairError, setStashPairError] = useState<string | null>(null);
   const [selectedStashFile, setSelectedStashFile] = useState<string | null>(null);
   const [branchingStash, setBranchingStash] = useState<StashInfo | null>(null);
   const [stashBranchInput, setStashBranchInput] = useState("");
@@ -558,6 +578,7 @@ export default function App() {
         setTabLoadingMap((prev) => ({ ...prev, [tabId]: true }));
       } else {
         setStashPairLoading(true);
+        setStashPairError(null);
         setSelectedStashFile(path);
         setStashPair(null);
       }
@@ -569,7 +590,10 @@ export default function App() {
       } catch (e) {
         if (!isCurrent()) return;
         handleError(e);
-        if (!tabId) setStashPair(null);
+        if (!tabId) {
+          setStashPair(null);
+          setStashPairError(e instanceof Error ? e.message : String(e));
+        }
       } finally {
         if (isCurrent()) {
           if (tabId) setTabLoadingMap((prev) => ({ ...prev, [tabId]: false }));
@@ -586,13 +610,15 @@ export default function App() {
       stashPairRequest.current++;
       setSelectedStash(s);
       setStashDetailLoading(true);
+      setStashDetailError(null);
+      setStashPairError(null);
       setStashDetail(null);
       setSelectedStashFile(null);
       setStashPair(null);
       setStashPairLoading(false);
       try {
         const d = await api.commitDetail(s.oid);
-        if (request !== stashDetailRequest.current) return;
+        if (!api.isCurrent() || request !== stashDetailRequest.current) return;
         setStashDetail(d);
         const first = d.files[0];
         if (first) {
@@ -602,6 +628,7 @@ export default function App() {
         if (!api.isCurrent() || request !== stashDetailRequest.current) return;
         handleError(e);
         setStashDetail(null);
+        setStashDetailError(e instanceof Error ? e.message : String(e));
       } finally {
         if (api.isCurrent() && request === stashDetailRequest.current) setStashDetailLoading(false);
       }
@@ -780,17 +807,28 @@ export default function App() {
     [loadFilePair],
   );
 
+  const openCommitPreviewTab = useCallback((oid: string, path: string) => {
+    const id = `commit-preview:${oid}:${path}`;
+    setTabs(previous => previous.some(tab => tab.id === id) ? previous : [...previous, {
+      id, kind: "commit-preview", title: path.split("/").pop() ?? path,
+      subtitle: `(项目快照 · ${oid.slice(0, 7)})`, path, commitOid: oid, isReadOnly: true,
+    }]);
+    setActiveTabId(id);
+  }, []);
+
   const loadCommitDetail = useCallback(
     async (oid: string, openFirstTab = false) => {
       const request = ++commitDetailRequest.current;
+      setSnapshotOid(current => current === oid ? current : null);
       setDetailLoading(true);
+      setDetail(previous => previous?.oid === oid ? previous : null);
       setSelectedOid(oid);
       setReviewingOid(oid);
       setSelectedFile(null);
       setWorkdirPair(null);
       try {
         const d = await api.commitDetail(oid);
-        if (request !== commitDetailRequest.current) return;
+        if (!api.isCurrent() || request !== commitDetailRequest.current) return;
         setDetail(d);
         const first = d.files[0];
         if (openFirstTab && first) {
@@ -928,10 +966,13 @@ export default function App() {
   const restoreWorkspaceState = useCallback(
     (targetPath: string): { scope: string; query: string } => {
       conflictRequest.current++;
+      setSnapshotOid(null);
       commitDetailRequest.current++;
       stashDetailRequest.current++;
       stashPairRequest.current++;
       statusRequest.current++;
+      setStashDetailError(null);
+      setStashPairError(null);
       setConflictWorkspaceOpen(false);
       conflictCloseGuard.current = async () => true;
       conflictLoadedFor.current = null;
@@ -961,7 +1002,7 @@ export default function App() {
       setCommits([]);
       setHistoryScopeOpen(false);
       setHistoryScopeQuery("");
-      setTagsPopoverOpen(false);
+      setTagManagerOpen(false);
       const cached = workspaceCacheRef.current.get(targetPath);
       if (cached) {
         const safeNav: NavView =
@@ -1540,9 +1581,9 @@ export default function App() {
     return () => window.removeEventListener("mousedown", handleClickOutside);
   }, [reposDropdownOpen]);
 
-  // 点击外部关闭提交图分支范围 & 标签浮层
+  // 点击外部关闭提交图分支范围
   useEffect(() => {
-    if (!historyScopeOpen && !tagsPopoverOpen) return;
+    if (!historyScopeOpen) return;
     const handleClickOutside = (e: MouseEvent) => {
       const target = e.target as Node;
       if (
@@ -1552,24 +1593,17 @@ export default function App() {
       ) {
         setHistoryScopeOpen(false);
       }
-      if (
-        tagsPopoverOpen &&
-        tagsPopoverRef.current &&
-        !tagsPopoverRef.current.contains(target)
-      ) {
-        setTagsPopoverOpen(false);
-      }
     };
     window.addEventListener("mousedown", handleClickOutside);
     return () => window.removeEventListener("mousedown", handleClickOutside);
-  }, [historyScopeOpen, tagsPopoverOpen]);
+  }, [historyScopeOpen]);
 
   // Load only the visible view. Menus request their own candidates on demand.
   useEffect(() => {
     if (!status) return;
     if (nav === "history") {
       void loadHistory(0, false, historyBranchScope, appliedHistoryQueryRef.current);
-      void ensureBranches(); void ensureTags();
+      void ensureBranches();
       if (reviewingOid) void loadCommitDetail(reviewingOid, false);
     } else if (nav === "stash") void ensureStashes();
     else if (nav === "scripts") void ensureScripts();
@@ -1586,6 +1620,8 @@ export default function App() {
         stashPairRequest.current++;
         setSelectedStash(null);
         setStashDetail(null);
+        setStashDetailError(null);
+        setStashPairError(null);
         setStashDetailLoading(false);
         setStashPair(null);
         setStashPairLoading(false);
@@ -1768,9 +1804,7 @@ export default function App() {
         void openConflictWorkspace();
       },
       openTagManager: () => {
-        setNav("history");
-        setActiveTabId(null);
-        setTagsPopoverOpen(true);
+        setTagManagerOpen(true);
         void ensureTags();
       },
       openCreateTagDialog: (oid?: string) => openCreateTagModal(oid),
@@ -2115,8 +2149,10 @@ export default function App() {
     <A extends unknown[]>(fn: (...args: A) => Promise<void>) =>
     async (...args: A) => {
       busyRef.current = true;
+      let succeeded = false;
       try {
         await fn(...args);
+        succeeded = true;
         await reloadAfterStashChange();
       } catch (e) {
         handleError(e);
@@ -2126,6 +2162,7 @@ export default function App() {
       } finally {
         busyRef.current = false;
       }
+      return succeeded;
     };
 
   const withTag =
@@ -2727,15 +2764,23 @@ export default function App() {
           <aside className="flex min-h-0 w-[320px] shrink-0 flex-col overflow-hidden bg-[#181818]">
             <CommitDetailSidebar
               detail={detail}
+              onShowToast={showToast}
               loading={detailLoading}
+              snapshot={snapshot}
+              onToggleSnapshot={() => {
+                if (!detail || detailLoading) return;
+                setSnapshotOid(current => current ? null : detail.oid);
+                setActiveTabId(null);
+              }}
               selectedPath={
-                activeTab?.kind === "commit-diff" && activeTab.commitOid === (reviewingOid || detail?.oid)
+                activeTab?.kind === (snapshotOid ? "commit-preview" : "commit-diff") && activeTab.commitOid === (reviewingOid || detail?.oid)
                   ? activeTab.path
-                  : selectedFile
+                  : snapshotOid ? null : selectedFile
               }
               onSelectFile={(path) => {
                 const oid = reviewingOid || detail?.oid;
                 if (!oid) return;
+                if (snapshotOid) { openCommitPreviewTab(snapshotOid, path); return; }
                 const f = detail?.files.find((cf) => cf.path === path);
                 openCommitDiffTab(
                   oid,
@@ -2751,6 +2796,8 @@ export default function App() {
         {nav === "changes" && (
           <aside className="flex min-h-0 w-[320px] shrink-0 flex-col overflow-hidden bg-[#181818]">
             <SourceControlPanel
+              onStashSave={onStashSave}
+              operationRunning={operationRunning}
               noVerify={noVerify}
               onNoVerifyChange={setNoVerify}
               commitMessage={commitMessage}
@@ -2914,7 +2961,15 @@ export default function App() {
               stashes={stashes}
               selectedStashOid={selectedStash?.oid ?? null}
               loading={stashesLoading}
-              hasChanges={hasChanges}
+              detail={stashDetail}
+              detailLoading={stashDetailLoading}
+              detailError={stashDetailError}
+              selectedPath={selectedStashFile}
+              onSelectFile={(path) => {
+                if (!selectedStash) return;
+                setActiveTabId(null);
+                void loadStashFilePair(selectedStash.oid, path);
+              }}
               onRefresh={async () => {
                 await loadStashes();
               }}
@@ -2922,10 +2977,7 @@ export default function App() {
                 setActiveTabId(null);
                 void loadStashDetail(s);
               }}
-              onSave={(msg, untracked, keepIdx) =>
-                onStashSave(msg, untracked, keepIdx)
-              }
-              onClear={() => onStashClear()}
+              onClear={async () => { await onStashClear(); }}
             />
           </aside>
         )}
@@ -3085,9 +3137,10 @@ export default function App() {
                 </Suspense>
               </div>}
               {activeTab ? (
-                activeTab.kind === "preview" ? (
+                activeTab.kind === "preview" || activeTab.kind === "commit-preview" ? (
                   <FilePreviewPage
-                    refreshNonce={explorerRefreshNonce}
+                    refreshNonce={activeTab.kind === "preview" ? explorerRefreshNonce : 0}
+                    commitOid={activeTab.kind === "commit-preview" ? activeTab.commitOid : undefined}
                     key={activeTab.id}
                     path={activeTab.path}
                     activeTab={activeTab}
@@ -3218,14 +3271,9 @@ export default function App() {
                     stash={selectedStash}
                     detail={stashDetail}
                     detailLoading={stashDetailLoading}
+                    error={stashDetailError || stashPairError}
                     pair={stashPair}
                     pairLoading={stashPairLoading}
-                    selectedPath={selectedStashFile}
-                    onSelectFile={(path) => {
-                      if (selectedStash) {
-                        void loadStashFilePair(selectedStash.oid, path);
-                      }
-                    }}
                     onPop={(i) => void onStashPop(i)}
                     onApply={(i) => void onStashApply(i)}
                     onDrop={(s) => setDeletingStashModal(s)}
@@ -3294,7 +3342,7 @@ export default function App() {
                   </div>
                 ) : (
                   <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#1f1f1f]">
-                    {/* 提交图顶部过滤与分支/标签工具栏 */}
+                    {/* 提交图顶部范围筛选与搜索工具栏 */}
                     <div className="flex h-[34px] shrink-0 items-center justify-between gap-2 border-b border-[#2b2b2b] bg-[#181818] px-3">
                       <div className="flex min-w-0 items-center gap-1.5">
                         {/* 分支范围下拉选择器 */}
@@ -3308,7 +3356,6 @@ export default function App() {
                             }`}
                             title="筛选提交历史的分支范围"
                             onClick={() => {
-                              setTagsPopoverOpen(false);
                               setHistoryScopeOpen((v) => !v);
                             }}
                           >
@@ -3439,83 +3486,6 @@ export default function App() {
                           )}
                         </div>
 
-                        {/* 分支管理弹窗入口 */}
-                        <button
-                          type="button"
-                          className="flex h-[24px] cursor-pointer items-center gap-1.5 rounded-[3px] border border-[#3c3c3c] bg-[#252526] px-2 text-[11.5px] text-[#cccccc] transition-colors hover:border-[#505050] hover:bg-[#2a2d2e] hover:text-white"
-                          title="切换、新建、重命名或删除分支 (Ctrl+B)"
-                          onClick={() => {
-                            setHistoryScopeOpen(false);
-                            setTagsPopoverOpen(false);
-                            openBranchPicker();
-                          }}
-                        >
-                          <GitBranch size={13} className="shrink-0 text-[#868686]" />
-                          <span>分支</span>
-                          <span className="rounded-full bg-[#333333] px-1.5 py-px text-[10px] tabular-nums text-[#9d9d9d]">
-                            {branches.length}
-                          </span>
-                        </button>
-
-                        {/* 标签管理浮层入口 */}
-                        <div className="relative" ref={tagsPopoverRef}>
-                          <button
-                            type="button"
-                            className={`flex h-[24px] cursor-pointer items-center gap-1.5 rounded-[3px] border px-2 text-[11.5px] transition-colors ${
-                              tagsPopoverOpen
-                                ? "border-[#505050] bg-[#313131] text-white"
-                                : "border-[#3c3c3c] bg-[#252526] text-[#cccccc] hover:border-[#505050] hover:bg-[#2a2d2e] hover:text-white"
-                            }`}
-                            title="查看与管理 Git 标签"
-                            onClick={() => {
-                              setHistoryScopeOpen(false);
-                              setTagsPopoverOpen((v) => {
-                                const next = !v;
-                                if (next) void ensureTags();
-                                return next;
-                              });
-                            }}
-                          >
-                            <Tag size={13} className="shrink-0 text-[#868686]" />
-                            <span>标签</span>
-                            <span className="rounded-full bg-[#333333] px-1.5 py-px text-[10px] tabular-nums text-[#9d9d9d]">
-                              {tags.length}
-                            </span>
-                          </button>
-
-                          {tagsPopoverOpen && (
-                            <div className="absolute left-0 top-full z-40 mt-1 flex h-[460px] max-h-[calc(100vh-120px)] w-[340px] flex-col overflow-hidden rounded-[6px] border border-[#454545] bg-[#252526] shadow-[0_12px_32px_rgba(0,0,0,0.65)]">
-                              <TagsPanel
-                                tags={tags}
-                                loading={tagsLoading}
-                                onRefresh={async () => {
-                                  await loadTags();
-                                }}
-                                onRequestCreateTag={() => {
-                                  setTagsPopoverOpen(false);
-                                  openCreateTagModal();
-                                }}
-                                onRequestDeleteTag={(tag) => {
-                                  setTagsPopoverOpen(false);
-                                  setDeletingTagModal(tag);
-                                  setDeleteTagRemote(false);
-                                }}
-                                onRequestBranchFromTag={(tag) => {
-                                  setTagsPopoverOpen(false);
-                                  openBranchFromTagModal(tag);
-                                }}
-                                onPushTag={(tag) => onPushTag(tag)}
-                                onPushAllTags={() => onPushAllTags()}
-                                onCheckoutTag={(tag) => onCheckoutTag(tag)}
-                                onSelectCommit={(oid) => {
-                                  setTagsPopoverOpen(false);
-                                  setActiveTabId(null);
-                                  void loadCommitDetail(oid, false);
-                                }}
-                              />
-                            </div>
-                          )}
-                        </div>
                       </div>
 
                       {/* 右侧：提交筛选输入框 + 刷新按钮 */}
@@ -3616,6 +3586,36 @@ export default function App() {
           )}
         </section>
       </div>
+
+      {tagManagerOpen && status && <TagManagerDialog
+        key={status.workdir}
+        tags={tags}
+        loading={tagsLoading}
+        onClose={() => setTagManagerOpen(false)}
+        onRefresh={async () => { await loadTags(); }}
+        onRequestCreateTag={() => {
+          setTagManagerOpen(false);
+          openCreateTagModal();
+        }}
+        onRequestDeleteTag={tag => {
+          setTagManagerOpen(false);
+          setDeletingTagModal(tag);
+          setDeleteTagRemote(false);
+        }}
+        onRequestBranchFromTag={tag => {
+          setTagManagerOpen(false);
+          openBranchFromTagModal(tag);
+        }}
+        onPushTag={onPushTag}
+        onPushAllTags={onPushAllTags}
+        onCheckoutTag={onCheckoutTag}
+        onSelectCommit={oid => {
+          setTagManagerOpen(false);
+          setNav("history");
+          setActiveTabId(null);
+          void loadCommitDetail(oid, false);
+        }}
+      />}
 
       <BranchQuickPick
         open={branchQuickPickOpen}

@@ -219,6 +219,8 @@ pub fn run() {
             commands::repo_history,
             commands::repo_cancel_history_search,
             commands::repo_commit_detail,
+            commands::repo_commit_tree,
+            commands::repo_commit_file_preview,
             commands::repo_commit_file_diff,
             commands::repo_commit_file_pair,
             // 分支

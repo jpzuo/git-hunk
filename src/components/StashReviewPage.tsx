@@ -5,7 +5,6 @@
 import type { StashInfo } from "../types";
 import type { CommitDetail, FilePair } from "../historyTypes";
 import { Archive, ArchiveRestore, Check, GitBranch, Trash2 } from "lucide-react";
-import { FileTree } from "./FileTree";
 import { SideBySideDiff } from "./SideBySideDiff";
 import { IconButton } from "./IconButton";
 
@@ -13,10 +12,9 @@ interface Props {
   stash: StashInfo | null;
   detail: CommitDetail | null;
   detailLoading: boolean;
+  error: string | null;
   pair: FilePair | null;
   pairLoading: boolean;
-  selectedPath: string | null;
-  onSelectFile: (path: string) => void;
   onPop: (index: number) => void;
   onApply: (index: number) => void;
   onDrop: (stash: StashInfo) => void;
@@ -36,10 +34,9 @@ export function StashReviewPage({
   stash,
   detail,
   detailLoading,
+  error,
   pair,
   pairLoading,
-  selectedPath,
-  onSelectFile,
   onPop,
   onApply,
   onDrop,
@@ -53,7 +50,7 @@ export function StashReviewPage({
           查看 Stash 储藏内容与差异
         </h3>
         <p className="m-0 text-[13px] text-[#868686] max-w-[420px]">
-          点击左侧 Stash 列表中的任意储藏记录，即可在此预览其变更文件树与详细代码 Diff。
+          在左侧选择储藏记录和修改文件，即可在此查看代码差异。
         </p>
       </div>
     );
@@ -124,25 +121,17 @@ export function StashReviewPage({
         </div>
       </header>
 
-      <div className="flex flex-1 min-h-0">
-        <aside className="w-[272px] min-w-[200px] shrink-0 border-r border-[#2b2b2b] bg-[#181818] flex flex-col min-h-0">
-          <FileTree
-            files={detail?.files ?? []}
-            selectedPath={selectedPath}
-            onSelectFile={onSelectFile}
-            title="储藏的文件修改"
-          />
-        </aside>
-        <section className="flex-1 min-w-0 flex flex-col min-h-0 overflow-hidden">
-          {detail && detail.files.length === 0 ? (
-            <div className="flex items-center justify-center flex-1 text-[#868686] text-[13px]">
-              该储藏中没有检测到文件变更
-            </div>
-          ) : (
-            <SideBySideDiff key={stash.oid + ":" + selectedPath} pair={pair} loading={pairLoading} />
-          )}
-        </section>
-      </div>
+      <section className="flex-1 min-w-0 flex flex-col min-h-0 overflow-hidden">
+        {error ? (
+          <div role="alert" className="flex flex-1 items-center justify-center px-6 text-[13px] text-[#f48771] break-words">{error}</div>
+        ) : detail && detail.files.length === 0 ? (
+          <div className="flex items-center justify-center flex-1 text-[#868686] text-[13px]">
+            该储藏中没有检测到文件变更
+          </div>
+        ) : (
+          <SideBySideDiff key={stash.oid + ":" + (pair?.path ?? "loading")} pair={pair} loading={detailLoading || pairLoading} />
+        )}
+      </section>
     </div>
   );
 }

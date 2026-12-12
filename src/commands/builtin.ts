@@ -17,7 +17,7 @@ export function buildCommands(): Command[] {
   const commands: Command[] = [
     ...buildFileCommands(),
     {
-      id: "git.mergeBranch",
+      id: "git.mergeBranch", paletteGroup: "branches",
       aliases: ["git.mergeBranchQuick"],
       title: "Git: Merge Branch into Current Branch (合并分支到当前分支)", category: "Git",
       keywords: ["merge", "合并分支", "合入"],
@@ -28,27 +28,27 @@ export function buildCommands(): Command[] {
       },
     },
     {
-      id: "git.createWorktree", title: "Git: Create Worktree (创建工作树)", category: "Git",
+      id: "git.createWorktree", paletteGroup: "workspace", title: "Git: Create Worktree (创建工作树)", category: "Git",
       keywords: ["worktree", "工作树", "创建工作树", "多工作区"],
       run: ctx => ctx.openCreateWorktreeDialog?.(),
     },
     {
-      id: "git.cancelOperation", title: "Git: Cancel Running Operation (取消正在执行的操作)", category: "Git",
+      id: "git.cancelOperation", paletteGroup: "remote", title: "Git: Cancel Running Operation (取消正在执行的操作)", category: "Git",
       keywords: ["cancel", "取消操作", "停止推送"], enabled: requireRepo,
       run: async ctx => { await createApi(ctx.repoPath).cancelOperation(); },
     },
     {
-      id: "git.publishBranch", title: "Git: Publish Branch (发布分支)", category: "Git",
+      id: "git.publishBranch", paletteGroup: "remote", title: "Git: Publish Branch (发布分支)", category: "Git",
       keywords: ["publish", "发布分支", "设置上游"], enabled: requireRepo,
       run: async ctx => { await ctx.publishBranch?.(); },
     },
     {
-      id: "git.continueOperation", title: "Git: Continue Operation (继续合并/变基/拣选)", category: "Git",
+      id: "git.continueOperation", paletteGroup: "branches", title: "Git: Continue Operation (继续合并/变基/拣选)", category: "Git",
       keywords: ["continue", "继续合并", "继续变基", "继续拣选"], enabled: requireRepo,
       run: async ctx => { const api = createApi(ctx.repoPath); await api.continueOperation(); await ctx.refresh(); await ctx.reloadHistory(); },
     },
     {
-      id: "git.abortOperation", title: "Git: Abort Current Operation (中止当前操作)", category: "Git",
+      id: "git.abortOperation", paletteGroup: "branches", title: "Git: Abort Current Operation (中止当前操作)", category: "Git",
       keywords: ["abort", "中止操作"], enabled: requireRepo,
       run: async ctx => { const api = createApi(ctx.repoPath); await api.abortOperation(); await ctx.refresh(); await ctx.reloadHistory(); },
     },
@@ -56,7 +56,7 @@ export function buildCommands(): Command[] {
     // 1. Git: 提交 (Commit)
     // -------------------------------------------------------------------------
     {
-      id: "git.commit",
+      id: "git.commit", paletteGroup: "commits",
       aliases: ["git.commitStaged"],
       title: "Git: Commit Staged (提交已暂存)",
       category: "Git",
@@ -80,7 +80,7 @@ export function buildCommands(): Command[] {
       },
     },
     {
-      id: "git.commitAmend",
+      id: "git.commitAmend", paletteGroup: "commits",
       aliases: ["git.commitStagedAmend"],
       title: "Git: Commit Staged (Amend) (使用暂存内容修改上次提交)",
       category: "Git",
@@ -104,7 +104,7 @@ export function buildCommands(): Command[] {
       },
     },
     {
-      id: "git.commitAll",
+      id: "git.commitAll", paletteGroup: "commits",
       title: "Git: Commit All (暂存全部更改并提交)",
       category: "Git",
       keywords: ["commit all", "全部提交", "暂存并提交", "提交所有"],
@@ -129,7 +129,7 @@ export function buildCommands(): Command[] {
       },
     },
     {
-      id: "git.commitAllAmend",
+      id: "git.commitAllAmend", paletteGroup: "commits",
       title: "Git: Commit All (Amend) (暂存全部更改并修改上次提交)",
       category: "Git",
       keywords: ["commit all amend", "全部修改提交", "全部amend"],
@@ -154,7 +154,7 @@ export function buildCommands(): Command[] {
       },
     },
     {
-      id: "git.undoCommit",
+      id: "git.undoCommit", paletteGroup: "commits",
       title: "Git: Undo Last Commit (撤消上次提交)",
       category: "Git",
       keywords: [
@@ -183,7 +183,7 @@ export function buildCommands(): Command[] {
     // 2. Git: 暂存与取消暂存 (Stage / Unstage / Discard)
     // -------------------------------------------------------------------------
     {
-      id: "git.stageAll",
+      id: "git.stageAll", paletteGroup: "changes",
       title: "Git: Stage All Changes (暂存所有更改)",
       category: "Git",
       keywords: ["stage all", "add all", "git add .", "暂存所有更改", "全部暂存"],
@@ -197,7 +197,7 @@ export function buildCommands(): Command[] {
       },
     },
     {
-      id: "git.stageAllTracked",
+      id: "git.stageAllTracked", paletteGroup: "changes",
       title: "Git: Stage All Tracked Changes (暂存所有已跟踪文件)",
       category: "Git",
       keywords: ["stage tracked", "暂存已跟踪", "暂存已跟踪文件"],
@@ -211,7 +211,7 @@ export function buildCommands(): Command[] {
       },
     },
     {
-      id: "git.stageAllUntracked",
+      id: "git.stageAllUntracked", paletteGroup: "changes",
       title: "Git: Stage All Untracked Changes (暂存所有未跟踪新文件)",
       category: "Git",
       keywords: ["stage untracked", "暂存未跟踪", "暂存新文件"],
@@ -225,7 +225,7 @@ export function buildCommands(): Command[] {
       },
     },
     {
-      id: "git.unstageAll",
+      id: "git.unstageAll", paletteGroup: "changes",
       title: "Git: Unstage All Changes (取消暂存所有更改)",
       category: "Git",
       keywords: ["unstage all", "reset", "取消暂存所有更改", "全部取消暂存"],
@@ -238,7 +238,7 @@ export function buildCommands(): Command[] {
       },
     },
     {
-      id: "git.cleanAll",
+      id: "git.cleanAll", paletteGroup: "changes",
       title: "Git: Discard All Changes (放弃所有更改)",
       category: "Git",
       keywords: [
@@ -257,7 +257,7 @@ export function buildCommands(): Command[] {
       },
     },
     {
-      id: "git.cleanUntracked",
+      id: "git.cleanUntracked", paletteGroup: "changes",
       title: "Git: Clean (Discard All Untracked) (清理所有未跟踪文件)",
       category: "Git",
       keywords: ["clean untracked", "清理未跟踪", "删除新文件", "git clean"],
@@ -270,7 +270,7 @@ export function buildCommands(): Command[] {
       },
     },
     {
-      id: "git.mergeAbort",
+      id: "git.mergeAbort", paletteGroup: "branches",
       title: "Git: Merge (Abort) (中止合并)",
       category: "Git",
       keywords: ["merge abort", "abort merge", "中止合并", "取消合并", "git merge --abort"],
@@ -284,7 +284,7 @@ export function buildCommands(): Command[] {
       },
     },
     {
-      id: "git.rebaseAbort",
+      id: "git.rebaseAbort", paletteGroup: "branches",
       title: "Git: Rebase (Abort) (中止变基)",
       category: "Git",
       keywords: ["rebase abort", "abort rebase", "中止变基", "取消变基", "git rebase --abort"],
@@ -298,7 +298,7 @@ export function buildCommands(): Command[] {
       },
     },
     {
-      id: "git.cherryPickAbort",
+      id: "git.cherryPickAbort", paletteGroup: "branches",
       title: "Git: Cherry Pick (Abort) (中止拣选)",
       category: "Git",
       keywords: ["cherry pick abort", "abort cherry pick", "中止拣选", "取消拣选", "git cherry-pick --abort"],
@@ -316,7 +316,7 @@ export function buildCommands(): Command[] {
     // 4. Git: 远端网络同步 (Pull / Push / Fetch)
     // -------------------------------------------------------------------------
     {
-      id: "git.sync",
+      id: "git.sync", paletteGroup: "remote",
       title: "Git: Sync (同步：拉取并推送)",
       category: "Git",
       keywords: ["sync", "同步", "同步更改", "fetch pull push", "一键同步"],
@@ -325,7 +325,7 @@ export function buildCommands(): Command[] {
       run: ctx => ctx.syncChanges?.(),
     },
     {
-      id: "git.pull",
+      id: "git.pull", paletteGroup: "remote",
       title: "Git: Pull (拉取)",
       category: "Git",
       keywords: ["pull", "拉取", "更新", "git pull"],
@@ -334,43 +334,43 @@ export function buildCommands(): Command[] {
       run: ctx => ctx.pullChanges?.(),
     },
     {
-      id: "git.pullRebase", title: "Git: Pull (Rebase) (变基拉取)", category: "Git",
+      id: "git.pullRebase", paletteGroup: "remote", title: "Git: Pull (Rebase) (变基拉取)", category: "Git",
       keywords: ["pull rebase", "拉取变基", "变基拉取", "pull --rebase"],
       detail: () => "按当前上游拉取并变基整合",
       run: ctx => ctx.pullChanges?.("rebase"),
     },
     {
-      id: "git.pullFastForward", title: "Git: Pull (Fast Forward Only) (仅快进拉取)", category: "Git",
+      id: "git.pullFastForward", paletteGroup: "remote", title: "Git: Pull (Fast Forward Only) (仅快进拉取)", category: "Git",
       keywords: ["pull ff only", "仅快进拉取"],
       detail: () => "仅当能快进时整合，分叉则停止",
       run: ctx => ctx.pullChanges?.("ff_only"),
     },
     {
-      id: "git.push", title: "Git: Push (推送)", category: "Git",
+      id: "git.push", paletteGroup: "remote", title: "Git: Push (推送)", category: "Git",
       keywords: ["push", "推送", "上传代码", "git push"],
       detail: () => "按当前上游推送；无上游时自动转发布",
       run: ctx => ctx.pushChanges?.(),
     },
     {
-      id: "git.pushForce", title: "Git: Push (Force with Lease) (强制推送，检查远端版本)", category: "Git",
+      id: "git.pushForce", paletteGroup: "remote", title: "Git: Push (Force with Lease) (强制推送，检查远端版本)", category: "Git",
       keywords: ["push force", "Git: Push (Force)", "强制推送", "force with lease", "git push -f"],
       detail: () => "核对远端当前版本后再确认覆盖",
       run: ctx => ctx.pushForce?.(),
     },
     {
-      id: "git.pullAdvanced", title: "Git: Pull (Advanced)… (指定远端与策略拉取…)", category: "Git",
+      id: "git.pullAdvanced", paletteGroup: "remote", title: "Git: Pull (Advanced)… (指定远端与策略拉取…)", category: "Git",
       keywords: ["pull advanced", "拉取高级", "指定远端拉取", "选择来源分支"],
       detail: () => "需要指定远端、来源分支或先看预览时使用",
       run: ctx => ctx.openRemoteWorkflow?.("pull"),
     },
     {
-      id: "git.pushAdvanced", title: "Git: Push (Advanced)… (指定远端与目标分支推送…)", category: "Git",
+      id: "git.pushAdvanced", paletteGroup: "remote", title: "Git: Push (Advanced)… (指定远端与目标分支推送…)", category: "Git",
       keywords: ["push advanced", "推送高级", "指定远端推送", "新建远端分支"],
       detail: () => "需要指定远端、目标分支或新建远端分支时使用",
       run: ctx => ctx.openRemoteWorkflow?.("push"),
     },
     {
-      id: "git.pushTags",
+      id: "git.pushTags", paletteGroup: "tags",
       title: "Git: Push Tags (推送所有标签)",
       category: "Git",
       keywords: ["push tags", "推送标签", "推送所有标签", "git push --tags"],
@@ -382,7 +382,7 @@ export function buildCommands(): Command[] {
       },
     },
     {
-      id: "git.fetch",
+      id: "git.fetch", paletteGroup: "remote",
       title: "Git: Fetch (提取默认远端，不修剪)",
       category: "Git",
       keywords: ["fetch", "提取", "提取远端", "拉取元数据"],
@@ -390,7 +390,7 @@ export function buildCommands(): Command[] {
       run: ctx => ctx.fetchChanges?.({ all: false, prune: false }),
     },
     {
-      id: "git.fetchPrune",
+      id: "git.fetchPrune", paletteGroup: "remote",
       title: "Git: Fetch (Prune) (提取默认远端并修剪)",
       category: "Git",
       keywords: ["fetch prune", "提取并修剪", "清理远端失效分支", "fetch --prune"],
@@ -398,7 +398,7 @@ export function buildCommands(): Command[] {
       run: ctx => ctx.fetchChanges?.({ all: false, prune: true }),
     },
     {
-      id: "git.fetchAll",
+      id: "git.fetchAll", paletteGroup: "remote",
       title: "Git: Fetch From All Remotes (从所有远端提取，不修剪)",
       category: "Git",
       keywords: ["fetch all", "从所有远端提取", "获取所有远端"],
@@ -410,7 +410,7 @@ export function buildCommands(): Command[] {
     // 5. Git: Stash 储藏
     // -------------------------------------------------------------------------
     {
-      id: "git.stash",
+      id: "git.stash", paletteGroup: "stash",
       title: "Git: Stash (储藏已跟踪文件)",
       category: "Git",
       keywords: ["stash", "储藏", "保存工作区", "git stash"],
@@ -423,7 +423,7 @@ export function buildCommands(): Command[] {
       },
     },
     {
-      id: "git.stashIncludeUntracked",
+      id: "git.stashIncludeUntracked", paletteGroup: "stash",
       title: "Git: Stash (Include Untracked) (储藏包含未跟踪文件)",
       category: "Git",
       keywords: [
@@ -441,7 +441,7 @@ export function buildCommands(): Command[] {
       },
     },
     {
-      id: "git.stashKeepIndex",
+      id: "git.stashKeepIndex", paletteGroup: "stash",
       title: "Git: Stash (Keep Index) (储藏已跟踪文件并保留暂存区)",
       category: "Git",
       keywords: ["stash keep index", "储藏保留暂存", "保留暂存区", "keep-index"],
@@ -454,7 +454,7 @@ export function buildCommands(): Command[] {
       },
     },
     {
-      id: "git.stashPop",
+      id: "git.stashPop", paletteGroup: "stash",
       aliases: ["git.stashPopLatest"],
       title: "Git: Stash Pop (弹出最新储藏)",
       category: "Git",
@@ -468,7 +468,7 @@ export function buildCommands(): Command[] {
       },
     },
     {
-      id: "git.stashApplyLatest",
+      id: "git.stashApplyLatest", paletteGroup: "stash",
       title: "Git: Stash Apply Latest (应用最新储藏)",
       category: "Git",
       keywords: ["stash apply latest", "应用最新储藏", "apply stash"],
@@ -482,7 +482,7 @@ export function buildCommands(): Command[] {
       },
     },
     {
-      id: "git.stashApply",
+      id: "git.stashApply", paletteGroup: "stash",
       title: "Git: Stash Apply… (应用指定储藏)",
       category: "Git",
       keywords: ["stash apply", "应用储藏", "选择储藏", "apply stash record"],
@@ -520,7 +520,7 @@ export function buildCommands(): Command[] {
       },
     },
     {
-      id: "git.stashDrop",
+      id: "git.stashDrop", paletteGroup: "stash",
       title: "Git: Stash Drop… (删除指定储藏)",
       category: "Git",
       keywords: ["stash drop", "删除储藏", "删除储藏记录", "drop stash record"],
@@ -558,7 +558,7 @@ export function buildCommands(): Command[] {
       },
     },
     {
-      id: "git.stashBranch",
+      id: "git.stashBranch", paletteGroup: "stash",
       title: "Git: Stash Create Branch (基于储藏创建分支)",
       category: "Git",
       keywords: ["stash branch", "基于储藏创建分支", "从储藏新建分支"],
@@ -602,7 +602,7 @@ export function buildCommands(): Command[] {
       },
     },
     {
-      id: "git.stashDropAll",
+      id: "git.stashDropAll", paletteGroup: "stash",
       title: "Git: Stash Drop All (清空所有储藏)",
       category: "Git",
       keywords: ["stash drop all", "stash clear", "清空所有储藏", "删除所有储藏"],
@@ -615,7 +615,7 @@ export function buildCommands(): Command[] {
       },
     },
     {
-      id: "git.stashView",
+      id: "git.stashView", paletteGroup: "stash",
       title: "Git: Stash View (查看储藏列表)",
       category: "Git",
       keywords: ["stash view", "查看储藏", "stash list", "储藏列表"],
@@ -629,7 +629,7 @@ export function buildCommands(): Command[] {
     // 6. Git: 标签 (Tag)
     // -------------------------------------------------------------------------
     {
-      id: "git.createTag",
+      id: "git.createTag", paletteGroup: "tags",
       title: "Git: Create Tag... (创建标签)",
       category: "Git",
       keywords: ["create tag", "tag", "新建标签", "创建标签", "打标"],
@@ -644,7 +644,7 @@ export function buildCommands(): Command[] {
       },
     },
     {
-      id: "git.createTagQuick",
+      id: "git.createTagQuick", paletteGroup: "tags",
       title: "Git: Create Tag at HEAD… (在当前提交新建轻量标签)",
       category: "Git",
       keywords: ["quick tag", "轻量标签", "快速打标", "create tag at head"],
@@ -669,7 +669,7 @@ export function buildCommands(): Command[] {
       },
     },
     {
-      id: "git.pushTag",
+      id: "git.pushTag", paletteGroup: "tags",
       title: "Git: Push Tag… (推送指定标签)",
       category: "Git",
       keywords: ["push tag", "推送标签", "推送单个标签"],
@@ -706,7 +706,7 @@ export function buildCommands(): Command[] {
     // 7. Git: 视图与全局操作 (View & Global)
     // -------------------------------------------------------------------------
     {
-      id: "git.revealInSideBar",
+      id: "git.revealInSideBar", paletteGroup: "changes",
       title: "Git: Focus on Source Control View (聚焦到工作区)",
       category: "Git",
       keywords: ["source control", "changes", "变更", "暂存", "工作区", "源代码管理"],
@@ -716,7 +716,7 @@ export function buildCommands(): Command[] {
       },
     },
     {
-      id: "git.viewHistory",
+      id: "git.viewHistory", paletteGroup: "commits",
       title: "Git: View Commit Graph (History) (查看提交历史图)",
       category: "Git",
       keywords: ["history", "graph", "commit graph", "提交历史", "拓扑图", "关系图"],
@@ -726,7 +726,7 @@ export function buildCommands(): Command[] {
       },
     },
     {
-      id: "git.viewFiles",
+      id: "git.viewFiles", paletteGroup: "files",
       title: "View: Show File Explorer (查看文件目录)",
       category: "View",
       keywords: ["files", "explorer", "file tree", "文件目录", "资源管理器", "浏览文件", "预览"],
@@ -736,7 +736,7 @@ export function buildCommands(): Command[] {
       },
     },
     {
-      id: "view.searchFiles",
+      id: "view.searchFiles", paletteGroup: "files",
       title: "View: Search in Files (全局搜索文件内容)",
       category: "View",
       keywords: ["search", "find", "grep", "global search", "全局搜索", "查找内容", "正则表达式"],
@@ -750,7 +750,7 @@ export function buildCommands(): Command[] {
       },
     },
     {
-      id: "view.findInFile",
+      id: "view.findInFile", paletteGroup: "files",
       title: "View: Find in Active File (在当前文件/对比中查找)",
       category: "View",
       keywords: ["find", "search", "in file", "查找", "文件内搜索", "正则表达式"],
@@ -760,7 +760,7 @@ export function buildCommands(): Command[] {
       },
     },
     {
-      id: "view.scripts",
+      id: "view.scripts", paletteGroup: "scripts",
       title: "View: Show Project Scripts (查看并运行项目脚本)",
       category: "View",
       keywords: ["scripts", "tasks", "run", "pnpm", "npm", "cargo", "脚本", "任务", "启动服务"],
@@ -770,7 +770,7 @@ export function buildCommands(): Command[] {
       },
     },
     {
-      id: "git.viewBranches",
+      id: "git.viewBranches", paletteGroup: "branches",
       title: "Git: Manage Branches... (切换、创建、重命名或删除分支…)",
       category: "Git",
       keywords: ["branches", "分支管理", "分支列表"],
@@ -789,11 +789,11 @@ export function buildCommands(): Command[] {
       { id: "git.deleteBranch", mode: "delete", title: "Git: Delete Branch... (删除分支…)",
         keywords: ["delete branch", "删除分支", "移除分支"] },
     ] as const).map(({ id, mode, title, keywords }): Command => ({
-      id, title, category: "Git", keywords: [...keywords], enabled: requireRepo,
+      id, title, category: "Git", paletteGroup: "branches", keywords: [...keywords], enabled: requireRepo,
       run: ctx => ctx.openBranchQuickPick?.(mode),
     })),
     {
-      id: "git.viewTags",
+      id: "git.viewTags", paletteGroup: "tags",
       aliases: ["git.deleteTag"],
       title: "Git: Manage Tags... (查看、检出、删除或推送标签…)",
       category: "Git",
@@ -804,7 +804,7 @@ export function buildCommands(): Command[] {
       },
     },
     {
-      id: "git.refresh",
+      id: "git.refresh", paletteGroup: "workspace",
       title: "Git: Refresh (刷新)",
       category: "Git",
       keywords: ["refresh", "reload", "刷新", "重载状态"],
@@ -816,7 +816,7 @@ export function buildCommands(): Command[] {
       },
     },
     {
-      id: "git.openDiff",
+      id: "git.openDiff", paletteGroup: "changes",
       title: "Git: Open Changes Diff (查看文件对比)",
       category: "Git",
       keywords: ["diff", "compare", "查看对比", "差异"],
@@ -856,7 +856,7 @@ export function buildCommands(): Command[] {
     // 8. Workspace: 工作区管理
     // -------------------------------------------------------------------------
     {
-      id: "workspace.open",
+      id: "workspace.open", paletteGroup: "workspace",
       title: "Workspace: Open Workspace... (打开本地工作区/仓库...)",
       category: "Workspace",
       keywords: ["open", "workspace", "repo", "folder", "工作区", "打开"],
@@ -865,7 +865,7 @@ export function buildCommands(): Command[] {
       },
     },
     {
-      id: "workspace.close",
+      id: "workspace.close", paletteGroup: "workspace",
       title: "Workspace: Close Workspace (关闭当前工作区)",
       category: "Workspace",
       keywords: ["close", "workspace", "关闭工作区", "关闭"],
@@ -875,7 +875,7 @@ export function buildCommands(): Command[] {
       },
     },
     {
-      id: "workspace.next",
+      id: "workspace.next", paletteGroup: "workspace",
       title: "Workspace: Next Workspace (切换到下一个工作区)",
       category: "Workspace",
       keywords: ["next", "workspace", "下一个", "切换工作区"],
@@ -885,7 +885,7 @@ export function buildCommands(): Command[] {
       },
     },
     {
-      id: "workspace.prev",
+      id: "workspace.prev", paletteGroup: "workspace",
       title: "Workspace: Previous Workspace (切换到上一个工作区)",
       category: "Workspace",
       keywords: ["prev", "previous", "workspace", "上一个", "切换工作区"],
@@ -895,7 +895,7 @@ export function buildCommands(): Command[] {
       },
     },
     {
-      id: "workspace.catalog",
+      id: "workspace.catalog", paletteGroup: "workspace",
       title: "Workspace: Manage Repositories & Groups (打开仓库与项目分组管理中心)",
       category: "Workspace",
       keywords: ["catalog", "manage", "groups", "worktree", "仓库管理", "项目分组"],
@@ -904,7 +904,7 @@ export function buildCommands(): Command[] {
       },
     },
     {
-      id: "workspace.closeOthers",
+      id: "workspace.closeOthers", paletteGroup: "workspace",
       title: "Workspace: Close Other Workspaces (关闭其他工作区)",
       category: "Workspace",
       keywords: ["close others", "关闭其他工作区", "关闭其他"],
@@ -917,7 +917,7 @@ export function buildCommands(): Command[] {
     // 应用与更新
     // -------------------------------------------------------------------------
     {
-      id: "app.showAbout",
+      id: "app.showAbout", paletteGroup: "app",
       aliases: ["app.checkUpdates"],
       title: "App: About & Updates... (关于与检查更新…)",
       category: "App",
@@ -933,7 +933,7 @@ export function buildCommands(): Command[] {
     // 视图缩放
     // -------------------------------------------------------------------------
     {
-      id: "view.zoomIn",
+      id: "view.zoomIn", paletteGroup: "app",
       title: "View: Zoom In (放大界面)",
       category: "View",
       keywords: ["zoom in", "zoom", "放大", "缩放", "界面放大", "ctrl+="],
@@ -942,7 +942,7 @@ export function buildCommands(): Command[] {
       },
     },
     {
-      id: "view.zoomOut",
+      id: "view.zoomOut", paletteGroup: "app",
       title: "View: Zoom Out (缩小界面)",
       category: "View",
       keywords: ["zoom out", "zoom", "缩小", "缩放", "界面缩小", "ctrl+-"],
@@ -951,7 +951,7 @@ export function buildCommands(): Command[] {
       },
     },
     {
-      id: "view.zoomReset",
+      id: "view.zoomReset", paletteGroup: "app",
       title: "View: Reset Zoom (重置缩放)",
       category: "View",
       keywords: ["reset zoom", "zoom", "重置缩放", "默认缩放", "100%", "ctrl+0"],

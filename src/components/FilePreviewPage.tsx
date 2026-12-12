@@ -41,6 +41,7 @@ import type { EditorTab, FilePreviewResult } from "../types";
 const OVERSCAN = 30;
 
 interface Props {
+  commitOid?: string;
   refreshNonce?: number;
   path: string | null;
   activeTab?: EditorTab | null;
@@ -52,6 +53,7 @@ interface Props {
 
 export const FilePreviewPage = React.memo(function FilePreviewPage({
   path,
+  commitOid,
   refreshNonce = 0,
   activeTab = null,
   workdir = null,
@@ -102,9 +104,10 @@ export const FilePreviewPage = React.memo(function FilePreviewPage({
       return;
     }
     setLoading(true);
+    setData(null);
     setError(null);
     try {
-      const res = await api.readFile(path);
+      const res = commitOid ? await api.commitFilePreview(commitOid, path) : await api.readFile(path);
       if (!api.isCurrent() || reqSeq !== loadSeqRef.current) return;
       setData(res);
       setViewMode(res.is_markdown ? "preview" : "source");
@@ -123,10 +126,11 @@ export const FilePreviewPage = React.memo(function FilePreviewPage({
         setLoading(false);
       }
     }
-  }, [api, path]);
+  }, [api, path, commitOid]);
 
   useEffect(() => {
     void loadFile();
+    return () => { loadSeqRef.current++; };
   }, [loadFile, refreshNonce]);
 
   const markdownHtml = useMemo(() => {
@@ -475,11 +479,11 @@ export const FilePreviewPage = React.memo(function FilePreviewPage({
         />
       )}
 
-      <IconButton
+      {!commitOid && onOpenFileExternal && <IconButton
         tooltip="外部打开"
         icon={<ExternalLink size={13} />}
         onClick={() => onOpenFileExternal?.(path)}
-      />
+      />}
 
       <IconButton
         tooltip="刷新文件"
@@ -495,7 +499,7 @@ export const FilePreviewPage = React.memo(function FilePreviewPage({
       <EditorBreadcrumbs
         activeTab={breadcrumbTab}
         workdir={workdir}
-        onRevealInExplorer={onRevealInExplorer}
+        onRevealInExplorer={commitOid ? undefined : onRevealInExplorer}
         rightSlot={actionsBar}
       />
 
@@ -566,14 +570,14 @@ export const FilePreviewPage = React.memo(function FilePreviewPage({
               ) : (
                 <div className="flex flex-col items-center gap-3 text-[#868686]">
                   <FileWarning size={36} className="text-[#e2c08d]" />
-                  <p className="m-0">图片体积较大，建议在系统查看器中浏览</p>
-                  <button
+                  <p className="m-0">{commitOid ? "图片超出了内置预览大小限制（25MB）" : "图片体积较大，建议在系统查看器中浏览"}</p>
+                  {!commitOid && onOpenFileExternal && <button
                     type="button"
                     className="px-3 py-1.5 text-[12px] rounded-[2px] bg-[#252526] hover:bg-[#2a2d2e] text-[#cccccc] border border-[#3c3c3c] cursor-pointer"
                     onClick={() => onOpenFileExternal?.(path)}
                   >
                     外部查看
-                  </button>
+                  </button>}
                 </div>
               )}
             </div>
@@ -585,7 +589,7 @@ export const FilePreviewPage = React.memo(function FilePreviewPage({
             <p className="m-0 text-[12.5px] text-[#868686]">
               该文件为二进制文件或超出了内置文本预览大小限制（5MB）。
             </p>
-            <div className="flex gap-3 mt-5">
+            {!commitOid && onOpenFileExternal && <div className="flex gap-3 mt-5">
               <button
                 type="button"
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] rounded-[2px] bg-[#252526] hover:bg-[#2a2d2e] text-[#cccccc] border border-[#3c3c3c] cursor-pointer"
@@ -594,7 +598,7 @@ export const FilePreviewPage = React.memo(function FilePreviewPage({
                 <ExternalLink size={14} />
                 在系统默认应用中打开
               </button>
-            </div>
+            </div>}
           </div>
         ) : data.is_markdown ? (
           <div className="h-full overflow-y-auto px-10 py-7 box-border bg-[#1f1f1f]">

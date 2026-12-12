@@ -52,7 +52,7 @@ function renderTabIcon(tab: EditorTab) {
   if (ext === "rs") return <span className="font-mono text-[10px] font-extrabold leading-none text-[#dea584]">RS</span>;
   if (ext === "py") return <span className="font-mono text-[10px] font-extrabold leading-none text-[#3572a5]">PY</span>;
 
-  if (tab.kind !== "preview") {
+  if (tab.kind !== "preview" && tab.kind !== "commit-preview") {
     return <FileDiff size={13} className="text-[#3794ff]" />;
   }
   if (ext === "md" || ext === "markdown") {
@@ -321,7 +321,7 @@ export const EditorTabBar = React.memo(function EditorTabBar({
                 <Copy size={13} />
                 <span>复制相对路径</span>
               </button>
-              <button
+              {contextMenu.tab.kind !== "commit-preview" && <button
                 type="button"
                 className="flex items-center gap-2 w-full text-left px-3 py-1.5 bg-transparent border-none text-inherit cursor-pointer hover:bg-[#04395e] hover:text-white"
                 onClick={() => {
@@ -331,7 +331,7 @@ export const EditorTabBar = React.memo(function EditorTabBar({
               >
                 <FolderOpen size={13} />
                 <span>在文件管理器中显示</span>
-              </button>
+              </button>}
             </>
           )}
         </div>

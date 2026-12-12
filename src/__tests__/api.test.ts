@@ -20,6 +20,17 @@ beforeEach(async () => {
 });
 
 describe("workspace-bound IPC", () => {
+  it("binds snapshot directory and preview reads to the workspace and commit", async () => {
+    const client = createApi("/repo/A");
+    await client.commitTree("a".repeat(40), "src");
+    await client.commitFilePreview("b".repeat(40), "src/unchanged.ts");
+    expect(invoke.mock.calls).toEqual([
+      ["repo_commit_tree", { workspace: "/repo/A", oid: "a".repeat(40), path: "src" }],
+      ["repo_commit_file_preview", { workspace: "/repo/A", oid: "b".repeat(40), path: "src/unchanged.ts" }],
+    ]);
+    expect(isGitOperationRunning("/repo/A")).toBe(false);
+  });
+
   it("retains a dispatched worktree result after switching while sharing repository busy state", async () => {
     const repoId = "/worktree-test/.git";
     invoke.mockResolvedValueOnce({ ...status("/worktree-test/main"), repository_id: repoId });
