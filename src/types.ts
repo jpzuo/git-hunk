@@ -407,6 +407,7 @@ export interface EditorTab {
   subtitle?: string;
   path: string;
   isReadOnly?: boolean;
+  isDirty?: boolean;
   statusKind?: FileStatus;
   statusLabel?: string;
 

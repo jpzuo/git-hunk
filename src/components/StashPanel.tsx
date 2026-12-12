@@ -3,10 +3,12 @@
  */
 
 import { memo, useMemo, useState } from "react";
-import { RefreshCw, Trash2, X } from "lucide-react";
+import { ArchiveRestore, Check, GitBranch, RefreshCw, Trash2, X } from "lucide-react";
 import type { StashInfo } from "../types";
 import type { CommitDetail } from "../historyTypes";
 import { FileTree } from "./FileTree";
+import { IconButton } from "./IconButton";
+import { ResizableSplit } from "./ResizableSplit";
 
 interface Props {
   stashes: StashInfo[];
@@ -20,6 +22,11 @@ interface Props {
   onRefresh: () => Promise<void>;
   onSelectStash: (stash: StashInfo) => void;
   onClear: () => Promise<void>;
+  operationRunning: boolean;
+  onPop: (index: number) => void;
+  onApply: (index: number) => void;
+  onDrop: (stash: StashInfo) => void;
+  onBranch: (stash: StashInfo) => void;
 }
 
 function formatDate(ts: number): string {
@@ -43,9 +50,15 @@ export const StashPanel = memo(function StashPanel({
   onRefresh,
   onSelectStash,
   onClear,
+  operationRunning,
+  onPop,
+  onApply,
+  onDrop,
+  onBranch,
 }: Props) {
   const [filter, setFilter] = useState("");
   const [clearingAll, setClearingAll] = useState(false);
+  const selectedStash = stashes.find(stash => stash.oid === selectedStashOid);
 
   const filteredStashes = useMemo(() => {
     const q = filter.trim().toLowerCase();
@@ -120,7 +133,11 @@ export const StashPanel = memo(function StashPanel({
         </div>
       </div>
 
-      <div className="flex-[2_1_0%] overflow-y-auto min-h-0 py-1" aria-label="储藏记录">
+      <ResizableSplit
+        id="stash" orientation="vertical" label="调整储藏记录与文件列表高度"
+        defaultSize={40} unit="percent" minFirstSize={64} minSecondSize={96}
+        first={
+      <div className="h-full overflow-y-auto min-h-0 py-1" aria-label="储藏记录">
         {filteredStashes.length === 0 ? (
           <div className="py-8 px-4 text-center text-[#868686] text-[12px]">
             {loading ? "正在读取储藏记录…" : filter ? "无匹配的储藏记录" : "暂无 Stash 储藏记录"}
@@ -137,7 +154,7 @@ export const StashPanel = memo(function StashPanel({
                     : "text-[#cccccc] hover:bg-[#2a2d2e]"
                 }`}
                 onClick={() => onSelectStash(s)}
-                title="点击在右侧详情中查看代码差异与执行 Pop / Apply / 检出 / Drop 操作"
+                title={s.message || "选择储藏后，在下方选择文件查看差异"}
               >
                 <div className="flex items-center justify-between mb-1">
                   <span
@@ -159,24 +176,36 @@ export const StashPanel = memo(function StashPanel({
           })
         )}
       </div>
-
-      <section className="flex flex-[3_1_0%] min-h-0 flex-col overflow-hidden border-t border-[#2b2b2b]" aria-label="储藏的文件修改">
-        {detailLoading ? (
-          <div role="status" className="px-3 py-6 text-center text-[12px] text-[#868686]">正在读取储藏文件…</div>
-        ) : detailError ? (
-          <div role="alert" className="px-3 py-6 break-words text-[12px] text-[#f48771]">读取储藏文件失败：{detailError}</div>
-        ) : !selectedStashOid ? (
-          <div className="px-3 py-6 text-center text-[12px] text-[#868686]">选择储藏记录后查看修改文件</div>
-        ) : detail ? (
-          <FileTree
-            key={selectedStashOid}
-            files={detail.files}
-            selectedPath={selectedPath}
-            onSelectFile={onSelectFile}
-            title="储藏的文件修改"
-          />
-        ) : null}
+        }
+      >
+      <section className="flex h-full min-h-0 flex-col overflow-hidden" aria-label="储藏的文件修改">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          {detailLoading ? (
+            <div role="status" className="px-3 py-6 text-center text-[12px] text-[#868686]">正在读取储藏文件…</div>
+          ) : detailError ? (
+            <div role="alert" className="px-3 py-6 break-words text-[12px] text-[#f48771]">读取储藏文件失败：{detailError}</div>
+          ) : !selectedStashOid ? (
+            <div className="px-3 py-6 text-center text-[12px] text-[#868686]">选择储藏记录后查看修改文件</div>
+          ) : detail ? (
+            <FileTree
+              key={selectedStashOid}
+              files={detail.files}
+              selectedPath={selectedPath}
+              onSelectFile={onSelectFile}
+              title="储藏的文件修改"
+              headerActions={
+                <div className="flex shrink-0 items-center gap-0.5">
+                  <IconButton tooltip="应用并删除储藏 (git stash pop)" disabled={operationRunning || !selectedStash} icon={<ArchiveRestore size={13} />} onClick={() => selectedStash && onPop(selectedStash.index)} />
+                  <IconButton tooltip="仅应用储藏 (git stash apply)" disabled={operationRunning || !selectedStash} icon={<Check size={13} />} onClick={() => selectedStash && onApply(selectedStash.index)} />
+                  <IconButton tooltip="基于储藏新建分支" disabled={operationRunning || !selectedStash} icon={<GitBranch size={13} />} onClick={() => selectedStash && onBranch(selectedStash)} />
+                  <IconButton tooltip="丢弃此储藏" disabled={operationRunning || !selectedStash} variant="danger" align="right" icon={<Trash2 size={13} />} onClick={() => selectedStash && onDrop(selectedStash)} />
+                </div>
+              }
+            />
+          ) : null}
+        </div>
       </section>
+      </ResizableSplit>
 
       {clearingAll && (
         <div

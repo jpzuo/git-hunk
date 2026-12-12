@@ -25,15 +25,15 @@ export function SideBySideDiff(
   );
 }
 
-const CommitGraphView = lazy(() =>
-  import("./CommitGraph").then((module) => ({ default: module.CommitGraph })),
+const CommitListView = lazy(() =>
+  import("./CommitList").then((module) => ({ default: module.CommitList })),
 );
-export function CommitGraph(
-  props: ComponentProps<typeof import("./CommitGraph").CommitGraph>,
+export function CommitList(
+  props: ComponentProps<typeof import("./CommitList").CommitList>,
 ) {
   return (
     <Suspense fallback={loading}>
-      <CommitGraphView {...props} />
+      <CommitListView {...props} />
     </Suspense>
   );
 }

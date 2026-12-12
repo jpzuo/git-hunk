@@ -58,6 +58,7 @@ export const UpdateDialog = React.memo(function UpdateDialog({
       onClick={onClose}
     >
       <div
+        role="dialog" aria-modal="true" aria-label="关于与更新"
         className="w-[460px] max-w-[92vw] rounded-[6px] border border-[#454545] bg-[#252526] p-5 text-[#cccccc] shadow-[0_12px_36px_rgba(0,0,0,0.65)]"
         onClick={(e) => e.stopPropagation()}
       >

@@ -15,6 +15,8 @@ export function buildCommands(): Command[] {
     ctx.repoPath !== null && ctx.hasChanges;
 
   const commands: Command[] = [
+    { id: "file.save", title: "File: Save (保存文件)", category: "File", paletteGroup: "files", keywords: ["保存", "save"], enabled: ctx => Boolean(ctx.canSaveFile), run: ctx => ctx.saveFile?.() },
+    { id: "file.saveAll", title: "File: Save All (保存全部)", category: "File", paletteGroup: "files", keywords: ["保存全部", "save all"], enabled: ctx => Boolean(ctx.hasDirtyDocuments), run: ctx => ctx.saveAllFiles?.() },
     ...buildFileCommands(),
     {
       id: "git.mergeBranch", paletteGroup: "branches",
@@ -717,9 +719,9 @@ export function buildCommands(): Command[] {
     },
     {
       id: "git.viewHistory", paletteGroup: "commits",
-      title: "Git: View Commit Graph (History) (查看提交历史图)",
+      title: "Git: View Commit History (查看提交历史列表)",
       category: "Git",
-      keywords: ["history", "graph", "commit graph", "提交历史", "拓扑图", "关系图"],
+      keywords: ["history", "log", "commits", "提交历史", "提交记录", "历史列表"],
       enabled: requireRepo,
       run: (ctx) => {
         ctx.showView("history");

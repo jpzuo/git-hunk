@@ -1,36 +1,13 @@
 /**
- * 提交关系图（DAG）—— VS Code Dark Modern 100% 原子化实现
+ * 提交历史列表，保留虚拟滚动、搜索和提交选择。
  */
 
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { GitMerge } from "lucide-react";
 import type { CommitRef, GraphCommit } from "../historyTypes";
 
 const ROW_HEIGHT = 30;
-const LANE_WIDTH = 14;
-const LANE_PADDING = 10;
 const OVERSCAN = 12;
-const DOT_RADIUS = 4;
-
-const LANE_COLORS = [
-  "#3794ff",
-  "#e2c08d",
-  "#73c991",
-  "#f14c4c",
-  "#c586c0",
-  "#4ec9b0",
-  "#ce9178",
-  "#ec407a",
-  "#26c6da",
-  "#8d6e63",
-];
-
-function laneColor(lane: number): string {
-  return LANE_COLORS[lane % LANE_COLORS.length];
-}
-
-function laneX(lane: number): number {
-  return LANE_PADDING + lane * LANE_WIDTH;
-}
 
 function formatTime(ts: number): string {
   const now = Date.now() / 1000;
@@ -78,7 +55,6 @@ function renderMatchHighlight(
 
 interface Props {
   commits: GraphCommit[];
-  laneCount: number;
   selectedOid: string | null;
   loading: boolean;
   hasMore: boolean;
@@ -90,9 +66,8 @@ interface Props {
   onLoadMore: () => void;
 }
 
-export const CommitGraph = memo(function CommitGraph({
+export const CommitList = memo(function CommitList({
   commits,
-  laneCount,
   selectedOid,
   loading,
   hasMore,
@@ -186,8 +161,6 @@ export const CommitGraph = memo(function CommitGraph({
     };
   }, []);
 
-  const graphWidth = Math.max(LANE_WIDTH * Math.max(laneCount, 1), 20) + LANE_PADDING * 2;
-
   if (loading && commits.length === 0) {
     return (
       <div className="flex items-center justify-center flex-1 h-full bg-[#1f1f1f] text-[#868686] text-[13px]">
@@ -210,13 +183,14 @@ export const CommitGraph = memo(function CommitGraph({
     return (
       <div className="flex flex-col items-center justify-center flex-1 h-full bg-[#1f1f1f] text-[#868686] text-[13px] gap-1">
         <p className="m-0 text-[#cccccc]">这个仓库还没有任何提交</p>
-        <p className="m-0 text-[12px] text-[#868686]">做一次提交后，这里会显示提交关系图</p>
+        <p className="m-0 text-[12px] text-[#868686]">做一次提交后，这里会显示提交记录</p>
       </div>
     );
   }
 
   return (
     <div
+      aria-label="提交历史列表"
       className="flex-1 overflow-auto min-h-0 bg-[#1f1f1f] relative select-none"
       ref={scrollRef}
       onScroll={onScroll}
@@ -228,7 +202,6 @@ export const CommitGraph = memo(function CommitGraph({
         >
           {visible.map((c) => {
             const isSelected = selectedOid === c.oid;
-            const dotLane = isSearchMode ? 0 : c.lane;
             return (
               <div
                 key={c.oid}
@@ -241,51 +214,12 @@ export const CommitGraph = memo(function CommitGraph({
                 onClick={() => onSelect(c.oid)}
                 onDoubleClick={() => onDoubleClick?.(c.oid)}
               >
-                <div className="relative h-full shrink-0" style={{ width: graphWidth }}>
-                  {!isSearchMode && (
-                    <svg width={graphWidth} height={ROW_HEIGHT} className="block absolute inset-0">
-                      {c.segments.map((seg, si) => {
-                        const x1 = laneX(seg.from_lane);
-                        const x2 = laneX(seg.to_lane);
-                        const color = laneColor(seg.from_lane);
-                        if (seg.from_lane === seg.to_lane) {
-                          return (
-                            <line
-                              key={si}
-                              x1={x1}
-                              y1={ROW_HEIGHT / 2}
-                              x2={x1}
-                              y2={ROW_HEIGHT}
-                              stroke={color}
-                              strokeWidth={1.5}
-                            />
-                          );
-                        }
-                        return (
-                          <path
-                            key={si}
-                            d={`M ${x1} ${ROW_HEIGHT / 2} C ${x1} ${ROW_HEIGHT * 0.8}, ${x2} ${ROW_HEIGHT * 0.2}, ${x2} ${ROW_HEIGHT / 2}`}
-                            stroke={color}
-                            strokeWidth={1.5}
-                            fill="none"
-                          />
-                        );
-                      })}
-                    </svg>
+                <div className="flex items-center gap-2 flex-1 min-w-0">
+                  {c.parents.length > 1 && (
+                    <span className="inline-flex shrink-0 text-[#868686]" title="合并提交" aria-label="合并提交">
+                      <GitMerge size={13} />
+                    </span>
                   )}
-                  <svg width={graphWidth} height={ROW_HEIGHT} className="block absolute inset-0">
-                    <circle
-                      cx={laneX(dotLane)}
-                      cy={ROW_HEIGHT / 2}
-                      r={c.parents.length > 1 ? DOT_RADIUS + 1 : DOT_RADIUS}
-                      fill={c.is_head ? "#ffffff" : "#1f1f1f"}
-                      stroke={laneColor(dotLane)}
-                      strokeWidth={2}
-                    />
-                  </svg>
-                </div>
-
-                <div className="flex items-center gap-2 flex-1 min-w-0 pl-2">
                   {c.refs.length > 0 && (
                     <span className="inline-flex items-center gap-1 shrink-0">
                       {c.refs.map((r, ri) => (

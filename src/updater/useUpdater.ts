@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { api } from "../api";
+import { isCancelledAction } from "../utils/actionErrors";
 import type { UpdateInfo } from "../types";
 import {
   INITIAL_DELAY_MS,
@@ -123,6 +124,7 @@ export function useUpdater(): UseUpdater {
         // macOS / Linux：安装完成后由后端主动重启；若能返回则标记为就绪。
         setStatus("ready");
       } catch (e) {
+        if (isCancelledAction(e)) { setStatus("available"); setProgress(null); return; }
         const msg = e instanceof Error ? e.message : String(e);
         setStatus("error");
         setError(msg);

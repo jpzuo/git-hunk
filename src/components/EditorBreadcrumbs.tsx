@@ -2,23 +2,28 @@
  * VS Code Dark Modern 风格的层级面包屑导航栏 (EditorBreadcrumbs)。
  */
 
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import type { EditorTab } from "../types";
+import { BreadcrumbPicker } from "./BreadcrumbPicker";
 
 interface Props {
   activeTab: EditorTab | null;
   workdir: string | null;
-  onRevealInExplorer?: (path: string) => void;
+  onOpenFile?: (path: string) => void;
   rightSlot?: React.ReactNode;
 }
 
 export const EditorBreadcrumbs = React.memo(function EditorBreadcrumbs({
   activeTab,
   workdir,
-  onRevealInExplorer,
+  onOpenFile,
   rightSlot,
 }: Props) {
+  const container = useRef<HTMLDivElement>(null);
+  const [picker, setPicker] = useState<{ path: string; anchor: HTMLButtonElement } | null>(null);
+  const navigable = activeTab?.kind === "preview" && Boolean(workdir && onOpenFile);
+  useEffect(() => { setPicker(null); }, [activeTab?.id, workdir, navigable]);
   const segments = useMemo(() => {
     if (!activeTab || !activeTab.path) return [];
 
@@ -51,26 +56,23 @@ export const EditorBreadcrumbs = React.memo(function EditorBreadcrumbs({
   }
 
   return (
-    <div className="flex items-center justify-between gap-2 min-h-[26px] px-3.5 py-0.5 bg-[#1f1f1f] text-[12px] text-[#9d9d9d] shrink-0 select-none">
+    <div ref={container} aria-label="文件路径" className="flex items-center justify-between gap-2 min-h-[26px] px-3.5 py-0.5 bg-[#1f1f1f] text-[12px] text-[#9d9d9d] shrink-0 select-none">
       <div className="flex items-center overflow-x-auto scrollbar-none min-w-0 flex-1">
         {segments.map((seg, idx) => (
           <React.Fragment key={idx}>
             {idx > 0 && (
               <ChevronRight size={12} className="mx-1 text-[#6e7681] shrink-0" strokeWidth={1.75} />
             )}
-            <span
-              className={`cursor-pointer whitespace-nowrap transition-colors hover:text-white ${
-                seg.isFile ? "text-[#cccccc] font-medium" : "text-[#9d9d9d]"
-              }`}
-              onClick={() => {
-                if (seg.fullPath && onRevealInExplorer) {
-                  onRevealInExplorer(seg.fullPath);
-                }
-              }}
+            {navigable ? <button type="button"
+              className={`cursor-pointer whitespace-nowrap rounded-[2px] transition-colors hover:bg-[#2a2d2e] hover:text-white focus-visible:outline focus-visible:outline-[#0078d4] ${seg.isFile ? "text-[#cccccc] font-medium" : "text-[#9d9d9d]"}`}
+              aria-label={`浏览 ${seg.label} 的同级目录和文件`}
+              aria-haspopup="dialog" aria-expanded={picker?.path === (seg.fullPath ?? "")}
+              title="浏览同级目录和文件"
+              onClick={event => setPicker(picker?.path === (seg.fullPath ?? "") ? null : { path: seg.fullPath ?? "", anchor: event.currentTarget })}
+            >{seg.label}</button> : <span
+              className={`cursor-default whitespace-nowrap ${seg.isFile ? "text-[#cccccc] font-medium" : "text-[#9d9d9d]"}`}
               title={seg.fullPath || seg.label}
-            >
-              {seg.label}
-            </span>
+            >{seg.label}</span>}
           </React.Fragment>
         ))}
 
@@ -86,6 +88,13 @@ export const EditorBreadcrumbs = React.memo(function EditorBreadcrumbs({
           {rightSlot}
         </div>
       )}
+      {navigable && picker && workdir && onOpenFile && <BreadcrumbPicker
+        key={JSON.stringify([workdir, activeTab.id, picker.path])}
+        workdir={workdir} selectedPath={picker.path} anchor={picker.anchor}
+        breadcrumbContainer={container.current}
+        onOpenFile={path => { setPicker(null); onOpenFile(path); }}
+        onClose={() => { setPicker(null); if (picker.anchor.isConnected) picker.anchor.focus(); }}
+      />}
     </div>
   );
 });

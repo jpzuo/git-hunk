@@ -96,6 +96,22 @@ where
     run_blocking(move || f(&path)).await
 }
 
+#[tauri::command]
+pub async fn repo_read_text_document(app: tauri::AppHandle, workspace: String, path: String) -> AppResult<crate::documents::TextDocument> {
+    run_with_workdir(app, workspace, move |root| crate::documents::read(root, &path)).await
+}
+
+#[tauri::command]
+pub async fn repo_save_text_document(app: tauri::AppHandle, workspace: String, path: String, content: String, expected_version: String, recreate: bool) -> AppResult<crate::documents::SaveResult> {
+    run_with_repo_write(app, workspace, move |repo| crate::documents::save(repo.workdir().ok_or(AppError::NoRepo)?, &path, &content, &expected_version, recreate)).await
+}
+
+#[tauri::command]
+pub fn app_quit_confirmed(app: tauri::AppHandle) {
+    app.state::<AppState>().allow_exit();
+    app.exit(0);
+}
+
 pub(crate) fn open_workspace_blocking(state: &AppState, path: String) -> AppResult<RepoStatus> {
     let repo = git::discover(&path)?;
     let canonical = repo.workdir().ok_or(AppError::NoRepo)?.canonicalize()?;

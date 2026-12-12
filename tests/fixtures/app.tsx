@@ -45,16 +45,29 @@ const remotes: RemoteInfo[] = query.has("no-remote")
 const calls: Array<{ command: string; args: Record<string, unknown> }> = [];
 const clone = <T,>(value: T): T => structuredClone(value);
 const callbacks = new Map<number, (payload: unknown) => void>();
+const eventHandlers = new Map<string, number[]>();
 let callbackId = 0;
 let revealCount = 0;
 const snapshotOids = ["1".repeat(40), "2".repeat(40)];
 let releaseSnapshot: (() => void) | undefined;
 let snapshotTreeFailed = false;
 let snapshotPreviewFailed = false;
+let breadcrumbDirectoryFailed = false;
+const documentFiles = new Map<string, string | null>();
+let documentSaveRelease: (() => void) | undefined;
+const documentVersion = (content: string | null) => content === null ? "missing" : `version:${content}`;
+function documentContent(workspace: unknown, file: unknown) {
+  const key = `${workspace}/${file}`;
+  if (!documentFiles.has(key)) documentFiles.set(key, query.has("mixed-eol") ? "\uFEFFone\r\ntwo\nlast" : query.has("documents") ? String(file).endsWith(".md") ? "# Title\n\nHello Markdown\n" : "const next = 2;\n" : query.has("breadcrumbs") ? `preview: ${file}` : query.has("reveal") ? "preview" : "const next = 2;\n");
+  return documentFiles.get(key)!;
+}
+const diskDocument = (workspace: unknown, file: unknown) => { const content = documentContent(workspace, file); return {path: String(file), content, version: documentVersion(content), exists: content !== null, read_only_reason: null}; };
 
 Object.assign(window, {
   isTauri: true,
-  __fixture: { calls, status, releaseSnapshot: () => releaseSnapshot?.() },
+  __fixture: { calls, status, releaseSnapshot: () => releaseSnapshot?.(), documentFiles, releaseDocumentSave: () => documentSaveRelease?.(),
+    changeDocument: (file: string, content: string | null, workspace = path) => documentFiles.set(`${workspace}/${file}`, content),
+    emit: (event: string, payload: unknown) => eventHandlers.get(event)?.forEach(id => callbacks.get(id)?.({event, payload, id: 1})) },
   __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: () => {} },
   __TAURI_INTERNALS__: {
     metadata: {
@@ -68,6 +81,17 @@ Object.assign(window, {
     unregisterCallback: (id: number) => callbacks.delete(id),
     invoke: async (command: string, args: Record<string, unknown> = {}) => {
       calls.push({ command, args });
+      if (command === "repo_read_text_document") return diskDocument(args.workspace, args.path);
+      if (query.has("documents") && command === "update_check") return {version: "0.3.0", current_version: "0.2.0", body: "Update", date: null};
+      if (command === "repo_save_text_document") {
+        if (query.has("save-error")) throw new Error("模拟保存失败：没有写入权限");
+        if (query.has("save-delay")) await new Promise<void>(resolve => { documentSaveRelease = resolve; });
+        const disk = diskDocument(args.workspace, args.path);
+        if (disk.version !== args.expectedVersion || (!disk.exists && !args.recreate)) return {saved: false, document: disk};
+        documentFiles.set(`${args.workspace}/${args.path}`, String(args.content));
+        status.unstaged = [{...change}];
+        return {saved: true, document: diskDocument(args.workspace, args.path)};
+      }
       if (
         command.startsWith("repo_") &&
         ![
@@ -75,15 +99,15 @@ Object.assign(window, {
           "repo_list_running_scripts",
           "repo_stop_script",
         ].includes(command) &&
-        args.workspace !== path && !(query.has("snapshot") && args.workspace === otherPath)
+        args.workspace !== path && !((query.has("snapshot") || query.has("documents")) && args.workspace === otherPath)
       )
         throw new Error(`Wrong workspace: ${command} ${JSON.stringify(args)}`);
       if (command === "repo_discover") return path;
-      if (query.has("snapshot") && command === "workspace_activate") {
+      if ((query.has("snapshot") || query.has("documents")) && command === "workspace_activate") {
         const target = String(args.path);
         return { workdir: target, repository_id: `${target}/.git`, branch: status.branch, detached: false, summary: { path: target, name: target === path ? "repo" : "other", original_name: "repo", project_name: "repo", branch: status.branch, detached: false, is_active: true, has_changes: false } };
       }
-      if (query.has("snapshot") && command === "repo_status") return { ...clone(status), workdir: args.workspace };
+      if ((query.has("snapshot") || query.has("documents")) && command === "repo_status") return { ...clone(status), workdir: args.workspace };
       if (command === "workspace_activate") return {
         workdir: path, repository_id: "/fixture/repo/.git", branch: status.branch, detached: status.detached,
         summary: { path, name: "repo", original_name: "repo", project_name: "repo", branch: status.branch, detached: status.detached, is_active: true, has_changes: null },
@@ -103,7 +127,7 @@ Object.assign(window, {
             is_active: true,
             has_changes: status.staged.length + status.unstaged.length > 0,
           },
-          ...(query.has("snapshot") && query.has("two-workspaces") ? [{ path: otherPath, name: "other", branch: status.branch, detached: false, is_active: false, has_changes: false }] : []),
+          ...((query.has("snapshot") || query.has("documents")) && query.has("two-workspaces") ? [{ path: otherPath, name: "other", branch: status.branch, detached: false, is_active: false, has_changes: false }] : []),
         ];
       if (command === "repo_remotes") return clone(remotes);
       if (command === "repo_remote_options") return {
@@ -203,11 +227,11 @@ Object.assign(window, {
       }
       if (command === "repo_workdir_file_pair" || (query.has("snapshot") && command === "repo_commit_file_pair"))
         return {
-          path: "file.ts",
+          path: String(args.path),
           old_path: null,
           status: "modified",
           old_content: "const old = 1;\n",
-          new_content: "const next = 2;\n",
+          new_content: command === "repo_workdir_file_pair" ? documentContent(args.workspace, args.path) ?? "" : "const next = 2;\n",
           old_exists: true,
           new_exists: true,
           binary: false,
@@ -246,13 +270,22 @@ Object.assign(window, {
             },
           ],
         };
+      if (query.has("documents") && command === "repo_read_dir") return ["file.ts", "second.txt", "README.md"].map(name => ({name, path: name, is_dir: false, is_markdown: name.endsWith(".md"), is_image: false, size: 20}));
       if (query.has("reveal") && command === "repo_read_dir") {
+        if (query.has("breadcrumbs")) {
+          const entry = (name: string, parent = "", is_dir = false) => ({ name, path: parent ? `${parent}/${name}` : name, is_dir, is_markdown: false, is_image: false, size: 7 });
+          if (args.path === "其他目录" && query.has("directory-error") && !breadcrumbDirectoryFailed) { breadcrumbDirectoryFailed = true; throw new Error("directory temporarily unavailable"); }
+          if (!args.path) return [entry("目录 #1", "", true), entry("其他目录", "", true), entry("root.txt")];
+          if (args.path === "目录 #1") return [entry("测试 文件.txt", "目录 #1"), entry("同级.txt", "目录 #1"), entry("子目录", "目录 #1", true)];
+          if (args.path === "目录 #1/子目录") return [entry("nested.txt", "目录 #1/子目录")];
+          return [];
+        }
         return args.path
           ? [{ name: "测试 文件.txt", path: "目录 #1/测试 文件.txt", is_dir: false, is_markdown: false, is_image: false, size: 7 }]
           : [{ name: "目录 #1", path: "目录 #1", is_dir: true, is_markdown: false, is_image: false, size: 0 }];
       }
       if (query.has("reveal") && command === "repo_read_file") return {
-        path: args.path, name: "测试 文件.txt", text_content: "preview", is_binary: false, is_image: false, is_markdown: false, size: 7, line_count: 1, mime_type: null, base64_content: null,
+        path: args.path, name: String(args.path).split("/").pop(), text_content: query.has("breadcrumbs") ? `preview: ${args.path}` : "preview", is_binary: false, is_image: false, is_markdown: false, size: 7, line_count: 1, mime_type: null, base64_content: null,
       };
       if (query.has("reveal") && command === "system_reveal_in_explorer") {
         if (revealCount++ > 0) throw new Error("无法在文件管理器中显示文件：文件不存在");
@@ -316,7 +349,9 @@ Object.assign(window, {
       )
         return [];
       if (command === "plugin:app|version") return "0.2.0";
-      if (command === "plugin:event|listen") return 1;
+      if (command === "plugin:event|listen") {
+        const event = String(args.event); eventHandlers.set(event, [...(eventHandlers.get(event) ?? []), Number(args.handler)]); return Number(args.handler);
+      }
       if (command === "window_is_maximized") return false;
       if (command === "plugin:dialog|message")
         return query.has("decline") ? "取消" : "确认执行";

@@ -1,5 +1,26 @@
 @import "tailwindcss";
 
+.panel-separator {
+  position: relative;
+  background: #181818;
+  touch-action: none;
+  user-select: none;
+}
+.panel-separator::after {
+  content: "";
+  position: absolute;
+  background: #2b2b2b;
+  pointer-events: none;
+}
+.panel-separator[aria-orientation="vertical"] { cursor: col-resize; }
+.panel-separator[aria-orientation="vertical"]::after { inset: 0 2px; }
+.panel-separator[aria-orientation="horizontal"] { cursor: row-resize; }
+.panel-separator[aria-orientation="horizontal"]::after { inset: 2px 0; }
+.panel-separator:hover::after,
+.panel-separator:focus-visible::after,
+.panel-separator[data-separator="active"]::after { background: #0078d4; }
+.panel-separator:focus-visible { outline: 1px solid #0078d4; outline-offset: -1px; }
+
 @theme {
   /* VS Code Dark Modern 100% 复刻色彩系统 */
   --color-vsc-titlebar: #181818;

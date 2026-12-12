@@ -13,6 +13,10 @@ import { confirmGitCommand } from "./confirmation";
 import { recentCommandIds, recordCommandUse } from "./mru";
 
 export interface CommandContext {
+  canSaveFile?: boolean;
+  hasDirtyDocuments?: boolean;
+  saveFile?: () => Promise<void>;
+  saveAllFiles?: () => Promise<void>;
   /** 当前打开的仓库（未打开时为 null）。 */
   repoPath: string | null;
   status?: RepoStatus | null;

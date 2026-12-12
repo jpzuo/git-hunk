@@ -108,7 +108,7 @@ test("category browsing supports global and scoped search without losing selecti
   await categories.getByRole("button", { name: "提交与历史", exact: true }).click();
   await expect(dialog.getByRole("listbox").getByRole("option").first()).toContainText("提交已暂存");
   await palette(page).fill("");
-  await expect(dialog.getByRole("listbox").getByRole("option", { name: /查看提交历史图/ })).toBeVisible();
+  await expect(dialog.getByRole("listbox").getByRole("option", { name: /查看提交历史列表/ })).toBeVisible();
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "命令面板 Ctrl+Shift+P", exact: true }).click();
   await expect(categories.getByRole("button", { name: "最近使用", exact: true })).toHaveAttribute("aria-current", "true");
@@ -152,7 +152,7 @@ test("recent history appears on the next open after a successful command", async
   await expect(dialog).toHaveCount(0);
   await page.getByRole("button", { name: "命令面板 Ctrl+Shift+P", exact: true }).click();
   await expect(dialog.getByRole("listbox").getByRole("option")).toHaveCount(1);
-  await expect(dialog.getByRole("listbox").getByRole("option").first()).toContainText("查看提交历史图");
+  await expect(dialog.getByRole("listbox").getByRole("option").first()).toContainText("查看提交历史列表");
   await expect(dialog.getByText("常用命令", { exact: true })).toHaveCount(0);
 });
 

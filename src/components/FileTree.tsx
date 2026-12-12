@@ -2,7 +2,7 @@
  * 变更文件树（VS Code Dark Modern 100% 原子化实现）。
  */
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { ChevronRight, ChevronDown } from "lucide-react";
 import type { ChangedFile, FileStatus } from "../types";
 
@@ -224,9 +224,11 @@ interface Props {
   selectedPath: string | null;
   onSelectFile: (path: string) => void;
   title?: string;
+  /** 自定义标题栏操作，替代增删行数统计。 */
+  headerActions?: ReactNode;
 }
 
-export function FileTree({ files, selectedPath, onSelectFile, title }: Props) {
+export function FileTree({ files, selectedPath, onSelectFile, title, headerActions }: Props) {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
 
   const tree = useMemo(() => buildFileTree(files), [files]);
@@ -246,14 +248,14 @@ export function FileTree({ files, selectedPath, onSelectFile, title }: Props) {
   return (
     <div className="flex flex-col h-full min-h-0 bg-[#181818]">
       <div className="flex items-center gap-2 px-3 py-1.5 border-b border-[#2b2b2b] shrink-0 text-[11px] text-[#9d9d9d] uppercase tracking-wider">
-        <span className="flex-1 font-semibold">{title ?? "文件变更"}</span>
-        <span className="bg-[#313131] rounded-full px-1.5 py-0.5 text-[10px] leading-none text-[#cccccc] font-semibold">
+        <span className="min-w-0 flex-1 truncate font-semibold">{title ?? "文件变更"}</span>
+        <span className="shrink-0 bg-[#313131] rounded-full px-1.5 py-0.5 text-[10px] leading-none text-[#cccccc] font-semibold">
           {files.length}
         </span>
-        <span className="flex items-center gap-1.5 font-mono text-[11px] normal-case">
+        {headerActions ?? <span className="flex items-center gap-1.5 font-mono text-[11px] normal-case">
           {totalAdd > 0 && <span className="text-[#73c991]">+{totalAdd}</span>}
           {totalDel > 0 && <span className="text-[#c74e39]">-{totalDel}</span>}
-        </span>
+        </span>}
       </div>
       <div className="flex-1 overflow-auto min-h-0 py-1">
         {tree.length === 0 && (

@@ -22,6 +22,8 @@ export interface Keybinding {
 }
 
 export const keybindings: Keybinding[] = [
+  { id: "file.save", keys: ["ctrl+s"] },
+  { id: "file.saveAll", keys: ["ctrl+shift+s"] },
   { id: "git.checkout", keys: ["ctrl+b"] },
   { id: "git.revealInSideBar", keys: ["ctrl+shift+g"] },
   { id: "view.searchFiles", keys: ["ctrl+shift+f"] },

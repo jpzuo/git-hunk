@@ -4,6 +4,10 @@ import { beginGitOperation, gitWriteCommands, registerRepositoryIdentity } from 
 import { WorkspaceSession } from "./utils/workspaceIdentity";
 import { StaleWorkspaceError, isCancelledAction } from "./utils/actionErrors";
 import { invoke, Channel } from "@tauri-apps/api/core";
+import { documentIO } from "./documents/io";
+import { guardGitDocuments, guardDocuments } from "./documents/guards";
+import { dirtyDocuments, refreshDocuments } from "./documents/store";
+import { ActionCancelledError } from "./utils/actionErrors";
 import type {
   BranchInfo,
   CatalogItemSummary,
@@ -94,6 +98,10 @@ export function createApi(workspace: string | null) {
     ].includes(cmd);
     const sequence = transition ? ++transitionSequence : 0;
     if (scoped && !isCurrent()) throw new StaleWorkspaceError();
+    const documentGuard = scoped && workspace ? guardGitDocuments(workspace, cmd, args) : undefined;
+    if (documentGuard) await documentGuard;
+    if (scoped && !isCurrent()) throw new StaleWorkspaceError();
+    if (cmd === "update_install" && !await guardDocuments(dirtyDocuments(), "安装更新前保存所有工作区的修改？")) throw new ActionCancelledError();
     const finishOperation = scoped && workspace && gitWriteCommands.has(cmd)
       ? beginGitOperation(workspace) : undefined;
     if (finishOperation) writeEpoch++;
@@ -130,11 +138,14 @@ export function createApi(workspace: string | null) {
     } finally {
       if (finishOperation) writeEpoch++;
       finishOperation?.();
+      if (finishOperation && workspace) void refreshDocuments(workspace);
     }
   }
 
   return {
     isCurrent,
+    readTextDocument: (path: string) => documentIO.read(workspace!, path),
+    saveTextDocument: (path: string, content: string, expectedVersion: string, recreate = false) => documentIO.save(workspace!, path, content, expectedVersion, recreate),
     captureNavigation: () => {
       const sequence = transitionSequence;
       return () => sequence === transitionSequence && isCurrent();

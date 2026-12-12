@@ -13,7 +13,7 @@ import {
   File,
   Copy,
   FolderOpen,
-  GitGraph,
+  History,
   GitMerge,
 } from "lucide-react";
 import { IconButton } from "./IconButton";
@@ -22,13 +22,13 @@ import type { EditorTab, FileStatus } from "../types";
 interface Props {
   tabs: EditorTab[];
   activeTabId: string | null;
-  showGraphAction?: boolean;
+  showHistoryAction?: boolean;
   onSelectTab: (id: string) => void;
   onCloseTab: (id: string) => void;
   onCloseOtherTabs?: (id: string) => void;
   onCloseTabsToRight?: (id: string) => void;
   onCloseAllTabs?: () => void;
-  onShowGraph?: () => void;
+  onShowHistory?: () => void;
   onCopyPath?: (path: string) => void;
   onRevealInExplorer?: (path: string) => void;
 }
@@ -70,13 +70,13 @@ function renderTabIcon(tab: EditorTab) {
 export const EditorTabBar = React.memo(function EditorTabBar({
   tabs,
   activeTabId,
-  showGraphAction = false,
+  showHistoryAction = false,
   onSelectTab,
   onCloseTab,
   onCloseOtherTabs,
   onCloseTabsToRight,
   onCloseAllTabs,
-  onShowGraph,
+  onShowHistory,
   onCopyPath,
   onRevealInExplorer,
 }: Props) {
@@ -204,6 +204,7 @@ export const EditorTabBar = React.memo(function EditorTabBar({
                 </span>
               )}
 
+              {tab.isDirty && <span className="ml-2 h-2 w-2 shrink-0 rounded-full bg-[#cccccc]" title="未保存修改" aria-label="未保存修改"/>}
               {tab.isReadOnly && (
                 <span
                   className={`inline-flex items-center ml-1.5 shrink-0 ${
@@ -233,13 +234,13 @@ export const EditorTabBar = React.memo(function EditorTabBar({
         })}
       </div>
 
-      {(showGraphAction || tabs.length > 1) && (
+      {(showHistoryAction || tabs.length > 1) && (
         <div className="flex items-center gap-0.5 px-1.5 border-l border-[#2b2b2b] bg-[#181818] shrink-0">
-          {showGraphAction && onShowGraph && (
+          {showHistoryAction && onShowHistory && (
             <IconButton
-              tooltip="回到提交历史图"
-              icon={<GitGraph size={13} />}
-              onClick={onShowGraph}
+              tooltip="回到提交历史列表"
+              icon={<History size={13} />}
+              onClick={onShowHistory}
             />
           )}
           {tabs.length > 1 && onCloseAllTabs && (

@@ -9,6 +9,7 @@
 
 mod catalog;
 mod commands;
+mod documents;
 mod content_search;
 mod search_session;
 mod error;
@@ -57,7 +58,7 @@ mod startup_tests;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 
@@ -79,7 +80,6 @@ fn restore_main_window(app: &tauri::AppHandle) {
 pub fn run() {
     let startup_started = std::time::Instant::now();
     let is_quitting = Arc::new(AtomicBool::new(false));
-    let quitting_for_tray = Arc::clone(&is_quitting);
     let quitting_for_window = Arc::clone(&is_quitting);
     let quitting_for_run = is_quitting;
 
@@ -125,11 +125,8 @@ pub fn run() {
                 .on_menu_event(move |app_handle, event| match event.id().as_ref() {
                     "tray_show" => restore_main_window(app_handle),
                     "tray_quit" => {
-                        quitting_for_tray.store(true, Ordering::SeqCst);
-                        if let Some(state) = app_handle.try_state::<AppState>() {
-                            state.stop_all_scripts();
-                        }
-                        app_handle.exit(0);
+                        restore_main_window(app_handle);
+                        let _ = app_handle.emit("app://quit-requested", ());
                     }
                     _ => {}
                 })
@@ -288,6 +285,9 @@ pub fn run() {
             commands::repo_read_dir,
             commands::repo_search_files,
             commands::repo_read_file,
+            commands::repo_read_text_document,
+            commands::repo_save_text_document,
+            commands::app_quit_confirmed,
             commands::repo_search_content_start,
             commands::repo_search_content_files,
             commands::repo_search_content_matches,

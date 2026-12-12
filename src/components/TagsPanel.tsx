@@ -174,7 +174,7 @@ export const TagsPanel = memo(function TagsPanel({
           {onSelectCommit && tag.target_oid && (
             <IconButton
               size="xs"
-              tooltip="在提交历史图中定位并查看该提交"
+              tooltip="在提交历史中查看该提交"
               icon={<GitCommitHorizontal size={12} strokeWidth={1.75} />}
               onClick={() => onSelectCommit(tag.target_oid)}
             />

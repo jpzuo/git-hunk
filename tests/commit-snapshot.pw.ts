@@ -24,10 +24,11 @@ test("snapshot is opt-in, browses unchanged historical files and preserves immut
   const tree = page.getByLabel("项目快照目录", { exact: true });
   await expect(tree.getByText(".hidden", { exact: true })).toBeVisible();
   await expect(page.getByText("snapshot commit 1", { exact: true })).toBeVisible();
-  await expect(diff).toBeVisible();
+  await expect(diff).toHaveCount(0);
   await tree.getByRole("button", { name: "src", exact: true }).click();
   await tree.getByTitle("src/unchanged.ts", { exact: true }).click();
   await expect(page.getByText("historical version 1 — src/unchanged.ts", { exact: true })).toBeVisible();
+  await expect(diff).toBeVisible();
   await expect(page.getByRole("button", { name: "外部打开", exact: true })).toHaveCount(0);
   const tab1 = page.locator(`[data-tab-id="commit-preview:${first}:src/unchanged.ts"]`);
   await tab1.click({ button: "right" });
@@ -36,7 +37,7 @@ test("snapshot is opt-in, browses unchanged historical files and preserves immut
   await page.getByRole("button", { name: "返回本次变更", exact: true }).click();
   await expect(page.getByText("本提交变更", { exact: true })).toBeVisible();
   await expect(page.getByText("snapshot commit 1", { exact: true })).toBeVisible();
-  await expect(tab1).toBeVisible();
+  await expect(tab1).toHaveCount(0);
   await page.getByRole("button", { name: "项目快照", exact: true }).click();
   await expect(tree.getByTitle("src/unchanged.ts", { exact: true })).toBeVisible();
   expect(await calls(page, "repo_commit_tree")).toHaveLength(2);
@@ -52,6 +53,30 @@ test("snapshot is opt-in, browses unchanged historical files and preserves immut
   expect(await calls(page, "repo_read_file")).toHaveLength(0);
   expect(await calls(page, "repo_branch_checkout")).toHaveLength(0);
   expect(errors).toEqual([]);
+});
+
+test("returning to history closes the current file and removes the tab strip without closing other files", async ({ page }) => {
+  await openHistory(page);
+  const sidebar = page.locator("aside");
+  await sidebar.getByText("file.ts", { exact: true }).click();
+  const diff = page.locator(`[data-tab-id="commit:${first}:file.ts"]`);
+  await expect(diff).toBeVisible();
+  await page.getByRole("button", { name: "项目快照", exact: true }).click();
+  await page.getByLabel("项目快照目录", { exact: true }).getByTitle("deleted.txt", { exact: true }).click();
+  const preview = page.locator(`[data-tab-id="commit-preview:${first}:deleted.txt"]`);
+  await expect(preview).toBeVisible();
+  await expect(diff).toBeVisible();
+  await page.getByRole("button", { name: "回到提交历史列表", exact: true }).click();
+  await expect(page.getByLabel("提交历史列表", { exact: true })).toBeVisible();
+  await expect(page.locator("[data-tab-id]")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "复制完整提交 ID", exact: true })).toHaveText("1111111");
+  await page.getByRole("button", { name: "返回本次变更", exact: true }).click();
+  await sidebar.getByText("file.ts", { exact: true }).click();
+  await expect(diff).toBeVisible();
+  await expect(preview).toHaveCount(0);
+  await page.getByRole("button", { name: "回到提交历史列表", exact: true }).click();
+  await expect(page.getByLabel("提交历史列表", { exact: true })).toBeVisible();
+  await expect(page.locator("[data-tab-id]")).toHaveCount(0);
 });
 
 test("commit metadata copies full values and reports clipboard errors", async ({ page, context }) => {

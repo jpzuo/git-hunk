@@ -13,6 +13,7 @@ import { EditorBreadcrumbs } from "./EditorBreadcrumbs";
 import { FindWidget } from "./FindWidget";
 import { registerFindHandler } from "../utils/findBridge";
 import { IconButton } from "./IconButton";
+import { EditableWorkdirDiff } from "./EditableWorkdirDiff";
 import {
   compileFindRegex,
   DEFAULT_FIND_OPTIONS,
@@ -382,11 +383,17 @@ interface Props {
   hasPrevFile?: boolean;
   hasNextFile?: boolean;
   onOpenFile?: () => void;
-  onRevealInExplorer?: (path: string) => void;
   onCopyPath?: () => void;
 }
 
-export const SideBySideDiff = React.memo(function SideBySideDiff({
+export function SideBySideDiff(props: Props) {
+  const pair = props.pair;
+  if (props.workdir && (props.area === "unstaged" || props.area === "untracked") && pair && pair.new_exists && !pair.binary && !pair.truncated && pair.status !== "conflicted") {
+    return <EditableWorkdirDiff {...props}/>;
+  }
+  return <ReadOnlyDiff {...props}/>;
+}
+const ReadOnlyDiff = React.memo(function ReadOnlyDiff({
   pair,
   loading,
   area,
@@ -406,7 +413,6 @@ export const SideBySideDiff = React.memo(function SideBySideDiff({
   hasPrevFile,
   hasNextFile,
   onOpenFile,
-  onRevealInExplorer,
   onCopyPath,
 }: Props) {
   const [copiedPath, setCopiedPath] = useState(false);
@@ -868,17 +874,6 @@ export const SideBySideDiff = React.memo(function SideBySideDiff({
           <RefreshCw size={11} className="animate-spin" />
         </span>
       )}
-      {displayPair.additions > 0 && (
-        <span className="font-mono text-[11px] font-medium text-[#73c991]">
-          +{displayPair.additions}
-        </span>
-      )}
-      {displayPair.deletions > 0 && (
-        <span className="font-mono text-[11px] font-medium text-[#c74e39] mr-1">
-          -{displayPair.deletions}
-        </span>
-      )}
-
       {(onPrevFile || onNextFile) && (
         <>
           <IconButton
@@ -907,7 +902,7 @@ export const SideBySideDiff = React.memo(function SideBySideDiff({
 
       {onOpenFile && (
         <IconButton
-          tooltip="打开文件"
+          tooltip="打开工作区文件"
           icon={<FileCode size={13} strokeWidth={1.75} />}
           onClick={onOpenFile}
         />
@@ -959,7 +954,6 @@ export const SideBySideDiff = React.memo(function SideBySideDiff({
     <EditorBreadcrumbs
       activeTab={activeTab}
       workdir={workdir}
-      onRevealInExplorer={onRevealInExplorer}
       rightSlot={<><CodeWrapButton />{actionsSlot}</>}
     />
   ) : actionsSlot ? (

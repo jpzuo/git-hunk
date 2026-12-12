@@ -37,6 +37,7 @@ import {
 import { sanitizeMarkdownHtml } from "../utils/sanitizeHtml";
 import { registerFindHandler } from "../utils/findBridge";
 import type { EditorTab, FilePreviewResult } from "../types";
+import { WorkspaceFilePage } from "./WorkspaceFilePage";
 
 const OVERSCAN = 30;
 
@@ -47,18 +48,28 @@ interface Props {
   activeTab?: EditorTab | null;
   workdir?: string | null;
   onOpenFileExternal?: (path: string) => void;
-  onRevealInExplorer?: (path: string) => void;
+  onNavigateFile?: (path: string) => void;
+  onOpenWorkdirFile?: (path: string) => void;
   onShowToast?: (kind: "info" | "error", text: string) => void;
 }
 
-export const FilePreviewPage = React.memo(function FilePreviewPage({
+export function FilePreviewPage(props: Props) {
+  const fallback = <ReadOnlyFilePreview {...props}/>;
+  return props.workdir && props.path && !props.commitOid
+    ? <WorkspaceFilePage workspace={props.workdir} path={props.path} refreshNonce={props.refreshNonce ?? 0} activeTab={props.activeTab}
+        onNavigateFile={props.onNavigateFile} onOpenFileExternal={props.onOpenFileExternal} onShowToast={props.onShowToast} fallback={fallback}/>
+    : fallback;
+}
+
+const ReadOnlyFilePreview = React.memo(function ReadOnlyFilePreview({
   path,
   commitOid,
   refreshNonce = 0,
   activeTab = null,
   workdir = null,
   onOpenFileExternal,
-  onRevealInExplorer,
+  onNavigateFile,
+  onOpenWorkdirFile,
   onShowToast,
 }: Props) {
   const api = useMemo(() => createApi(workdir), [workdir]);
@@ -426,7 +437,7 @@ export const FilePreviewPage = React.memo(function FilePreviewPage({
       <div className="flex items-center justify-center flex-1 h-full bg-[#1f1f1f] text-[#868686]">
         <div className="flex flex-col items-center max-w-[440px] px-5 py-8 text-center">
           <FileText size={48} strokeWidth={1.25} className="text-[#868686] opacity-80 mb-4" />
-          <h2 className="text-[18px] font-semibold text-[#cccccc] m-0 mb-1.5">只读预览查看器</h2>
+          <h2 className="text-[18px] font-semibold text-[#cccccc] m-0 mb-1.5">文件编辑与预览</h2>
           <p className="text-[#868686] m-0 text-[13px]">请在左侧文件目录中选择一个文件以开启预览标签页</p>
           <div className="flex flex-col gap-2.5 mt-6 text-left w-full">
             <div className="flex items-center gap-2.5 text-[12px] text-[#cccccc] px-3 py-2 bg-[#181818] border border-[#2b2b2b] rounded-[4px]">
@@ -443,7 +454,7 @@ export const FilePreviewPage = React.memo(function FilePreviewPage({
             </div>
             <div className="flex items-center gap-2.5 text-[12px] text-[#cccccc] px-3 py-2 bg-[#181818] border border-[#2b2b2b] rounded-[4px]">
               <Lock size={15} className="text-[#9d9d9d] shrink-0" />
-              <span>严格只读保障：杜绝误触篡改代码文件</span>
+              <span>文本文件支持编辑，使用 Ctrl+S 保存修改</span>
             </div>
           </div>
         </div>
@@ -461,6 +472,7 @@ export const FilePreviewPage = React.memo(function FilePreviewPage({
 
   const actionsBar = (
     <>
+      {commitOid && onOpenWorkdirFile && <IconButton tooltip="打开工作区文件" icon={<FileText size={13}/>} onClick={() => onOpenWorkdirFile(path)}/>}
       {canSearchText && <CodeWrapButton />}
       {canSearchText && (
         <IconButton
@@ -499,7 +511,7 @@ export const FilePreviewPage = React.memo(function FilePreviewPage({
       <EditorBreadcrumbs
         activeTab={breadcrumbTab}
         workdir={workdir}
-        onRevealInExplorer={commitOid ? undefined : onRevealInExplorer}
+        onOpenFile={commitOid ? undefined : onNavigateFile}
         rightSlot={actionsBar}
       />
 

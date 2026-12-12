@@ -2,17 +2,17 @@
  * git-hunk 主应用壳。
  *
  * 布局取向：**以 Git 为中心，而不是以编辑器为中心**。
- * - 默认视图是提交关系图（DAG），不是空白编辑器区
+ * - 提交历史以紧凑列表展示，点击记录查看提交详情。
  * - 左栏是带文字的功能导航（提交 / 变更 / 分支 / Stash / 标签 / 远程），
  *   不再需要用户猜图标含义
- * - 提交图在上、选中提交的详情与 diff 在下，形成「历史 → 变更 → 内容」的阅读动线
+ * - 提交列表、侧栏详情与文件预览形成「历史 → 变更 → 内容」的阅读动线。
  */
 
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import {
   FolderGit2,
-  GitGraph,
+  History,
   FileDiff,
   FolderTree,
   GitBranch,
@@ -56,11 +56,12 @@ import { GitOutputDialog } from "./components/GitOutputDialog";
 import { QuickPick } from "./components/QuickPick";
 import { GitFileActionPicker } from "./components/GitFileActionPicker";
 import { fileActionCandidates } from "./commands/fileActions";
-import { SideBySideDiff, CommitGraph, BranchQuickPick, CreateWorktreeDialog, MergeBranchDialog, PullDialog, PushDialog, RepositoriesPanel, ScriptsPanel, ScriptRunnerConsole, StashReviewPage, UpdateDialog } from "./components/DeferredPanels";
+import { SideBySideDiff, CommitList, BranchQuickPick, CreateWorktreeDialog, MergeBranchDialog, PullDialog, PushDialog, RepositoriesPanel, ScriptsPanel, ScriptRunnerConsole, StashReviewPage, UpdateDialog } from "./components/DeferredPanels";
 import { gitCommandAvailability } from "./commands/availability";
 import { SourceControlPanel } from "./components/SourceControlPanel";
 import { IconButton } from "./components/IconButton";
 import { StashPanel } from "./components/StashPanel";
+import { ResizableSplit } from "./components/ResizableSplit";
 import { TagManagerDialog } from "./components/TagManagerDialog";
 import { WorkspaceTabs } from "./components/WorkspaceTabs";
 import { WindowControls } from "./components/WindowControls";
@@ -71,6 +72,11 @@ import {
   type GlobalSearchState,
 } from "./components/GlobalSearchPanel";
 import { FilePreviewPage } from "./components/DeferredFilePreview";
+import { DocumentQuestionDialog } from "./components/DocumentQuestionDialog";
+import { dirtyDocuments, documentKey, documentRevision, forgetWorkspace, getDocument, refreshDocuments, saveAllDocuments, saveDocument, subscribeDocuments } from "./documents/store";
+import { guardDocuments } from "./documents/guards";
+import { useTauriEvent } from "./hooks/useTauriEvent";
+import { invoke } from "@tauri-apps/api/core";
 import { EditorTabBar } from "./components/EditorTabBar";
 import { UpdateBanner } from "./components/UpdateBanner";
 import { useUpdater } from "./updater/useUpdater";
@@ -166,7 +172,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: "files", label: "文件目录", icon: <FolderTree size={18} strokeWidth={1.75} />, ready: true },
   { id: "search", label: "搜索 (Ctrl+Shift+F)", icon: <Search size={18} strokeWidth={1.75} />, ready: true },
   { id: "changes", label: "工作区", icon: <FileDiff size={18} strokeWidth={1.75} />, ready: true },
-  { id: "history", label: "提交历史", icon: <GitGraph size={18} strokeWidth={1.75} />, ready: true },
+  { id: "history", label: "提交历史", icon: <History size={18} strokeWidth={1.75} />, ready: true },
   { id: "stash", label: "Stash", icon: <Archive size={18} strokeWidth={1.75} />, ready: true },
   { id: "scripts", label: "脚本", icon: <Play size={18} strokeWidth={1.75} />, ready: true },
 ];
@@ -250,7 +256,6 @@ export default function App() {
 
   // ---------------- 提交历史 ----------------
   const [commits, setCommits] = useState<GraphCommit[]>([]);
-  const [laneCount, setLaneCount] = useState(1);
   const [hasMore, setHasMore] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [selectedOid, setSelectedOid] = useState<string | null>(null);
@@ -292,7 +297,6 @@ export default function App() {
   const conflictRequest = useRef(0);
   const commitDetailRequest = useRef(0);
   const stashDetailRequest = useRef(0);
-  const stashPairRequest = useRef(0);
   const statusRequest = useRef(0);
 
   // ---------------- 文件目录预览 & 全局搜索 ----------------
@@ -305,6 +309,18 @@ export default function App() {
 
   // ---------------- 全局多标签页系统 (VS Code 风格) ----------------
   const [tabs, setTabs] = useState<EditorTab[]>([]);
+  const documentsVersion = useSyncExternalStore(subscribeDocuments, documentRevision);
+  const tabDocuments = useRef({ tabs, workspace: status?.workdir ?? null });
+  tabDocuments.current = { tabs, workspace: status?.workdir ?? null };
+  const guardClosingTabs = useCallback(async (ids: string[]) => {
+    const {tabs: current, workspace} = tabDocuments.current;
+    if (!workspace) return true;
+    const editable = (tab: EditorTab) => tab.kind === "preview" || (tab.kind === "workdir-diff" && tab.workdirArea !== "staged");
+    const remaining = new Set(current.filter(tab => !ids.includes(tab.id) && editable(tab)).map(tab => documentKey(workspace, tab.path)));
+    const closing = new Set(current.filter(tab => ids.includes(tab.id) && editable(tab)).map(tab => documentKey(workspace, tab.path)));
+    try { return await guardDocuments(dirtyDocuments(workspace).filter(doc => closing.has(doc.key) && !remaining.has(doc.key))); }
+    catch (cause) { showToast("error", String(cause)); return false; }
+  }, [showToast]);
   const [activeTabId, setActiveTabId] = useState<string | null>(null);
   const [tabPairs, setTabPairs] = useState<Record<string, FilePair>>({});
   const [tabLoadingMap, setTabLoadingMap] = useState<Record<string, boolean>>({});
@@ -328,9 +344,6 @@ export default function App() {
   const [stashDetail, setStashDetail] = useState<CommitDetail | null>(null);
   const [stashDetailLoading, setStashDetailLoading] = useState(false);
   const [stashDetailError, setStashDetailError] = useState<string | null>(null);
-  const [stashPair, setStashPair] = useState<FilePair | null>(null);
-  const [stashPairLoading, setStashPairLoading] = useState(false);
-  const [stashPairError, setStashPairError] = useState<string | null>(null);
   const [selectedStashFile, setSelectedStashFile] = useState<string | null>(null);
   const [branchingStash, setBranchingStash] = useState<StashInfo | null>(null);
   const [stashBranchInput, setStashBranchInput] = useState("");
@@ -460,9 +473,6 @@ export default function App() {
           return null;
         }
         setCommits((prev) => (append ? [...prev, ...page.commits] : page.commits));
-        setLaneCount((prev) =>
-          append ? Math.max(prev, page.lane_count) : page.lane_count,
-        );
         setHasMore(page.has_more);
         return page;
       } catch (e) {
@@ -566,63 +576,56 @@ export default function App() {
   );
 
   const loadStashFilePair = useCallback(
-    async (oid: string, path: string, tabId?: string) => {
-      const request = tabId
-        ? (tabPairReqRef.current.get(tabId) ?? 0) + 1
-        : ++stashPairRequest.current;
-      const isCurrent = () => api.isCurrent() && (tabId
-        ? tabPairReqRef.current.get(tabId) === request
-        : stashPairRequest.current === request);
-      if (tabId) {
-        tabPairReqRef.current.set(tabId, request);
-        setTabLoadingMap((prev) => ({ ...prev, [tabId]: true }));
-      } else {
-        setStashPairLoading(true);
-        setStashPairError(null);
-        setSelectedStashFile(path);
-        setStashPair(null);
-      }
+    async (oid: string, path: string, tabId: string) => {
+      const request = (tabPairReqRef.current.get(tabId) ?? 0) + 1;
+      const isCurrent = () => api.isCurrent() && tabPairReqRef.current.get(tabId) === request;
+      tabPairReqRef.current.set(tabId, request);
+      setTabLoadingMap((prev) => ({ ...prev, [tabId]: true }));
       try {
         const p = await api.commitFilePair(oid, path);
         if (!isCurrent()) return;
-        if (tabId) putBoundedTabPair(tabId, p, tabs);
-        else setStashPair(p);
+        putBoundedTabPair(tabId, p, tabs);
       } catch (e) {
         if (!isCurrent()) return;
         handleError(e);
-        if (!tabId) {
-          setStashPair(null);
-          setStashPairError(e instanceof Error ? e.message : String(e));
-        }
       } finally {
-        if (isCurrent()) {
-          if (tabId) setTabLoadingMap((prev) => ({ ...prev, [tabId]: false }));
-          else setStashPairLoading(false);
-        }
+        if (isCurrent()) setTabLoadingMap((prev) => ({ ...prev, [tabId]: false }));
       }
     },
     [api, handleError, putBoundedTabPair, tabs],
   );
 
+  const openStashDiffTab = useCallback(
+    (stash: StashInfo, path: string, fileStatus?: FileStatus) => {
+      const id = `stash:${stash.oid}:${path}`;
+      setTabs(previous => previous.some(tab => tab.id === id) ? previous : [...previous, {
+        id, kind: "stash-diff", title: path.split("/").pop() ?? path,
+        subtitle: `(储藏 · ${stash.oid.slice(0, 7)})`, path,
+        stashOid: stash.oid, stashIndex: stash.index, isReadOnly: true,
+        statusKind: fileStatus, statusLabel: fileStatus ? STATUS_LABEL[fileStatus] : undefined,
+      }]);
+      setSelectedStashFile(path);
+      setActiveTabId(id);
+      if (!tabPairs[id] && !tabLoadingMap[id]) void loadStashFilePair(stash.oid, path, id);
+    },
+    [loadStashFilePair, tabPairs, tabLoadingMap],
+  );
+
   const loadStashDetail = useCallback(
-    async (s: StashInfo) => {
+    async (s: StashInfo, openFirstFile = true) => {
       const request = ++stashDetailRequest.current;
-      stashPairRequest.current++;
       setSelectedStash(s);
       setStashDetailLoading(true);
       setStashDetailError(null);
-      setStashPairError(null);
       setStashDetail(null);
       setSelectedStashFile(null);
-      setStashPair(null);
-      setStashPairLoading(false);
       try {
         const d = await api.commitDetail(s.oid);
         if (!api.isCurrent() || request !== stashDetailRequest.current) return;
         setStashDetail(d);
         const first = d.files[0];
-        if (first) {
-          void loadStashFilePair(s.oid, first.path);
+        if (openFirstFile && first) {
+          openStashDiffTab(s, first.path, first.status);
         }
       } catch (e) {
         if (!api.isCurrent() || request !== stashDetailRequest.current) return;
@@ -633,7 +636,7 @@ export default function App() {
         if (api.isCurrent() && request === stashDetailRequest.current) setStashDetailLoading(false);
       }
     },
-    [api, handleError, loadStashFilePair],
+    [api, handleError, openStashDiffTab],
   );
 
   const openWorkdirDiff = useCallback(
@@ -853,7 +856,8 @@ export default function App() {
     }
   }, [status?.workdir, commits, reviewingOid, loadCommitDetail]);
 
-  const closeTab = useCallback(async (id: string) => {
+  const closeTab = useCallback(async (id: string, returnToHistory = false) => {
+    if (!await guardClosingTabs([id])) return;
     if (id === "conflict-workspace" && !await conflictCloseGuard.current()) return;
     if (id === "conflict-workspace") setConflictWorkspaceOpen(false);
     setTabs((prev) => {
@@ -861,6 +865,7 @@ export default function App() {
       if (idx === -1) return prev;
       const next = prev.filter((t) => t.id !== id);
       setActiveTabId((currentActive) => {
+        if (returnToHistory) return null;
         if (currentActive !== id) return currentActive;
         const nextActive = next[idx] || next[idx - 1] || null;
         return nextActive ? nextActive.id : null;
@@ -873,18 +878,20 @@ export default function App() {
       delete copy[id];
       return copy;
     });
-  }, []);
+  }, [guardClosingTabs]);
 
   const closeOtherTabs = useCallback(async (id: string) => {
+    if (!await guardClosingTabs(tabDocuments.current.tabs.filter(tab => tab.id !== id).map(tab => tab.id))) return;
     if (id !== "conflict-workspace" && !await conflictCloseGuard.current()) return;
     if (id !== "conflict-workspace") setConflictWorkspaceOpen(false);
     setTabs((prev) => prev.filter((t) => t.id === id));
     setActiveTabId(id);
     setTabPairs((prev) => (prev[id] ? { [id]: prev[id] } : {}));
-  }, []);
+  }, [guardClosingTabs]);
 
   const closeTabsToRight = useCallback(async (id: string) => {
     const index = tabs.findIndex(tab => tab.id === id);
+    if (!await guardClosingTabs(tabs.slice(index + 1).map(tab => tab.id))) return;
     const removesConflict = tabs.slice(index + 1).some(tab => tab.kind === "conflict-workspace");
     if (removesConflict && !await conflictCloseGuard.current()) return;
     if (removesConflict) setConflictWorkspaceOpen(false);
@@ -898,16 +905,17 @@ export default function App() {
       });
       return next;
     });
-  }, [tabs]);
+  }, [tabs, guardClosingTabs]);
 
   const closeAllTabs = useCallback(async () => {
+    if (!await guardClosingTabs(tabDocuments.current.tabs.map(tab => tab.id))) return;
     if (!await conflictCloseGuard.current()) return;
     setConflictWorkspaceOpen(false);
     setTabs([]);
     setActiveTabId(null);
     setTabPairs({});
     setTabLoadingMap({});
-  }, []);
+  }, [guardClosingTabs]);
 
   // 监听激活标签切换并同步加载数据（若命中缓存则直接展示并在必要时静默刷新工作区对比）
   useEffect(() => {
@@ -922,7 +930,7 @@ export default function App() {
         void loadFilePair(activeTab.commitOid, activeTab.path, activeTab.id);
       }
     } else if (activeTab.kind === "stash-diff" && activeTab.stashOid) {
-      if (!tabPairs[activeTab.id]) {
+      if (!tabPairs[activeTab.id] && !tabLoadingMap[activeTab.id]) {
         void loadStashFilePair(activeTab.stashOid, activeTab.path, activeTab.id);
       }
     }
@@ -969,10 +977,8 @@ export default function App() {
       setSnapshotOid(null);
       commitDetailRequest.current++;
       stashDetailRequest.current++;
-      stashPairRequest.current++;
       statusRequest.current++;
       setStashDetailError(null);
-      setStashPairError(null);
       setConflictWorkspaceOpen(false);
       conflictCloseGuard.current = async () => true;
       conflictLoadedFor.current = null;
@@ -995,8 +1001,6 @@ export default function App() {
       setStashDetail(null);
       setStashDetailLoading(false);
       setSelectedStashFile(null);
-      setStashPair(null);
-      setStashPairLoading(false);
       setTags([]);
       setScriptGroups([]);
       setCommits([]);
@@ -1116,6 +1120,7 @@ export default function App() {
   }, [api, status?.workdir, startup.stop, saveCurrentWorkspaceState, setWorkspaces, adoptWorkspace, replaceWorkspaceLabels, handleError]);
 
   const closeWorkspace = useCallback(async (path: string) => {
+    try { if (!await guardDocuments(dirtyDocuments(path))) return; } catch (cause) { handleError(cause); return; }
     const entry = workspacesRef.current.find(item => sameWorkspace(item.path, path));
     const isActive = !!activePathRef.current && sameWorkspace(path, activePathRef.current);
     const isStarting = startup.restoring && !!startup.attempting && sameWorkspace(path, startup.attempting);
@@ -1142,6 +1147,7 @@ export default function App() {
         }
       }
       setWorkspaces(await api.listWorkspaces());
+      forgetWorkspace(path);
     } catch (error) { handleError(error); }
   }, [api, startup.restoring, startup.attempting, startup.stop, startup.session.active, replaceWorkspaceLabels, persistWorkspaces, restoreWorkspaceState, setStatus, adoptWorkspace, setWorkspaces, handleError]);
 
@@ -1160,10 +1166,12 @@ export default function App() {
   }, [api, startup.stop, saveCurrentWorkspaceState, adoptWorkspace, handleError]);
 
   const closeOtherWorkspaces = useCallback(async (keepPath: string) => {
+    try { if (!await guardDocuments(dirtyDocuments().filter(doc => !sameWorkspace(doc.workspace, keepPath)))) return; } catch (cause) { handleError(cause); return; }
     startup.stop(); activationRequest.current++;
     const toClose = workspacesRef.current.filter(item => !sameWorkspace(item.path, keepPath));
     replaceWorkspaceLabels(workspacesRef.current.filter(item => sameWorkspace(item.path, keepPath)));
     for (const ws of toClose) {
+      forgetWorkspace(ws.path);
       workspaceCacheRef.current.delete(ws.path);
       if (ws.restore_state === "ready" || ws.restore_state === "opening" || (startup.attempting && sameWorkspace(ws.path, startup.attempting))) await api.closeWorkspace(ws.path);
     }
@@ -1198,7 +1206,9 @@ export default function App() {
   const onRemoveCatalogRepo = useCallback(
     async (path: string, deleteDiskFiles: boolean) => {
       try {
+        if (!await guardDocuments(dirtyDocuments(path))) return;
         await api.removeCatalogRepo(path, deleteDiskFiles);
+        forgetWorkspace(path);
         replaceWorkspaceLabels(workspacesRef.current.filter(item => !sameWorkspace(item.path, path)));
         await loadCatalog();
         const list = await api.listWorkspaces();
@@ -1360,6 +1370,11 @@ export default function App() {
             continue;
           }
           const found = findEntry(tab.path, tab.workdirArea);
+          if (st.workdir && getDocument(st.workdir, tab.path)?.dirty && tab.workdirArea !== "staged") {
+            updatedTabs.push(tab);
+            remappedIds.set(tab.id, tab.id);
+            continue;
+          }
           if (!found) continue;
           const newId = `workdir:${found.area}:${tab.path}`;
           if (updatedTabs.some((t) => t.id === newId)) {
@@ -1612,25 +1627,25 @@ export default function App() {
   useEffect(() => {
     if (nav === "stash") {
       if (stashes.length > 0) {
-        if (!selectedStash || !stashes.some((s) => s.oid === selectedStash.oid)) {
-          void loadStashDetail(stashes[0]);
-        }
+        const tabStash = activeTab?.kind === "stash-diff"
+          ? stashes.find(stash => stash.oid === activeTab.stashOid)
+          : undefined;
+        const target = tabStash ?? stashes.find(stash => stash.oid === selectedStash?.oid) ?? stashes[0];
+        if (selectedStash?.oid !== target.oid) void loadStashDetail(target, !tabStash);
+        if (tabStash && activeTab) setSelectedStashFile(activeTab.path);
       } else {
         stashDetailRequest.current++;
-        stashPairRequest.current++;
         setSelectedStash(null);
         setStashDetail(null);
         setStashDetailError(null);
-        setStashPairError(null);
         setStashDetailLoading(false);
-        setStashPair(null);
-        setStashPairLoading(false);
         setSelectedStashFile(null);
       }
     }
-  }, [nav, stashes, selectedStash, loadStashDetail]);
+  }, [nav, stashes, selectedStash, activeTab, loadStashDetail]);
 
   useRepositoryWatcher(status?.workdir ?? null, busyRef, async () => {
+    await refreshDocuments(status?.workdir);
     invalidateLists();
     setExplorerRefreshNonce(n => n + 1);
     const st = await refresh();
@@ -1642,6 +1657,29 @@ export default function App() {
     setWorkspaces(await api.listWorkspaces());
     if (reposDropdownOpenRef.current) void loadCatalog();
   }, handleError);
+
+  useTauriEvent<string>("repo://changed", event => { void refreshDocuments(event.payload || undefined); });
+  useTauriEvent("app://quit-requested", () => {
+    void (async () => {
+      if (await guardDocuments(dirtyDocuments(), "退出前保存所有工作区的修改？")) await invoke("app_quit_confirmed");
+    })().catch(handleError);
+  });
+  useEffect(() => {
+    const focus = () => { void refreshDocuments(); };
+    const beforeUnload = (event: BeforeUnloadEvent) => { if (dirtyDocuments().length) { event.preventDefault(); event.returnValue = ""; } };
+    window.addEventListener("focus", focus); window.addEventListener("beforeunload", beforeUnload);
+    return () => { window.removeEventListener("focus", focus); window.removeEventListener("beforeunload", beforeUnload); };
+  }, []);
+  useEffect(() => {
+    const saved = (event: Event) => {
+      const workspace = (event as CustomEvent<string>).detail;
+      if (!repoPath || !sameWorkspace(workspace, repoPath)) return;
+      setCurrentHunk(null); setExplorerRefreshNonce(n => n + 1);
+      void reloadAfterStaging().catch(handleError);
+    };
+    window.addEventListener("documents:saved", saved);
+    return () => window.removeEventListener("documents:saved", saved);
+  }, [repoPath, reloadAfterStaging, handleError]);
 
   const openFolder = useCallback(async () => {
     try {
@@ -1713,7 +1751,9 @@ export default function App() {
       ? [...(status?.unstaged ?? []), ...(status?.untracked ?? []), ...(status?.staged ?? [])].find(file => file.path === activeTab.path)
       : undefined;
   const commandPair = activeTabId ? tabPairs[activeTabId] ?? (workdirPair?.path === activeTab?.path ? workdirPair : null) : null;
-  const commandHunk = currentHunk && currentHunk.tabId === activeTabId && currentHunk.expectedVersion === commandPair?.version_token
+  const activeDocument = repoPath && activeTab && (activeTab.kind === "preview" || activeTab.kind === "workdir-diff" && activeTab.workdirArea !== "staged") ? getDocument(repoPath, activeTab.path) : undefined;
+  useEffect(() => { if (activeDocument?.dirty) setCurrentHunk(null); }, [documentsVersion, activeDocument]);
+  const commandHunk = !activeDocument?.dirty && currentHunk && currentHunk.tabId === activeTabId && currentHunk.expectedVersion === commandPair?.version_token
     ? currentHunk : undefined;
 
   const openBranchPicker = useCallback((mode: BranchActionMode = "manage") => {
@@ -1731,6 +1771,10 @@ export default function App() {
     () => ({
       repoPath,
       status,
+      canSaveFile: Boolean(activeDocument?.dirty && !activeDocument.disk.read_only_reason),
+      hasDirtyDocuments: Boolean(repoPath && dirtyDocuments(repoPath).length),
+      saveFile: async () => { if (activeDocument) await saveDocument(activeDocument); },
+      saveAllFiles: () => saveAllDocuments(repoPath ?? undefined),
       stashCount: stashesLoading || !stashesLoaded ? null : stashes.length,
       operationRunning,
       activeFile: commandFile,
@@ -1831,6 +1875,8 @@ export default function App() {
     }),
     [
       repoPath,
+      documentsVersion,
+      activeDocument,
       openBranchPicker,
       ensureTags,
       commandFile,
@@ -2042,8 +2088,9 @@ export default function App() {
 
   useCommandKeybindings(registry, ctx, {
     onError: handleError,
-    shouldHandle: () => !overlayOpen,
+    shouldHandle: () => !overlayOpen && !document.querySelector('[data-document-overlay="true"]'),
     extra: (e) => {
+      if (document.querySelector('[data-document-overlay="true"]')) return false;
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.shiftKey && !e.altKey && e.key.toLowerCase() === "p") {
         setPaletteOpen((open) => !open);
@@ -2205,6 +2252,7 @@ export default function App() {
     await api.stageFile(path);
   });
   const loadConflictWorkspace = useCallback(async (initialPath?: string) => {
+    if (!await guardDocuments(dirtyDocuments(repoPath ?? undefined, initialPath ? [initialPath] : undefined), "进入合并编辑器前保存普通文件修改", false)) return;
     conflictLoadedFor.current = repoPath;
     const request = ++conflictRequest.current;
     setConflictWorkspacePath(initialPath);
@@ -2559,6 +2607,7 @@ export default function App() {
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#1f1f1f] text-[#cccccc]">
+      <DocumentQuestionDialog/>
       <header
         className="flex h-[35px] shrink-0 select-none items-center bg-[#181818] pl-2"
         data-tauri-drag-region
@@ -2759,9 +2808,14 @@ export default function App() {
           </button>
         </nav>
 
+        <ResizableSplit
+          id="workspace" orientation="horizontal" label="调整左侧栏宽度"
+          defaultSize={320} unit="pixels" minFirstSize={280} minSecondSize={360}
+          firstVisible={nav === "history" ? Boolean(status) : nav === "files" ? Boolean(activeWorkspacePath) : true}
+          first={<>
         {/* 侧栏面板 */}
         {status && nav === "history" && (
-          <aside className="flex min-h-0 w-[320px] shrink-0 flex-col overflow-hidden bg-[#181818]">
+          <aside className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#181818]">
             <CommitDetailSidebar
               detail={detail}
               onShowToast={showToast}
@@ -2794,7 +2848,7 @@ export default function App() {
           </aside>
         )}
         {nav === "changes" && (
-          <aside className="flex min-h-0 w-[320px] shrink-0 flex-col overflow-hidden bg-[#181818]">
+          <aside className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#181818]">
             <SourceControlPanel
               onStashSave={onStashSave}
               operationRunning={operationRunning}
@@ -2898,7 +2952,7 @@ export default function App() {
           </aside>
         )}
         {activeWorkspacePath && nav === "files" && (
-          <aside className="flex min-h-0 w-[320px] shrink-0 flex-col overflow-hidden bg-[#181818]">
+          <aside className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#181818]">
             <FileExplorerPanel
               workdir={repoPath}
               status={status}
@@ -2927,7 +2981,7 @@ export default function App() {
           </aside>
         )}
         {nav === "search" && (
-          <aside className="flex min-h-0 w-[320px] shrink-0 flex-col overflow-hidden bg-[#181818]">
+          <aside className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#181818]">
             <GlobalSearchPanel
               workdir={repoPath}
               searchState={globalSearchState}
@@ -2956,7 +3010,7 @@ export default function App() {
           </aside>
         )}
         {nav === "stash" && (
-          <aside className="flex min-h-0 w-[320px] shrink-0 flex-col overflow-hidden bg-[#181818]">
+          <aside className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#181818]">
             <StashPanel
               stashes={stashes}
               selectedStashOid={selectedStash?.oid ?? null}
@@ -2967,8 +3021,15 @@ export default function App() {
               selectedPath={selectedStashFile}
               onSelectFile={(path) => {
                 if (!selectedStash) return;
-                setActiveTabId(null);
-                void loadStashFilePair(selectedStash.oid, path);
+                openStashDiffTab(selectedStash, path, stashDetail?.files.find(file => file.path === path)?.status);
+              }}
+              operationRunning={operationRunning}
+              onPop={(index) => void onStashPop(index)}
+              onApply={(index) => void onStashApply(index)}
+              onDrop={setDeletingStashModal}
+              onBranch={(stash) => {
+                setBranchingStash(stash);
+                setStashBranchInput(`stash-${stash.index}`);
               }}
               onRefresh={async () => {
                 await loadStashes();
@@ -2982,7 +3043,7 @@ export default function App() {
           </aside>
         )}
         {nav === "scripts" && (
-          <aside className="flex min-h-0 w-[320px] shrink-0 flex-col overflow-hidden bg-[#181818]">
+          <aside className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#181818]">
             <ScriptsPanel
               workdir={repoPath}
               groups={scriptGroups}
@@ -3009,6 +3070,8 @@ export default function App() {
           </aside>
         )}
 
+          </>}
+        >
         <section className="flex min-w-0 flex-1 flex-col overflow-hidden bg-[#1f1f1f]">
           {!status && activeWorkspacePath ? (
             <div role="status" className="flex flex-1 flex-col items-center justify-center gap-3 text-[#9d9d9d]">
@@ -3097,11 +3160,15 @@ export default function App() {
           ) : (
             <>
               {/* VS Code 风格全局多标签页栏与层级面包屑 */}
-              <EditorTabBar
-                tabs={tabs}
+              {(activeTab !== null || nav !== "history") && <EditorTabBar
+                tabs={tabs.map(tab => {
+                  const editable = tab.kind === "preview" || (tab.kind === "workdir-diff" && tab.workdirArea !== "staged");
+                  const doc = editable && repoPath ? getDocument(repoPath, tab.path) : undefined;
+                  return {...tab, isDirty: doc?.dirty, isReadOnly: editable ? Boolean(doc?.disk.read_only_reason || doc?.disk.content === null) : true};
+                })}
                 activeTabId={activeTabId}
-                showGraphAction={activeTab !== null && nav === "history"}
-                onShowGraph={() => setActiveTabId(null)}
+                showHistoryAction={activeTab !== null && nav === "history"}
+                onShowHistory={() => { if (activeTabId) void closeTab(activeTabId, true); }}
                 onSelectTab={setActiveTabId}
                 onCloseTab={closeTab}
                 onCloseOtherTabs={closeOtherTabs}
@@ -3115,7 +3182,7 @@ export default function App() {
                   if (!repoPath) return;
                   void api.revealInExplorer(`${repoPath}/${p}`).catch(handleError);
                 }}
-              />
+              />}
 
               {conflictWorkspaceOpen && <div className={activeTab?.kind === "conflict-workspace" ? "flex min-h-0 min-w-0 flex-1" : "hidden"}>
                 <Suspense fallback={<div className="p-4 text-[13px] text-[#9d9d9d]">正在打开冲突工作区…</div>}>
@@ -3145,15 +3212,12 @@ export default function App() {
                     path={activeTab.path}
                     activeTab={activeTab}
                     workdir={repoPath}
+                    onOpenWorkdirFile={openPreviewTab}
+                    onNavigateFile={activeTab.kind === "preview" && nav === "files" ? openPreviewTab : undefined}
                     onOpenFileExternal={(p) => {
                       if (!repoPath) return;
                       const full = `${repoPath}/${p}`;
                       void api.openFile(full);
-                    }}
-                    onRevealInExplorer={(p) => {
-                      if (!repoPath) return;
-                      const full = `${repoPath}/${p}`;
-                      void api.revealInExplorer(full).catch(handleError);
                     }}
                     onShowToast={showToast}
                   />
@@ -3220,10 +3284,6 @@ export default function App() {
                     hasPrevFile={hasPrevFile}
                     hasNextFile={hasNextFile}
                     onOpenFile={() => openPreviewTab(activeTab.path)}
-                    onRevealInExplorer={(p) => {
-                      if (!repoPath) return;
-                      void api.revealInExplorer(`${repoPath}/${p}`).catch(handleError);
-                    }}
                     onCopyPath={() => {
                       void navigator.clipboard.writeText(activeTab.path);
                       showToast("info", "已复制路径至剪贴板");
@@ -3237,10 +3297,6 @@ export default function App() {
                     activeTab={activeTab}
                     workdir={repoPath}
                     onOpenFile={() => openPreviewTab(activeTab.path)}
-                    onRevealInExplorer={(p) => {
-                      if (!repoPath) return;
-                      void api.revealInExplorer(`${repoPath}/${p}`).catch(handleError);
-                    }}
                     onCopyPath={() => {
                       void navigator.clipboard.writeText(activeTab.path);
                       showToast("info", "已复制路径至剪贴板");
@@ -3254,10 +3310,6 @@ export default function App() {
                     activeTab={activeTab}
                     workdir={repoPath}
                     onOpenFile={() => openPreviewTab(activeTab.path)}
-                    onRevealInExplorer={(p) => {
-                      if (!repoPath) return;
-                      void api.revealInExplorer(`${repoPath}/${p}`).catch(handleError);
-                    }}
                     onCopyPath={() => {
                       void navigator.clipboard.writeText(activeTab.path);
                       showToast("info", "已复制路径至剪贴板");
@@ -3269,18 +3321,9 @@ export default function App() {
                 nav === "stash" ? (
                   <StashReviewPage
                     stash={selectedStash}
-                    detail={stashDetail}
                     detailLoading={stashDetailLoading}
-                    error={stashDetailError || stashPairError}
-                    pair={stashPair}
-                    pairLoading={stashPairLoading}
-                    onPop={(i) => void onStashPop(i)}
-                    onApply={(i) => void onStashApply(i)}
-                    onDrop={(s) => setDeletingStashModal(s)}
-                    onBranch={(s) => {
-                      setBranchingStash(s);
-                      setStashBranchInput(`stash-${s.index}`);
-                    }}
+                    empty={stashDetail?.files.length === 0}
+                    error={stashDetailError}
                   />
                 ) : nav === "files" ? (
                   <FilePreviewPage
@@ -3289,10 +3332,6 @@ export default function App() {
                     onOpenFileExternal={(p) => {
                       if (!repoPath) return;
                       void api.openFile(`${repoPath}/${p}`);
-                    }}
-                    onRevealInExplorer={(p) => {
-                      if (!repoPath) return;
-                      void api.revealInExplorer(`${repoPath}/${p}`).catch(handleError);
                     }}
                     onShowToast={showToast}
                   />
@@ -3563,10 +3602,9 @@ export default function App() {
                       </div>
                     </div>
 
-                    <CommitGraph
+                    <CommitList
                       key={status.workdir}
                       commits={commits}
-                      laneCount={laneCount}
                       selectedOid={selectedOid}
                       loading={historyLoading}
                       hasMore={hasMore}
@@ -3585,6 +3623,7 @@ export default function App() {
             </>
           )}
         </section>
+        </ResizableSplit>
       </div>
 
       {tagManagerOpen && status && <TagManagerDialog

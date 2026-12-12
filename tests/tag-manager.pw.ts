@@ -44,7 +44,7 @@ test("history has no tag management toolbar and the palette can open a tag's com
   await page.getByRole("button", { name: "文件目录", exact: true }).click();
   const manager = await openTags(page);
   await manager.getByText("v2.0.0", { exact: true }).hover();
-  await manager.getByRole("button", { name: "在提交历史图中定位并查看该提交", exact: true }).click();
+  await manager.getByRole("button", { name: "在提交历史中查看该提交", exact: true }).click();
   await expect(manager).toHaveCount(0);
   await expect(page.getByRole("button", { name: "复制完整提交 ID", exact: true })).toHaveText("2222222");
   await expect(page.getByText("本提交变更", { exact: true })).toBeVisible();
