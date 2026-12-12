@@ -562,6 +562,35 @@ pub async fn repo_cancel_history_search(workspace: String, app: tauri::AppHandle
     Ok(())
 }
 
+#[tauri::command]
+pub async fn repo_commit_statistics(
+    workspace: String,
+    app: tauri::AppHandle,
+    branch: String,
+    query: String,
+    since: Option<i64>,
+    until: Option<i64>,
+) -> AppResult<Vec<crate::model::AuthorStats>> {
+    let generation = app
+        .state::<AppState>()
+        .search_generation(&workspace, "statistics")?;
+    let token = generation.fetch_add(1, Ordering::SeqCst) + 1;
+    run_with_repo_unlocked(app, workspace, move |repo| {
+        crate::history::commit_statistics(repo, &branch, &query, since, until, || {
+            generation.load(Ordering::Relaxed) != token
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub fn repo_cancel_commit_statistics(workspace: String, app: tauri::AppHandle) -> AppResult<()> {
+    app.state::<AppState>()
+        .search_generation(&workspace, "statistics")?
+        .fetch_add(1, Ordering::SeqCst);
+    Ok(())
+}
+
 /// 读取单个提交的详情。
 #[tauri::command]
 pub async fn repo_commit_detail(

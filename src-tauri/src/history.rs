@@ -24,6 +24,8 @@
 
 use git2::{Oid, Repository};
 mod paging;
+mod statistics;
+pub(crate) use statistics::commit_statistics;
 
 pub(crate) fn close_readers(workspace: &str) {
     if let Ok(repo) = Repository::open(workspace) {

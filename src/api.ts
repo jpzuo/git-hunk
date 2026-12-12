@@ -47,6 +47,7 @@ import type {
   UpdateProgress,
 } from "./types";
 import type {
+  AuthorStats,
   CommitDetail,
   CommitPage,
   ConflictMergeApply,
@@ -232,6 +233,9 @@ export function createApi(workspace: string | null) {
         branch: branch ?? null,
         query: query ?? null,
       }),
+    commitStatistics: (branch: string, query: string, since: number | null, until: number | null) =>
+      call<AuthorStats[]>("repo_commit_statistics", { branch, query, since, until }),
+    cancelCommitStatistics: () => call<void>("repo_cancel_commit_statistics"),
     commitDetail: (oid: string) =>
       call<CommitDetail>("repo_commit_detail", { oid }),
     commitFileDiff: (oid: string, path: string) =>

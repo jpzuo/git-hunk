@@ -23,6 +23,37 @@ async function paletteCommand(page: Page, id: string) {
   await page.getByPlaceholder("搜索操作，例如：合并分支、拉取、提交…").fill(id);
 }
 
+test("commit statistics uses the history scope and inclusive local dates", async ({ page }) => {
+  await page.goto("/tests/fixtures/app.html");
+  await page.getByRole("button", { name: "提交历史", exact: true }).click();
+  await page.getByTitle("筛选提交历史的分支范围").click();
+  await page.getByRole("button", { name: "全部分支" }).click();
+  await page.getByPlaceholder(/搜索提交、作者/).fill("fix");
+  await page.getByRole("button", { name: "提交统计", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "提交统计" });
+  const table = dialog.getByRole("table");
+  await expect(table.getByRole("row", { name: /Alice/ })).toContainText("60%");
+  await expect(table.locator("tfoot td")).toHaveText(["40", "100%", "+1,242", "−515", "+727"]);
+  await expect(dialog.getByRole("img")).toBeVisible();
+  await table.getByRole("row", { name: /Bob/ }).hover();
+  await expect(dialog.locator("figure")).toContainText("25%");
+  await dialog.getByRole("button", { name: "全部", exact: true }).click();
+  const lastRequest = async () => (await calls(page, "repo_commit_statistics")).at(-1)?.args;
+  await expect.poll(lastRequest).toMatchObject({ branch: "__ALL__", query: "fix", since: null, until: null });
+  await dialog.getByLabel("结束日期").fill("2026-03-08");
+  await expect(dialog.getByLabel("开始日期")).toHaveValue("");
+  await dialog.getByLabel("开始日期").fill("2026-03-09");
+  await expect(dialog.getByRole("alert")).toContainText("开始日期不能晚于结束日期");
+  await dialog.getByLabel("开始日期").fill("2026-03-08");
+  const bounds = await page.evaluate(() => ({
+    since: new Date(2026, 2, 8).getTime() / 1000,
+    until: new Date(2026, 2, 9).getTime() / 1000,
+  }));
+  await expect.poll(lastRequest).toMatchObject(bounds);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+});
+
 test("an unpublished branch with zero ahead can be published from the commit area", async ({ page }) => {
   await openChanges(page);
   await page.getByRole("button", { name: "发布分支", exact: true }).click();
