@@ -253,6 +253,70 @@ fn make_commit(
 }
 
 #[test]
+fn commit_statistics_follows_history_scope_and_counts_shared_commits_once() {
+    use crate::history::commit_statistics;
+    let dir = tempfile::tempdir().unwrap();
+    let repo = git2::Repository::init(dir.path()).unwrap();
+    let all = |branch| commit_statistics(&repo, branch, "", None, None, || false).unwrap();
+    assert!(all("HEAD").is_empty());
+    let root = make_commit(&repo, "A", "A@example.com", "one\ntwo", 1, &[]);
+    let base = repo.find_commit(root).unwrap();
+    repo.branch("side", &base, false).unwrap();
+    let main = make_commit(&repo, "Alice", "a@example.com", "one", 2, &[root]);
+    repo.set_head("refs/heads/side").unwrap();
+    let side = make_commit(&repo, "Alice", "b@example.com", "three", 3, &[root]);
+    assert_eq!(all("HEAD").len(), 2);
+    let rows = all("__ALL__");
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].email, "a@example.com");
+    assert_eq!((rows[0].commits, rows[0].additions, rows[0].deletions), (2, 2, 1));
+    assert_eq!((rows[1].commits, rows[1].additions, rows[1].deletions), (1, 1, 2));
+
+    make_commit(&repo, "Bob", "b@example.com", "merge", 4, &[side, main]);
+    let merged = all("side");
+    assert_eq!(merged.iter().map(|r| r.commits).sum::<usize>(), 4);
+    assert_eq!(merged.iter().map(|r| r.additions).sum::<usize>(), 3);
+    assert_eq!(merged.iter().map(|r| r.deletions).sum::<usize>(), 3);
+}
+
+#[test]
+fn commit_statistics_ignores_binary_content_and_pure_renames() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = git2::Repository::init(dir.path()).unwrap();
+    let root = make_commit(&repo, "A", "a@example.com", "first\nsecond", 1, &[]);
+    let parent = repo.find_commit(root).unwrap();
+    let text = parent.tree().unwrap().get_name("log.txt").unwrap().id();
+    let binary = repo.blob(b"\0binary\ncontent\n").unwrap();
+    let mut builder = repo.treebuilder(None).unwrap();
+    builder.insert("renamed.txt", text, 0o100644).unwrap();
+    builder.insert("asset.bin", binary, 0o100644).unwrap();
+    let tree = repo.find_tree(builder.write().unwrap()).unwrap();
+    let sig = git2::Signature::now("A", "a@example.com").unwrap();
+    repo.commit(Some("HEAD"), &sig, &sig, "rename", &tree, &[&parent]).unwrap();
+    let rows = crate::history::commit_statistics(&repo, "HEAD", "", None, None, || false).unwrap();
+    assert_eq!((rows[0].commits, rows[0].additions, rows[0].deletions), (2, 2, 0));
+}
+
+#[test]
+fn commit_statistics_filters_before_diff_and_supports_cancellation() {
+    use crate::history::commit_statistics;
+    let dir = tempfile::tempdir().unwrap();
+    let repo = git2::Repository::init(dir.path()).unwrap();
+    let root = make_commit(&repo, "A", "a@example.com", "base", 1, &[]);
+    let next = make_commit(&repo, "B", "b@example.com", "fix", 2, &[root]);
+    make_commit(&repo, "C", "c@example.com", "fix again", 3, &[next]);
+    let rows = commit_statistics(
+        &repo, "HEAD", " FIX ", Some(1_700_000_002), Some(1_700_000_003), || false,
+    ).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].name, "B");
+    assert_eq!((rows[0].additions, rows[0].deletions), (1, 1));
+    assert!(commit_statistics(&repo, "HEAD", "base", Some(1_700_000_002), None, || false).unwrap().is_empty());
+    assert!(commit_statistics(&repo, "HEAD", "", Some(2), Some(1), || false).is_err());
+    assert!(commit_statistics(&repo, "HEAD", "", None, None, || true).is_err());
+}
+
+#[test]
 fn read_history_filters_beyond_first_page_with_pagination() {
     let (_dir, repo) = create_history_test_repo();
 

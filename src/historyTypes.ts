@@ -36,6 +36,14 @@ export interface CommitPage {
   has_more: boolean;
 }
 
+export interface AuthorStats {
+  name: string;
+  email: string;
+  commits: number;
+  additions: number;
+  deletions: number;
+}
+
 export interface CommitDetail {
   oid: string;
   short_oid: string;

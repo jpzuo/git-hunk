@@ -268,6 +268,15 @@ pub struct CommitPage {
     pub has_more: bool,
 }
 
+#[derive(Debug, Default, Serialize)]
+pub struct AuthorStats {
+    pub name: String,
+    pub email: String,
+    pub commits: usize,
+    pub additions: usize,
+    pub deletions: usize,
+}
+
 /// 提交详情。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CommitDetail {

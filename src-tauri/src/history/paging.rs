@@ -48,7 +48,7 @@ static READERS: OnceLock<Mutex<Readers>> = OnceLock::new();
 const MAX_READERS: usize = 8;
 const MAX_CACHED_COMMITS: usize = 4096;
 
-fn walk<'a>(repo: &'a Repository, branch: &str) -> AppResult<Revwalk<'a>> {
+pub(super) fn walk<'a>(repo: &'a Repository, branch: &str) -> AppResult<Revwalk<'a>> {
     let mut walk = repo.revwalk()?;
     walk.set_sorting(Sort::TOPOLOGICAL | Sort::TIME)?;
     match branch {

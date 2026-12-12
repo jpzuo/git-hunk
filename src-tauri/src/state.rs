@@ -524,7 +524,7 @@ impl AppState {
             guard.active_path.clone()
         };
 
-        for kind in ["history", "file"] {
+        for kind in ["history", "statistics", "file"] {
             if let Ok(generation) = self.search_generation(raw_path, kind) {
                 generation.fetch_add(1, Ordering::SeqCst);
             }
