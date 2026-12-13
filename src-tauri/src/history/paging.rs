@@ -1,5 +1,5 @@
 //! Incremental history readers. Each worker owns its Repository and Revwalk,
-//! preserving traversal and lane state between pages without self references.
+//! preserving traversal state between pages without self references.
 
 use std::collections::VecDeque;
 use std::hash::{Hash, Hasher};
@@ -10,12 +10,10 @@ use std::sync::{
 };
 use std::time::Duration;
 
-use super::{
-    CommitNode, assign_lanes_continuing, build_graph_commit, build_ref_map, commit_matches_query,
-};
+use super::{build_history_commit, build_ref_map, commit_matches_query};
 use crate::{
     error::{AppError, AppResult},
-    model::{CommitPage, GraphCommit},
+    model::{CommitPage, HistoryCommit},
 };
 use git2::{Repository, Revwalk, Sort};
 
@@ -100,8 +98,7 @@ fn worker(
             .and_then(|head| head.target())
             .map(|oid| oid.to_string());
         let mut walk = walk(&repo, &branch)?;
-        let mut active = Vec::new();
-        let mut buffer: VecDeque<GraphCommit> = VecDeque::new();
+        let mut buffer: VecDeque<HistoryCommit> = VecDeque::new();
         let mut base = 0usize;
         let mut exhausted = false;
         while let Ok(request) = rx.recv_timeout(Duration::from_secs(60)) {
@@ -110,7 +107,6 @@ fn worker(
                     walk.reset()?;
                     // Recreate traversal only for a backwards jump outside the bounded cache.
                     walk = self::walk(&repo, &branch)?;
-                    active.clear();
                     buffer.clear();
                     base = 0;
                     exhausted = false;
@@ -137,30 +133,10 @@ fn worker(
                     }
                     let parents: Vec<String> =
                         commit.parent_ids().map(|oid| oid.to_string()).collect();
-                    let assignment = if query.is_empty() {
-                        Some(
-                            assign_lanes_continuing(
-                                &[CommitNode {
-                                    oid: oid_string.clone(),
-                                    parents: parents.clone(),
-                                }],
-                                &mut active,
-                            )
-                            .remove(0),
-                        )
-                    } else {
-                        None
-                    };
-                    let (lane, segments, merges) = assignment
-                        .map(|lane| (lane.lane, lane.segments, lane.merge_lanes))
-                        .unwrap_or_default();
-                    buffer.push_back(build_graph_commit(
+                    buffer.push_back(build_history_commit(
                         &commit,
                         oid_string,
                         parents,
-                        lane,
-                        segments,
-                        merges,
                         &refs,
                         head.as_deref(),
                     ));
@@ -172,7 +148,6 @@ fn worker(
                 if request.cancelled.load(Ordering::Relaxed) || stopped.load(Ordering::Relaxed) {
                     return Ok(CommitPage {
                         commits: Vec::new(),
-                        lane_count: 1,
                         has_more: false,
                     });
                 }
@@ -182,22 +157,8 @@ fn worker(
                     .take(request.limit)
                     .cloned()
                     .collect();
-                let lane_count = commits
-                    .iter()
-                    .flat_map(|commit| {
-                        std::iter::once(commit.lane).chain(
-                            commit
-                                .segments
-                                .iter()
-                                .flat_map(|segment| [segment.from_lane, segment.to_lane]),
-                        )
-                    })
-                    .max()
-                    .unwrap_or(0)
-                    + 1;
                 Ok(CommitPage {
                     commits,
-                    lane_count,
                     has_more: base + buffer.len() > end || !exhausted,
                 })
             })();
@@ -224,7 +185,6 @@ pub(super) fn read_page(
     if limit == 0 {
         return Ok(CommitPage {
             commits: Vec::new(),
-            lane_count: 1,
             has_more: false,
         });
     }
@@ -306,7 +266,6 @@ pub(super) fn read_page(
             cancelled.store(true, Ordering::Relaxed);
             return Ok(CommitPage {
                 commits: Vec::new(),
-                lane_count: 1,
                 has_more: false,
             });
         }

@@ -2,6 +2,7 @@ import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { StateEffect, StateField } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 import { detectLanguage, highlightLines } from "../highlighter";
+import { MAX_HIGHLIGHT_CHARS } from "../highlight/languages";
 
 const setSyntax = StateEffect.define<DecorationSet>();
 const syntax = StateField.define<DecorationSet>({
@@ -24,16 +25,22 @@ export function documentSyntaxHighlight(path: string) {
       private timer: ReturnType<typeof setTimeout> | undefined;
       private sequence = 0;
       private destroyed = false;
+      private running = false;
+      private ready = false;
       constructor(private view: EditorView) { this.schedule(0); }
-      update(update: ViewUpdate) { if (update.docChanged) this.schedule(80); }
+      update(update: ViewUpdate) { if (update.docChanged) this.schedule(120); }
       private schedule(delay: number) {
         clearTimeout(this.timer);
         const sequence = ++this.sequence;
-        this.timer = setTimeout(() => { void this.highlight(sequence); }, delay);
+        this.ready = false;
+        this.timer = setTimeout(() => { this.ready = true; if (!this.running) void this.highlight(sequence); }, delay);
       }
       private async highlight(sequence: number) {
+        this.running = true; this.ready = false;
         const doc = this.view.state.doc;
-        const tokens = await highlightLines(doc.toString(), detectLanguage(path), "dark-plus");
+        const tokens = doc.length > MAX_HIGHLIGHT_CHARS ? null : await highlightLines(doc.toString(), detectLanguage(path), "dark-plus");
+        this.running = false;
+        if (!this.destroyed && sequence !== this.sequence && this.ready) void this.highlight(this.sequence);
         if (this.destroyed || sequence !== this.sequence || this.view.state.doc !== doc) return;
         const marks: ReturnType<ReturnType<typeof Decoration.mark>["range"]>[] = [];
         tokens?.forEach((tokens, index) => {

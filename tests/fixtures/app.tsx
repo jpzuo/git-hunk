@@ -55,6 +55,7 @@ let snapshotPreviewFailed = false;
 let breadcrumbDirectoryFailed = false;
 const documentFiles = new Map<string, string | null>();
 let documentSaveRelease: (() => void) | undefined;
+let statisticsSequence = 0;
 const documentVersion = (content: string | null) => content === null ? "missing" : `version:${content}`;
 function documentContent(workspace: unknown, file: unknown) {
   const key = `${workspace}/${file}`;
@@ -298,7 +299,7 @@ Object.assign(window, {
         ];
         const treeEntry = (name: string, kind = "blob", prefix = "") => ({ name, path: prefix + name, kind, oid: "a".repeat(40), file_mode: kind === "tree" ? 0o040000 : 0o100644 });
         if (command === "repo_history") return {
-          commits: snapshotOids.map((oid, i) => ({ oid, short_oid: oid.slice(0, 7), summary: `snapshot commit ${i + 1}`, author_name: "Snapshot Author", author_email: "test@example.com", timestamp: 1700000000 - i, parents: i === 0 ? [snapshotOids[1]] : [], lane: 0, segments: [], merge_lanes: [], refs: [], is_head: i === 0 })), lane_count: 1, has_more: false,
+          commits: snapshotOids.map((oid, i) => ({ oid, short_oid: oid.slice(0, 7), summary: `snapshot commit ${i + 1}`, author_name: "Snapshot Author", author_email: "test@example.com", timestamp: 1700000000 - i, parents: i === 0 ? [snapshotOids[1]] : [], refs: [], is_head: i === 0 })), has_more: false,
         };
         if (command === "repo_commit_detail") return {
           oid: args.oid, short_oid: String(args.oid).slice(0, 7), message: "selected commit details\n\nFull commit body\n", summary: "selected commit details", author_name: "Snapshot Author", author_email: "test@example.com", timestamp: 1700000000, parents: args.oid === snapshotOids[0] ? [snapshotOids[1]] : [], files: [change], file_count: 1, additions: 1, deletions: 1,
@@ -319,13 +320,32 @@ Object.assign(window, {
         if (command === "repo_read_file") return { path: args.path, name: "file.ts", text_content: "current workspace version", is_binary: false, is_image: false, is_markdown: false, size: 25, line_count: 1 };
       }
       if (command === "repo_history")
-        return { commits: [], lane_count: 1, has_more: false };
-      if (command === "repo_commit_statistics")
-        return [
-          { name: "Alice", email: "alice@example.com", commits: 24, additions: 1024, deletions: 320 },
-          { name: "Bob", email: "bob@example.com", commits: 10, additions: 128, deletions: 160 },
-          { name: "陈晨", email: "chen@example.com", commits: 6, additions: 90, deletions: 35 },
+        return { commits: [], has_more: false };
+      if (command === "repo_commit_statistics_start") {
+        const requestId = `stats-fixture-${++statisticsSequence}`;
+        calls[calls.length-1].args.requestId=requestId;
+        const rows = query.has("tiny-authors") ? [
+          {name:"Large",email:"large@example.com",commits:10000,additions:10000,deletions:5000,line_commits_done:1,line_commits_total:1},
+          {name:"Tiny",email:"tiny@example.com",commits:1,additions:1,deletions:0,line_commits_done:1,line_commits_total:1},
+          {name:"Bob",email:"bob@example.com",commits:500,additions:500,deletions:200,line_commits_done:1,line_commits_total:1},
+        ] : [
+          {name:"Alice",email:"alice@example.com",commits:24,additions:1024,deletions:320,line_commits_done:1,line_commits_total:1},
+          {name:"Bob",email:"bob@example.com",commits:10,additions:128,deletions:160,line_commits_done:1,line_commits_total:1},
+          {name:"陈晨",email:"chen@example.com",commits:6,additions:90,deletions:35,line_commits_done:1,line_commits_total:1},
         ];
+        const channel = args.onEvent as {id:number};
+        const send = (index:number,event:unknown) => callbacks.get(channel.id)?.({index,message:event});
+        send(0,{request_id:requestId,sequence:1,state:"scanning",scanned:1,total:null,completed:0,rows:[],error:null});
+        if(query.has("slow-statistics")) await new Promise<void>(resolve=>setTimeout(resolve,500));
+        const pendingRows=rows.map(row=>({...row,additions:0,deletions:0,line_commits_done:0}));
+        send(1,{request_id:requestId,sequence:2,state:"lines",scanned:40,total:40,completed:0,rows:pendingRows,error:null});
+        if(query.has("slow-statistics")) await new Promise<void>(resolve=>setTimeout(resolve,500));
+        send(2,{request_id:requestId,sequence:3,state:"lines",scanned:40,total:40,completed:40,rows,error:null});
+        send(3,{request_id:requestId,sequence:4,state:"complete",scanned:40,total:40,completed:40,rows,error:null});
+        return requestId;
+      }
+      if (command === "repo_commit_statistics_cancel_request") return;
+      if (command === "repo_commit_statistics") return [];
       if (command === "repo_branches")
         return [
           {

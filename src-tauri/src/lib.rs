@@ -215,6 +215,8 @@ pub fn run() {
             commands::repo_abort_cherry_pick,
             commands::repo_history,
             commands::repo_commit_statistics,
+            commands::repo_commit_statistics_start,
+            commands::repo_commit_statistics_cancel_request,
             commands::repo_cancel_commit_statistics,
             commands::repo_cancel_history_search,
             commands::repo_commit_detail,

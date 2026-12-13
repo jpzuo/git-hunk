@@ -1,11 +1,11 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Compartment, EditorState, StateEffect, StateField, type Extension } from "@codemirror/state";
 import { Decoration, EditorView, keymap, lineNumbers, type DecorationSet } from "@codemirror/view";
 import { minimalSetup } from "codemirror";
 import { historyField, historyKeymap, indentWithTab, invertedEffects, isolateHistory, redo } from "@codemirror/commands";
 import { MergeView } from "@codemirror/merge";
 import { detectLanguage } from "../highlighter";
-import { documentEndings, restoreDocumentEndings, updateDocument, type DocumentModel } from "../documents/store";
+import { rawDocumentField, restoreDocumentEndings, subscribeDocumentContent, updateDocument, type DocumentModel } from "../documents/store";
 import { documentSyntaxHighlight } from "../documents/syntaxHighlight";
 import { FindWidget } from "./FindWidget";
 import { DEFAULT_FIND_OPTIONS, compileFindRegex, findMatchesInLine, type FindQueryOptions } from "../utils/inFileSearch";
@@ -52,6 +52,7 @@ async function language(path: string): Promise<Extension> {
 }
 interface Props { doc: DocumentModel; wrap: boolean; original?: string; activeTab?: EditorTab | null; readOnly?: boolean; onSelectLine?: (line: number) => void }
 export function DocumentCodeEditor({ doc, wrap, original, activeTab, readOnly = false, onSelectLine }: Props) {
+  const contentVersion = useSyncExternalStore(fn => subscribeDocumentContent(doc.key, fn), () => doc.contentRevision);
   const host = useRef<HTMLDivElement>(null), view = useRef<EditorView | null>(null);
   const leftView = useRef<EditorView | null>(null);
   const configuration = useRef({ wrap: new Compartment(), leftWrap: new Compartment(), syntax: new Compartment(), permission: new Compartment() });
@@ -73,19 +74,21 @@ export function DocumentCodeEditor({ doc, wrap, original, activeTab, readOnly = 
       }
     }
     return result;
-  }, [compiled, original, doc.text]);
+  }, [compiled, original, doc.key, doc.generation, contentVersion]);
   const active = matches.length ? Math.min(index, matches.length - 1) : 0;
   useLayoutEffect(() => {
     if (!host.current) return;
     const config = configuration.current;
+    const rawField = rawDocumentField(doc);
     const extensions: Extension[] = [minimalSetup, lineNumbers(), theme, keymap.of([{key: "Mod-Shift-z", run: redo, preventDefault: true}, ...historyKeymap, indentWithTab]),
       config.wrap.of(wrap ? EditorView.lineWrapping : []), config.syntax.of([]), searchMarks, documentSyntaxHighlight(doc.path),
       config.permission.of([EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)]),
-      invertedEffects.of(transaction => transaction.docChanged && !readOnly ? [restoreDocumentEndings.of(documentEndings(doc.raw))] : []),
+      rawField,
+      invertedEffects.of(transaction => transaction.docChanged && !readOnly ? [restoreDocumentEndings.of(transaction.startState.field(rawField))] : []),
       EditorView.contentAttributes.of({ "aria-label": original === undefined ? "文件内容编辑器" : "工作区内容编辑器" }),
       EditorView.updateListener.of(update => {
         if (!readOnly) {
-          for (const transaction of update.transactions) updateDocument(doc, transaction);
+          for (const transaction of update.transactions) updateDocument(doc, transaction, transaction.state.field(rawField));
           doc.state = update.state;
         }
         if (update.selectionSet) props.current.onSelectLine?.(update.state.doc.lineAt(update.state.selection.main.head).number);
@@ -97,19 +100,19 @@ export function DocumentCodeEditor({ doc, wrap, original, activeTab, readOnly = 
     if (original !== undefined) {
       merge = new MergeView({ parent: host.current,
         a: { doc: original.replace(/\r\n/g, "\n"), extensions: [minimalSetup, lineNumbers(), theme, searchMarks, documentSyntaxHighlight(doc.path), EditorState.readOnly.of(true), EditorView.editable.of(false), config.leftWrap.of(wrap ? EditorView.lineWrapping : [])] },
-        b: { doc: doc.text, selection, extensions }, gutter: true, highlightChanges: true,
+        b: { doc: doc.normalized, selection, extensions }, gutter: true, highlightChanges: true,
       });
       view.current = merge.b;
       leftView.current = merge.a;
       merge.dom.style.height = "100%";
       merge.dom.style.overflow = "auto";
-    } else view.current = new EditorView({ parent: host.current, state: EditorState.create({doc: doc.text, selection, extensions}) });
+    } else view.current = new EditorView({ parent: host.current, state: EditorState.create({doc: doc.normalized, selection, extensions}) });
     const editor = view.current;
     editor.dispatch({annotations: isolateHistory.of("full")});
     editor.scrollDOM.scrollTop = doc.scrollTop; editor.scrollDOM.scrollLeft = doc.scrollLeft;
     void language(doc.path).then(extension => { if (view.current === editor) { editor.dispatch({effects: config.syntax.reconfigure(extension)}); if (merge) merge.a.dispatch({effects: StateEffect.appendConfig.of(extension)}); } }).catch(() => { /* Editing remains available if a language chunk fails to load. */ });
     return () => {
-      if (!readOnly && doc.text === editor.state.doc.toString()) { doc.state = editor.state; doc.scrollTop = editor.scrollDOM.scrollTop; doc.scrollLeft = editor.scrollDOM.scrollLeft; }
+      if (!readOnly && doc.normalized.eq(editor.state.doc)) { doc.state = editor.state; doc.scrollTop = editor.scrollDOM.scrollTop; doc.scrollLeft = editor.scrollDOM.scrollLeft; }
       view.current = null; leftView.current = null; if (merge) merge.destroy(); else editor.destroy();
     };
     // Mounts preserve document selection and history across both editor surfaces.
@@ -125,7 +128,7 @@ export function DocumentCodeEditor({ doc, wrap, original, activeTab, readOnly = 
       const decorations = matches.flatMap((match, i) => match.side === side ? [Decoration.mark({class: findOpen && i === active ? "document-find-active" : "document-find"}).range(match.from, match.to)] : []);
       pane?.dispatch({effects: setSearchMarks.of(Decoration.set(decorations, true))});
     }
-  }, [doc.text, doc.generation, original, readOnly, options, findOpen, active, activeTab?.searchHighlight, dismissedHighlight]);
+  }, [contentVersion, doc.generation, original, readOnly, options, findOpen, active, activeTab?.searchHighlight, dismissedHighlight]);
   const openFind = (query?: string) => {
     const editor = leftView.current?.hasFocus ? leftView.current : view.current; const selection = editor?.state.selection.main;
     const selected = selection && editor?.state.sliceDoc(selection.from, selection.to);

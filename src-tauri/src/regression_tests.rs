@@ -1,12 +1,7 @@
 //! Regression scenarios use real repositories and local bare remotes.
 use crate::{git, history, model::StageArea, operations as ops};
 use git2::{Repository, RepositoryInitOptions};
-use std::{
-    fs,
-    path::Path,
-    sync::Arc,
-    time::Duration,
-};
+use std::{fs, path::Path, sync::Arc, time::Duration};
 // Instant 仅供 `#[cfg(unix)]` 的超时/取消用例使用，Windows 上引入会产生 unused 告警。
 #[cfg(unix)]
 use std::time::Instant;
@@ -405,7 +400,13 @@ fn sync_with_honors_the_requested_pull_strategy() {
     let other = tempfile::tempdir().unwrap();
     ops::run_git_cli(
         other.path(),
-        &["clone", "-b", "main", remote_dir.path().to_str().unwrap(), "."],
+        &[
+            "clone",
+            "-b",
+            "main",
+            remote_dir.path().to_str().unwrap(),
+            ".",
+        ],
     )
     .unwrap();
     ops::run_git_cli(other.path(), &["config", "user.name", "Other"]).unwrap();
@@ -652,7 +653,7 @@ fn oversized_untracked_files_are_rejected_before_patch_generation() {
 }
 
 #[test]
-fn history_pages_preserve_lane_state_and_invalidate_when_head_changes() {
+fn history_pages_preserve_merge_parents_and_invalidate_when_head_changes() {
     let local = Fixture::new();
     local.commit("base", "base\n");
     local.run(&["checkout", "-b", "feature"]);
@@ -663,18 +664,11 @@ fn history_pages_preserve_lane_state_and_invalidate_when_head_changes() {
     let first = history::read_history(&local.repo, 2, 0, None, None).unwrap();
     let second = history::read_history(&local.repo, 2, 2, None, None).unwrap();
     let commits = [first.commits, second.commits].concat();
-    let nodes = commits
-        .iter()
-        .map(|commit| history::CommitNode {
-            oid: commit.oid.clone(),
-            parents: commit.parents.clone(),
-        })
-        .collect::<Vec<_>>();
-    let expected = history::assign_lanes(&nodes);
-    for (commit, lane) in commits.iter().zip(expected) {
-        assert_eq!(commit.lane, lane.lane);
-        assert_eq!(commit.segments, lane.segments);
-    }
+    assert_eq!(commits.len(), 4);
+    let ids: std::collections::HashSet<_> = commits.iter().map(|c| &c.oid).collect();
+    assert_eq!(ids.len(), 4);
+    assert_eq!(commits[0].parents.len(), 2);
+    assert!(commits[0].parents.iter().all(|parent| ids.contains(parent)));
     let newest = local.commit("new", "new\n");
     assert_eq!(
         history::read_history(&local.repo, 2, 0, None, None)

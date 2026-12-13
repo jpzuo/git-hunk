@@ -31,7 +31,7 @@ test("commit statistics uses the history scope and inclusive local dates", async
   await page.getByPlaceholder(/搜索提交、作者/).fill("fix");
   await page.getByRole("button", { name: "提交统计", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "提交统计" });
-  const initialRequest = async () => (await calls(page, "repo_commit_statistics")).at(-1)?.args;
+  const initialRequest = async () => (await calls(page, "repo_commit_statistics_start")).at(-1)?.args;
   const expectedRecentWeek = await page.evaluate(() => {
     const now = new Date();
     const start = new Date(now);
@@ -47,12 +47,22 @@ test("commit statistics uses the history scope and inclusive local dates", async
   await expect.poll(initialRequest).toMatchObject(expectedRecentWeek);
   const table = dialog.getByRole("table");
   await expect(table.getByRole("row", { name: /Alice/ })).toContainText("60%");
-  await expect(table.locator("tfoot td")).toHaveText(["40", "100%", "+1,242", "−515", "+727"]);
-  await expect(dialog.getByRole("img")).toBeVisible();
+  await expect(table.locator("tfoot td")).toHaveText(["40", "100%", "100%", "+1,242", "−515", "+727"]);
+  await expect(dialog.getByRole("group", {name:"提交次数占比"})).toBeVisible();
+  await expect(dialog.getByRole("group", {name:"行数占比类型"})).toBeVisible();
+  await expect(dialog.getByRole("group", {name:"新增＋删除行数占比"})).toBeVisible();
+  const commitChart=await dialog.getByRole("group",{name:"提交次数占比"}).boundingBox();
+  const lineChart=await dialog.getByRole("group",{name:"新增＋删除行数占比"}).boundingBox();
+  expect(commitChart&&lineChart&&Math.abs(commitChart.y-lineChart.y)).toBeLessThan(1);
+  await expect(dialog.getByText("暂无变更行数",{exact:true})).toHaveCount(0);
   await table.getByRole("row", { name: /Bob/ }).hover();
-  await expect(dialog.locator("figure")).toContainText("25%");
+  await expect(dialog.getByRole("figure",{name:"提交次数占比"})).toContainText("25%");
+  const requestCount=(await calls(page,"repo_commit_statistics_start")).length;
+  await dialog.getByRole("button",{name:"新增",exact:true}).click();
+  await expect(dialog.getByRole("group",{name:"新增行数占比"})).toBeVisible();
+  expect((await calls(page,"repo_commit_statistics_start")).length).toBe(requestCount);
   await dialog.getByRole("button", { name: "全部", exact: true }).click();
-  const lastRequest = async () => (await calls(page, "repo_commit_statistics")).at(-1)?.args;
+  const lastRequest = async () => (await calls(page, "repo_commit_statistics_start")).at(-1)?.args;
   await expect.poll(lastRequest).toMatchObject({ branch: "__ALL__", query: "fix", since: null, until: null });
   await dialog.getByLabel("结束日期").fill("2026-03-08");
   await expect(dialog.getByLabel("开始日期")).toHaveValue("");
@@ -66,6 +76,53 @@ test("commit statistics uses the history scope and inclusive local dates", async
   await expect.poll(lastRequest).toMatchObject(bounds);
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
+});
+
+test("commit counts render before delayed line statistics finish", async ({page}) => {
+  await page.goto("/tests/fixtures/app.html?slow-statistics");
+  await page.getByRole("button",{name:"提交历史",exact:true}).click();
+  await page.getByRole("button",{name:"提交统计",exact:true}).click();
+  const dialog=page.getByRole("dialog",{name:"提交统计"});
+  await expect(dialog.getByRole("status")).toContainText("正在扫描提交");
+  await expect(dialog.getByRole("group",{name:"提交次数占比"})).toBeVisible();
+  await expect(dialog.getByRole("group",{name:"行数占比类型"})).toBeVisible();
+  await expect(dialog.getByRole("status").filter({hasText:"正在统计行数"})).toBeVisible();
+  await expect(dialog.getByRole("group",{name:"新增＋删除行数占比"})).toHaveCount(0);
+  await expect(dialog.getByRole("group",{name:"新增＋删除行数占比"})).toBeVisible({timeout:5000});
+});
+
+test("changing the statistics range cancels its request and ignores delayed results", async ({page}) => {
+  await page.goto("/tests/fixtures/app.html?slow-statistics");
+  await page.getByRole("button",{name:"提交历史",exact:true}).click();
+  await page.getByRole("button",{name:"提交统计",exact:true}).click();
+  const dialog=page.getByRole("dialog",{name:"提交统计"});
+  await expect.poll(async()=> (await calls(page,"repo_commit_statistics_start")).length).toBe(1);
+  await expect(dialog.getByRole("status")).toContainText("正在扫描提交");
+  await dialog.getByRole("button",{name:"近 30 天",exact:true}).click();
+  await expect(dialog.getByRole("button",{name:"近 30 天",exact:true})).toHaveAttribute("aria-pressed","true");
+  await expect.poll(async()=> (await calls(page,"repo_commit_statistics_start")).length).toBe(2);
+  await expect.poll(async()=> (await calls(page,"repo_commit_statistics_cancel_request")).length).toBeGreaterThanOrEqual(1);
+  const starts=await calls(page,"repo_commit_statistics_start");
+  const cancels=await calls(page,"repo_commit_statistics_cancel_request");
+  expect(cancels.some(call=>call.args.requestId===starts[0].args.requestId)).toBe(true);
+  await expect.poll(async()=>starts.length).toBe(2);
+  await expect(dialog.getByRole("group",{name:"提交次数占比"})).toBeVisible();
+  await expect(dialog.getByRole("row",{name:/Alice/})).toContainText("24");
+});
+
+test("statistics keeps tiny authors as independent donut slices", async ({page}) => {
+  await page.goto("/tests/fixtures/app.html?tiny-authors");
+  await page.getByRole("button", {name:"提交历史",exact:true}).click();
+  await page.getByRole("button", {name:"提交统计",exact:true}).click();
+  const dialog=page.getByRole("dialog",{name:"提交统计"});
+  const table=dialog.getByRole("table");
+  await expect(table.getByRole("row",{name:/Tiny/})).toContainText("<0.01%");
+  await expect(dialog.getByText(/其他/)).toHaveCount(0);
+  await expect(dialog.getByRole("group",{name:"提交次数占比"}).locator("circle")).toHaveCount(3);
+  await expect(dialog.getByRole("group",{name:"新增＋删除行数占比"}).locator("circle")).toHaveCount(3);
+  await table.getByRole("row",{name:/Tiny/}).hover();
+  await expect(dialog.locator("figure").nth(0)).toContainText("Tiny");
+  await expect(dialog.locator("figure").nth(1)).toContainText("Tiny");
 });
 
 test("an unpublished branch with zero ahead can be published from the commit area", async ({ page }) => {

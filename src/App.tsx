@@ -74,7 +74,7 @@ import {
 } from "./components/GlobalSearchPanel";
 import { FilePreviewPage } from "./components/DeferredFilePreview";
 import { DocumentQuestionDialog } from "./components/DocumentQuestionDialog";
-import { dirtyDocuments, documentKey, documentRevision, forgetWorkspace, getDocument, refreshDocuments, saveAllDocuments, saveDocument, subscribeDocuments } from "./documents/store";
+import { dirtyDocuments, documentKey, documentRevision, forgetWorkspace, getDocument, refreshDocuments, saveAllDocuments, saveDocument, setDocumentReferences, subscribeDocuments } from "./documents/store";
 import { guardDocuments } from "./documents/guards";
 import { useTauriEvent } from "./hooks/useTauriEvent";
 import { invoke } from "@tauri-apps/api/core";
@@ -107,7 +107,7 @@ import type {
   ConflictMergeApply,
   ConflictMergeData,
   FilePair,
-  GraphCommit,
+  HistoryCommit,
 } from "./historyTypes";
 
 const ConflictWorkspace = lazy(() =>
@@ -256,7 +256,7 @@ export default function App() {
   const [nav, setNav] = useState<NavView>("files");
 
   // ---------------- 提交历史 ----------------
-  const [commits, setCommits] = useState<GraphCommit[]>([]);
+  const [commits, setCommits] = useState<HistoryCommit[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [selectedOid, setSelectedOid] = useState<string | null>(null);
@@ -313,6 +313,15 @@ export default function App() {
   const documentsVersion = useSyncExternalStore(subscribeDocuments, documentRevision);
   const tabDocuments = useRef({ tabs, workspace: status?.workdir ?? null });
   tabDocuments.current = { tabs, workspace: status?.workdir ?? null };
+  useEffect(() => {
+    const keys = new Set<string>();
+    const add = (workspace: string, items: EditorTab[]) => {
+      for (const tab of items) if (tab.kind === "preview" || tab.kind === "workdir-diff" && tab.workdirArea !== "staged") keys.add(documentKey(workspace, tab.path));
+    };
+    for (const [workspace, cached] of workspaceCacheRef.current) if (!sameWorkspace(workspace, status?.workdir ?? "")) add(workspace, cached.tabs ?? []);
+    if (status?.workdir) add(status.workdir, tabs);
+    setDocumentReferences(keys);
+  }, [tabs, status?.workdir, workspaces]);
   const guardClosingTabs = useCallback(async (ids: string[]) => {
     const {tabs: current, workspace} = tabDocuments.current;
     if (!workspace) return true;
@@ -1659,7 +1668,6 @@ export default function App() {
     if (reposDropdownOpenRef.current) void loadCatalog();
   }, handleError);
 
-  useTauriEvent<string>("repo://changed", event => { void refreshDocuments(event.payload || undefined); });
   useTauriEvent("app://quit-requested", () => {
     void (async () => {
       if (await guardDocuments(dirtyDocuments(), "退出前保存所有工作区的修改？")) await invoke("app_quit_confirmed");

@@ -1,70 +1,54 @@
 import { useEffect, useRef, type RefObject } from "react";
 import { sameWorkspace } from "../utils/workspaceIdentity";
+import { refreshDocuments } from "../documents/store";
 import { useTauriEvent } from "./useTauriEvent";
 
+/** Keep inactive workspace events until their active view has been refreshed. */
 export function useRepositoryWatcher(
-  workspace: string | null,
-  busy: RefObject<boolean>,
-  onActiveChange: () => Promise<void>,
-  onOtherChange: () => Promise<void>,
+  workspace: string | null, busy: RefObject<boolean>,
+  onActiveChange: () => Promise<void>, onOtherChange: () => Promise<void>,
   onError: (error: unknown) => void,
 ) {
-  const callbacks = useRef({ onActiveChange, onOtherChange, onError });
-  callbacks.current = { onActiveChange, onOtherChange, onError };
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const needsActiveRefresh = useRef(false);
-  const running = useRef(false);
-  const rerun = useRef(false);
-  const generation = useRef(0);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    generation.current++;
-    needsActiveRefresh.current = false;
-    return () => {
-      mounted.current = false;
-      generation.current++;
-      if (timer.current) clearTimeout(timer.current);
-    };
-  }, [workspace]);
-
-  const flush = async () => {
-    timer.current = null;
-    if (!mounted.current) return;
-    if (busy.current) {
-      timer.current = setTimeout(() => void flush(), 350);
-      return;
-    }
-    if (running.current) {
-      rerun.current = true;
-      return;
-    }
-    const currentGeneration = generation.current;
-    const active = needsActiveRefresh.current;
-    needsActiveRefresh.current = false;
-    running.current = true;
-    try {
-      await (active
-        ? callbacks.current.onActiveChange()
-        : callbacks.current.onOtherChange());
-    } catch (error) {
-      if (currentGeneration === generation.current)
-        callbacks.current.onError(error);
-    } finally {
-      running.current = false;
-      if (mounted.current && rerun.current) {
-        rerun.current = false;
-        timer.current = setTimeout(() => void flush(), 350);
-      }
-    }
+  const current = useRef({workspace, onActiveChange, onOtherChange, onError});
+  current.current = {workspace, onActiveChange, onOtherChange, onError};
+  const pending = useRef(new Map<string, number>());
+  const unknown = useRef(false), other = useRef(false), running = useRef(false), mounted = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const schedule = () => {
+    if (timer.current === undefined && mounted.current) timer.current = setTimeout(() => void flush(), 100);
   };
-  useTauriEvent<string>("repo://changed", (event) => {
-    if (
-      !event.payload ||
-      (workspace && sameWorkspace(event.payload, workspace))
-    )
-      needsActiveRefresh.current = true;
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => void flush(), 350);
+  const flush = async () => {
+    timer.current = undefined;
+    if (!mounted.current) return;
+    if (busy.current || running.current) { schedule(); return; }
+    const captured = current.current;
+    const matches = [...pending.current].filter(([path]) => captured.workspace && sameWorkspace(path, captured.workspace));
+    const active = unknown.current || matches.length > 0;
+    const refreshOther = other.current;
+    if (!active && !refreshOther) return;
+    unknown.current = false; other.current = false; running.current = true;
+    try {
+      if (active) await captured.onActiveChange(); else await captured.onOtherChange();
+      // Never consume a newer event or an event for a view that was switched away.
+      if (current.current.workspace === captured.workspace) for (const [path, version] of matches) {
+        if (pending.current.get(path) === version) pending.current.delete(path);
+      }
+    } catch (error) {
+      if (current.current.workspace === captured.workspace) {
+        captured.onError(error);
+        for (const [path, version] of matches) if (pending.current.get(path) === version) pending.current.delete(path);
+      }
+    } finally { running.current = false; schedule(); }
+  };
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; clearTimeout(timer.current); timer.current = undefined; }; }, []);
+  useEffect(schedule, [workspace]);
+  useTauriEvent<string>("repo://changed", event => {
+    if (event.payload) {
+      pending.current.set(event.payload, (pending.current.get(event.payload) ?? 0) + 1);
+      if (!current.current.workspace || !sameWorkspace(event.payload, current.current.workspace)) {
+        other.current = true; void refreshDocuments(event.payload);
+      }
+    } else unknown.current = true;
+    schedule();
   });
 }

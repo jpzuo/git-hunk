@@ -600,7 +600,64 @@ pub async fn repo_commit_statistics(
 }
 
 #[tauri::command]
+pub async fn repo_commit_statistics_start(
+    workspace: String,
+    app: tauri::AppHandle,
+    branch: String,
+    query: String,
+    since: Option<i64>,
+    until: Option<i64>,
+    on_event: tauri::ipc::Channel<crate::history::StatisticsProgress>,
+) -> AppResult<String> {
+    let state = app.state::<AppState>();
+    let path = state.workspace_path(&workspace)?;
+    let (request_id, cancelled) = state.statistics_jobs.start(&workspace)?;
+    let jobs_app = app.clone(); let jobs_workspace = workspace.clone(); let jobs_id = request_id.clone();
+    let worker_request_id = request_id.clone();
+    let channel_failed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let worker_channel_failed = channel_failed.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let result = (|| -> AppResult<()> {
+            let repo = git2::Repository::open(path)?;
+            let mut sequence = 0;
+            let outcome = crate::history::stream_statistics(&repo, &branch, &query, since, until,
+                worker_request_id.clone(), || cancelled.load(Ordering::Relaxed) || worker_channel_failed.load(Ordering::Relaxed), |progress| {
+                    sequence = progress.sequence;
+                    if on_event.send(progress).is_err() { worker_channel_failed.store(true, Ordering::Relaxed); }
+                });
+            if let Err(error) = outcome {
+                if !cancelled.load(Ordering::Relaxed) {
+                    let _ = on_event.send(crate::history::StatisticsProgress {
+                        request_id: worker_request_id.clone(), sequence: sequence + 1, state: "failed".into(),
+                        scanned: 0, total: None, completed: 0, rows: Vec::new(), error: Some(error.to_string()),
+                    });
+                }
+            }
+            Ok(())
+        })();
+        if let Err(error) = result {
+            if !cancelled.load(Ordering::Relaxed) {
+                let _ = on_event.send(crate::history::StatisticsProgress {
+                    request_id: worker_request_id.clone(), sequence: u64::MAX, state: "failed".into(),
+                    scanned: 0, total: None, completed: 0, rows: Vec::new(), error: Some(error.to_string()),
+                });
+            }
+        }
+        jobs_app.state::<AppState>().statistics_jobs.finish(&jobs_workspace, &jobs_id);
+    });
+    Ok(request_id)
+}
+
+#[tauri::command]
+pub fn repo_commit_statistics_cancel_request(
+    workspace: String, request_id: String, app: tauri::AppHandle,
+) -> AppResult<()> {
+    app.state::<AppState>().statistics_jobs.cancel(&workspace, &request_id)
+}
+
+#[tauri::command]
 pub fn repo_cancel_commit_statistics(workspace: String, app: tauri::AppHandle) -> AppResult<()> {
+    app.state::<AppState>().statistics_jobs.cancel_workspace(&workspace)?;
     app.state::<AppState>()
         .search_generation(&workspace, "statistics")?
         .fetch_add(1, Ordering::SeqCst);

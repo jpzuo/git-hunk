@@ -98,6 +98,7 @@ pub struct AppState {
     pub catalog_path: Mutex<Option<PathBuf>>,
     pub script_runner: crate::script_runner::ScriptRunnerManager,
     pub content_searches: crate::search_session::SearchSessions,
+    pub statistics_jobs: crate::history::StatisticsJobs,
     pub file_search_gen: Arc<AtomicU64>,
     pub history_search_gen: Arc<AtomicU64>,
     pub visibility: Arc<WindowVisibilitySignal>,
@@ -120,6 +121,7 @@ impl Default for AppState {
             catalog_path: Mutex::new(Some(path)),
             script_runner: crate::script_runner::ScriptRunnerManager::default(),
             content_searches: crate::search_session::SearchSessions::default(),
+            statistics_jobs: crate::history::StatisticsJobs::default(),
             file_search_gen: Arc::new(AtomicU64::new(0)),
             history_search_gen: Arc::new(AtomicU64::new(0)),
             visibility: Arc::new(WindowVisibilitySignal::default()),
@@ -149,6 +151,7 @@ impl AppState {
             catalog_path: Mutex::new(path),
             script_runner: crate::script_runner::ScriptRunnerManager::default(),
             content_searches: crate::search_session::SearchSessions::default(),
+            statistics_jobs: crate::history::StatisticsJobs::default(),
             file_search_gen: Arc::new(AtomicU64::new(0)),
             history_search_gen: Arc::new(AtomicU64::new(0)),
             visibility: Arc::new(WindowVisibilitySignal::default()),
@@ -529,6 +532,7 @@ impl AppState {
                 generation.fetch_add(1, Ordering::SeqCst);
             }
         }
+        self.statistics_jobs.cancel_workspace(raw_path)?;
         self.content_searches.close_workspace(raw_path);
         crate::history::close_readers(raw_path);
         // 只停这个工作区的脚本；其它工作区（含同一项目的其它 worktree）必须继续运行。

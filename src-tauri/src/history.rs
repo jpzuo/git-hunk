@@ -1,33 +1,13 @@
-//! 提交历史与 DAG 泳道计算。
-//!
-//! 这是「提交关系图」的核心。算法与渲染解耦：本模块只产出数据结构
-//! （每个 commit 的 `lane`、`passing_lanes`、`merge_lanes`），前端负责画线。
-//!
-//! ## 泳道算法
-//!
-//! 目标：给定按拓扑序（子在前、父在后）排列的提交序列，为每行分配一条泳道，
-//! 并算出「本行到下一行之间有哪几条泳道在穿行」，前端据此画竖向连线。
-//!
-//! 维护 `active: Vec<Option<String>>`，`active[i]` 表示第 i 条泳道当前「期待
-//! 出现」的提交 oid。逐行处理：
-//!
-//! 1. 若当前 commit 的 oid 出现在某个活跃泳道 → 它就是该泳道的延续，沿用该泳道号；
-//!    否则分配一条空闲泳道（优先复用空位，保持图紧凑）。
-//! 2. 该 commit 的第一个父提交接管当前泳道（保证主线连续）。
-//! 3. 其余父提交（合并提交）各占一条新泳道 → 记录进 `merge_lanes`（分叉）。
-//! 4. 处理完后，`active` 中仍指向某个 oid 的泳道即为「穿行」泳道。
-//!
-//! 特殊情况：
-//! - **根提交**（无父）：该泳道在此终结，置空。
-//! - **同一父提交被多个子提交引用**（合并后再分叉）：让先遇到的子提交接管，
-//!   后续子提交不再重复分配泳道，避免线条重复。
-
+//! Commit history readers, snapshots and statistics.
 use git2::{Oid, Repository};
 mod paging;
 mod snapshot;
 pub use snapshot::{CommitTreeEntry, read_commit_file_preview, read_commit_tree};
 mod statistics;
+mod statistics_jobs;
 pub(crate) use statistics::commit_statistics;
+pub(crate) use statistics::{StatisticsProgress, stream_statistics};
+pub(crate) use statistics_jobs::StatisticsJobs;
 
 pub(crate) fn close_readers(workspace: &str) {
     if let Ok(repo) = Repository::open(workspace) {
@@ -40,230 +20,22 @@ pub(crate) fn visited_commits(repo: &Repository) -> usize {
     paging::visited(repo)
 }
 
-#[cfg(test)]
-pub(crate) fn reset_statistics_cache() {
-    statistics::reset_line_stats_cache();
-}
-
-#[cfg(test)]
-pub(crate) fn statistics_diff_calculations() -> usize {
-    statistics::line_stats_calculations()
-}
 use std::collections::HashMap;
 
 use crate::error::{AppError, AppResult};
 use crate::model::{
-    CommitDetail, CommitPage, CommitRef, FilePair, FileStatus, GraphCommit, MAX_PREVIEW_BYTES,
+    CommitDetail, CommitPage, CommitRef, FilePair, FileStatus, HistoryCommit, MAX_PREVIEW_BYTES,
     RefKind,
 };
 
-/// 泳道算法所需的最小输入：oid 与它的父提交列表。
-#[derive(Debug, Clone)]
-pub struct CommitNode {
-    pub oid: String,
-    pub parents: Vec<String>,
-}
-
-/// 泳道算法的输出。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LaneAssignment {
-    /// 本提交所在泳道。
-    pub lane: u32,
-    /// 本行向下连接的线段集合。
-    pub segments: Vec<crate::model::LaneSegment>,
-    /// 本提交分叉出的额外泳道。
-    pub merge_lanes: Vec<u32>,
-}
-
-/// 纯算法入口：给定拓扑序的提交节点，计算每一行的泳道与连线。
-///
-/// 不依赖 git 仓库，便于用单元测试把算法行为钉死。
-///
-/// ## 语义
-///
-/// `active[i] = Some(oid)` 表示「第 i 条泳道正在等待 `oid` 出现」。
-/// 关键不变式：**同一个 oid 至多占据一条泳道**。多个子提交指向同一父提交时，
-/// 只有最早的那个会把父提交登记到自己的泳道，后来的子提交直接连过去（画斜线），
-/// 否则同一父提交会占多条泳道，图就会错乱。
-///
-/// 分配父提交泳道时，若该父提交已被登记，绝不覆盖。
-#[cfg(test)]
-pub fn assign_lanes(nodes: &[CommitNode]) -> Vec<LaneAssignment> {
-    assign_lanes_continuing(nodes, &mut Vec::new())
-}
-
-fn assign_lanes_continuing(
-    nodes: &[CommitNode],
-    active: &mut Vec<Option<String>>,
-) -> Vec<LaneAssignment> {
-    let mut out: Vec<LaneAssignment> = Vec::with_capacity(nodes.len());
-
-    // 找到一条可用泳道，`avoid` 为本行独占、不可复用的泳道。
-    let alloc_lane = |active: &mut Vec<Option<String>>, avoid: Option<u32>| -> u32 {
-        match active
-            .iter()
-            .enumerate()
-            .position(|(i, s)| s.is_none() && Some(i as u32) != avoid)
-        {
-            Some(i) => i as u32,
-            None => {
-                active.push(None);
-                (active.len() - 1) as u32
-            }
-        }
-    };
-
-    for node in nodes {
-        // 所有正在等待本提交的泳道（汇合时可能多条）
-        let waiting: Vec<u32> = active
-            .iter()
-            .enumerate()
-            .filter(|(_, s)| s.as_deref() == Some(node.oid.as_str()))
-            .map(|(i, _)| i as u32)
-            .collect();
-
-        // 本行泳道：沿用最早等待它的那条；无人等待则新分配
-        let lane = match waiting.first() {
-            Some(l) => *l,
-            None => alloc_lane(active, None),
-        };
-
-        // 其余等待者到此终结（它们会在本行画出汇合斜线）
-        for other in waiting.iter().skip(1) {
-            active[*other as usize] = None;
-        }
-
-        // 本泳道先清空，随后交给父提交；本行后续分配必须避开它
-        active[lane as usize] = None;
-
-        let mut segments: Vec<crate::model::LaneSegment> = Vec::new();
-
-        // 汇合斜线：从被终结的泳道连到本泳道
-        for other in waiting.iter().skip(1) {
-            segments.push(crate::model::LaneSegment {
-                from_lane: *other,
-                to_lane: lane,
-            });
-        }
-
-        // 处理父提交。
-        //
-        // 第一父提交**总是**占用本行泳道，即使该父提交已被别的泳道登记。
-        // 原因：h2、h3 这类兄弟提交都指向同一父提交 base 时，它们各自的泳道
-        // 必须保持「等待 base」的状态直到 base 真正的行出现，届时再汇合。
-        // 若因为 base 已登记就提前释放本泳道，该泳道会被后续兄弟提交复用，
-        // 导致两条本应平行的分支挤在同一条泳道上。
-        let mut merge_lanes: Vec<u32> = Vec::new();
-        let mut sibling_lanes: Vec<u32> = Vec::new();
-        for (idx, parent) in node.parents.iter().enumerate() {
-            if idx == 0 {
-                // 记录「除本行泳道外，还有哪些泳道也在等这个父提交」，
-                // 父提交行出现时要把它们连过来（汇合）。
-                sibling_lanes = active
-                    .iter()
-                    .enumerate()
-                    .filter(|(i, s)| *i as u32 != lane && s.as_deref() == Some(parent.as_str()))
-                    .map(|(i, _)| i as u32)
-                    .collect();
-
-                active[lane as usize] = Some(parent.clone());
-                segments.push(crate::model::LaneSegment {
-                    from_lane: lane,
-                    to_lane: lane,
-                });
-                continue;
-            }
-
-            // 其余父提交（合并提交）若已被登记则直接连过去，不再分叉
-            let existing = active
-                .iter()
-                .enumerate()
-                .find(|(_, s)| s.as_deref() == Some(parent.as_str()))
-                .map(|(i, _)| i as u32);
-
-            let parent_lane = match existing {
-                Some(l) => l,
-                None => {
-                    let l = alloc_lane(active, Some(lane));
-                    active[l as usize] = Some(parent.clone());
-                    merge_lanes.push(l);
-                    l
-                }
-            };
-
-            segments.push(crate::model::LaneSegment {
-                from_lane: lane,
-                to_lane: parent_lane,
-            });
-        }
-
-        // 本提交的父提交若已被兄弟泳道等待，本行也要画一条指向兄弟泳道的线，
-        // 否则两条竖直平行线会看起来互不相连。
-        for s in &sibling_lanes {
-            // 已在上面处理过的汇合段不重复添加
-            if !segments
-                .iter()
-                .any(|seg| seg.from_lane == lane && seg.to_lane == *s)
-            {
-                // 兄弟泳道指向本泳道（汇合），方向统一为「从外侧到本泳道」
-                segments.push(crate::model::LaneSegment {
-                    from_lane: *s,
-                    to_lane: lane,
-                });
-            }
-        }
-
-        // 其余仍在穿行的泳道：竖直穿过本行
-        for (i, s) in active.iter().enumerate() {
-            let i = i as u32;
-            if s.is_some()
-                && i != lane
-                && !segments
-                    .iter()
-                    .any(|seg| seg.from_lane == i && seg.to_lane == i)
-            {
-                // 只有本来就在穿行的泳道才需要竖线；刚分配的父泳道已在上面处理
-                let is_new_parent_lane = merge_lanes.contains(&i);
-                if !is_new_parent_lane {
-                    segments.push(crate::model::LaneSegment {
-                        from_lane: i,
-                        to_lane: i,
-                    });
-                }
-            }
-        }
-
-        // 去重并排序，保证输出稳定
-        segments.sort();
-        segments.dedup();
-
-        out.push(LaneAssignment {
-            lane,
-            segments,
-            merge_lanes,
-        });
-
-        // 收缩尾部空泳道
-        while matches!(active.last(), Some(None)) {
-            active.pop();
-        }
-    }
-
-    out
-}
-
-/// 构造单行提交节点输出（供普通 DAG 分页与全历史筛选分页共用）。
-#[allow(clippy::too_many_arguments)]
-fn build_graph_commit(
+/// 构造列表行，供普通分页与全历史筛选分页共用。
+fn build_history_commit(
     commit: &git2::Commit<'_>,
     oid_str: String,
     parents: Vec<String>,
-    lane: u32,
-    segments: Vec<crate::model::LaneSegment>,
-    merge_lanes: Vec<u32>,
     ref_map: &HashMap<String, Vec<CommitRef>>,
     head_oid: Option<&str>,
-) -> GraphCommit {
+) -> HistoryCommit {
     let short = commit
         .as_object()
         .short_id()
@@ -273,7 +45,7 @@ fn build_graph_commit(
     let refs = ref_map.get(&oid_str).cloned().unwrap_or_default();
     let is_head = head_oid == Some(oid_str.as_str());
 
-    GraphCommit {
+    HistoryCommit {
         oid: oid_str,
         short_oid: short,
         summary: commit.summary().unwrap_or("").to_string(),
@@ -281,9 +53,6 @@ fn build_graph_commit(
         author_email: commit.author().email().unwrap_or("").to_string(),
         timestamp: commit.time().seconds(),
         parents,
-        lane,
-        segments,
-        merge_lanes,
         refs,
         is_head,
     }

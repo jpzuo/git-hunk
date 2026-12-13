@@ -10,12 +10,7 @@ export interface CommitRef {
   is_head: boolean;
 }
 
-export interface LaneSegment {
-  from_lane: number;
-  to_lane: number;
-}
-
-export interface GraphCommit {
+export interface HistoryCommit {
   oid: string;
   short_oid: string;
   summary: string;
@@ -23,16 +18,12 @@ export interface GraphCommit {
   author_email: string;
   timestamp: number;
   parents: string[];
-  lane: number;
-  segments: LaneSegment[];
-  merge_lanes: number[];
   refs: CommitRef[];
   is_head: boolean;
 }
 
 export interface CommitPage {
-  commits: GraphCommit[];
-  lane_count: number;
+  commits: HistoryCommit[];
   has_more: boolean;
 }
 
@@ -42,6 +33,19 @@ export interface AuthorStats {
   commits: number;
   additions: number;
   deletions: number;
+  line_commits_done: number;
+  line_commits_total: number;
+}
+
+export interface CommitStatisticsProgress {
+  request_id: string;
+  sequence: number;
+  state: "scanning" | "lines" | "complete" | "failed" | "cancelled";
+  scanned: number;
+  total: number | null;
+  completed: number;
+  rows: AuthorStats[];
+  error: string | null;
 }
 
 export interface CommitDetail {

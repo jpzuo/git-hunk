@@ -224,19 +224,9 @@ pub struct CommitRef {
     pub is_head: bool,
 }
 
-/// 提交图上一条连线（本行到下一行之间的一段）。
-///
-/// `from_lane == to_lane` 表示竖直直连；不同则表示该提交的父提交在别的泳道，
-/// 需要画斜线/曲线。前端按 `(from_lane, y_row) -> (to_lane, y_next)` 连线即可。
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
-pub struct LaneSegment {
-    pub from_lane: u32,
-    pub to_lane: u32,
-}
-
-/// 提交图上的一行。
+/// 提交历史列表的一行。
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct GraphCommit {
+pub struct HistoryCommit {
     pub oid: String,
     pub short_oid: String,
     pub summary: String,
@@ -246,12 +236,6 @@ pub struct GraphCommit {
     pub timestamp: i64,
     /// 父提交 oid 列表（合并提交有多个）。
     pub parents: Vec<String>,
-    /// 该提交所在的泳道序号（0 起）。
-    pub lane: u32,
-    /// 本行渲染所需的全部连线：包含「穿过本行的其他泳道」与本提交到父提交的连线。
-    pub segments: Vec<LaneSegment>,
-    /// 本提交有多个父提交时，额外分叉出的泳道序号（便于测试与高亮）。
-    pub merge_lanes: Vec<u32>,
     /// 挂在该提交上的引用。
     pub refs: Vec<CommitRef>,
     /// 该提交是否是当前 HEAD。
@@ -261,20 +245,20 @@ pub struct GraphCommit {
 /// 提交历史页。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CommitPage {
-    pub commits: Vec<GraphCommit>,
-    /// 本次渲染用到的最大泳道数，用于前端计算 SVG 宽度。
-    pub lane_count: u32,
+    pub commits: Vec<HistoryCommit>,
     /// 是否还有更多（用于滚动加载）。
     pub has_more: bool,
 }
 
-#[derive(Debug, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct AuthorStats {
     pub name: String,
     pub email: String,
     pub commits: usize,
     pub additions: usize,
     pub deletions: usize,
+    pub line_commits_done: usize,
+    pub line_commits_total: usize,
 }
 
 /// 提交详情。

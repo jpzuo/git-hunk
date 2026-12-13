@@ -4,7 +4,7 @@
 
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { GitMerge } from "lucide-react";
-import type { CommitRef, GraphCommit } from "../historyTypes";
+import type { CommitRef, HistoryCommit } from "../historyTypes";
 
 const ROW_HEIGHT = 30;
 const OVERSCAN = 12;
@@ -54,7 +54,7 @@ function renderMatchHighlight(
 }
 
 interface Props {
-  commits: GraphCommit[];
+  commits: HistoryCommit[];
   selectedOid: string | null;
   loading: boolean;
   hasMore: boolean;

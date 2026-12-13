@@ -1,8 +1,8 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Code, Copy, Eye, ExternalLink, RefreshCw, Search } from "lucide-react";
 import { marked } from "marked";
 import { useDocument } from "../documents/useDocument";
-import { checkDocument } from "../documents/store";
+import { checkDocument, documentKey, subscribeDocumentContent } from "../documents/store";
 import { CodeWrapButton, useCodeWrap } from "../hooks/useCodeWrap";
 import { sanitizeMarkdownHtml } from "../utils/sanitizeHtml";
 import { requestFind } from "../utils/findBridge";
@@ -19,8 +19,9 @@ export function WorkspaceFilePage({workspace, path, refreshNonce, activeTab, onN
   const {doc, error} = useDocument(workspace, path, refreshNonce);
   const wrap = useCodeWrap();
   const [preview, setPreview] = useState(false);
+  const contentVersion = useSyncExternalStore(fn => preview ? subscribeDocumentContent(documentKey(workspace, path), fn) : () => {}, () => preview ? doc?.contentRevision ?? 0 : 0);
   const markdown = /\.(md|markdown|mdown|mkd)$/i.test(path);
-  const html = useMemo(() => markdown && doc ? sanitizeMarkdownHtml(marked.parse(doc.text, {gfm: true, breaks: true}) as string) : "", [markdown, doc?.text]);
+  const html = useMemo(() => preview && markdown && doc ? sanitizeMarkdownHtml(marked.parse(doc.text, {gfm: true, breaks: true}) as string) : "", [preview, markdown, doc?.key, doc?.generation, contentVersion]);
   const report = (cause: unknown) => onShowToast?.("error", String(cause));
   if (error) return <div className="flex-1 p-6 text-[13px] text-[#e2c08d]">无法打开工作区文件：{path}<p>{error}</p><button onClick={() => onOpenFileExternal?.(path)}>外部打开</button></div>;
   if (!doc) return <div className="flex-1 p-4 text-[12px] text-[#858585]">正在打开文件…</div>;

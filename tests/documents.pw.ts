@@ -156,3 +156,18 @@ test("find highlights survive continued typing and mixed endings survive undo an
   await editor(page).press("Control+End"); await editor(page).press("x");
   await expect(editor(page)).toContainText("last!x"); expect(errors).toEqual([]);
 });
+
+test("recently closed saved files retain undo history and cold files are excluded from event refresh", async ({page}) => {
+  await openFile(page); await replace(page, "saved recent draft"); await editor(page).press("Control+s");
+  await expect(page.locator('[data-tab-id="preview:file.ts"] [aria-label="未保存修改"]')).toHaveCount(0);
+  await page.locator('[data-tab-id="preview:file.ts"] button').click();
+  await expect(page.locator('[data-tab-id="preview:file.ts"]')).toHaveCount(0);
+  const before = (await calls(page, "repo_read_text_document")).length;
+  await page.evaluate(() => (window as unknown as {__fixture: {emit: (event: string, payload: unknown) => void}}).__fixture.emit("repo://changed", "/fixture/repo"));
+  await expect.poll(async () => (await calls(page, "repo_status")).length).toBeGreaterThan(1);
+  expect((await calls(page, "repo_read_text_document")).length).toBe(before);
+  await page.locator("aside").getByText("file.ts", {exact: true}).click();
+  await expect(editor(page)).toContainText("saved recent draft");
+  await editor(page).press("Control+z"); await expect(editor(page)).toContainText("const next = 2;");
+  await expect(page.locator('[data-tab-id="preview:file.ts"] [aria-label="未保存修改"]')).toBeVisible();
+});

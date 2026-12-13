@@ -52,6 +52,7 @@ import type {
 } from "./types";
 import type {
   AuthorStats,
+  CommitStatisticsProgress,
   CommitDetail,
   CommitPage,
   CommitTreeEntry,
@@ -74,6 +75,7 @@ let transitions: Promise<unknown> = Promise.resolve();
 let transitionSequence = 0;
 let writeEpoch = 0;
 let contentSearchStarts: Promise<unknown> = Promise.resolve();
+let statisticsStarts: Promise<unknown> = Promise.resolve();
 const globalRepoCommands = new Set([
   "repo_open",
   "repo_discover",
@@ -247,6 +249,12 @@ export function createApi(workspace: string | null) {
       }),
     commitStatistics: (branch: string, query: string, since: number | null, until: number | null) =>
       call<AuthorStats[]>("repo_commit_statistics", { branch, query, since, until }),
+    startCommitStatistics: (branch: string, query: string, since: number | null, until: number | null, onProgress: (progress: CommitStatisticsProgress) => void) => {
+      const channel = new Channel<CommitStatisticsProgress>(); channel.onmessage = onProgress;
+      const request = statisticsStarts.catch(() => {}).then(() => call<string>("repo_commit_statistics_start", { branch, query, since, until, onEvent: channel }, true));
+      statisticsStarts = request; return request;
+    },
+    cancelCommitStatisticsRequest: (requestId: string) => invoke<void>("repo_commit_statistics_cancel_request", { workspace, requestId }),
     cancelCommitStatistics: () => call<void>("repo_cancel_commit_statistics"),
     commitDetail: (oid: string) =>
       call<CommitDetail>("repo_commit_detail", { oid }),

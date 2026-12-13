@@ -47,7 +47,7 @@ Object.assign(window, {
       if (command === "workspace_list") return [...opened].map(summary);
       if (command === "workspace_close") { opened.delete(args.path as string); return null; }
       if (command === "repo_read_dir") return [{ name: "README.md", path: "README.md", is_dir: false, is_markdown: true, is_image: false, size: 12 }];
-      if (command === "repo_history") return { commits: [], lane_count: 1, has_more: false };
+      if (command === "repo_history") return { commits: [], has_more: false };
       if (["repo_branches", "repo_stashes", "repo_tags", "repo_list_running_scripts", "repo_discover_scripts", "catalog_list"].includes(command)) return [];
       if (command === "plugin:app|version") return "0.2.0";
       if (command === "plugin:event|listen") return 1;
