@@ -1772,7 +1772,9 @@ export default function App() {
     () => ({
       repoPath,
       status,
-      canSaveFile: Boolean(activeDocument?.dirty && !activeDocument.disk.read_only_reason),
+      // 保存命令需要在文档已保存后仍保持可用，这样重复按 Ctrl+S 是幂等操作，
+      // 而不是在第一次保存完成后被命令注册器拦截。saveDocument 会对干净文档安全地 no-op。
+      canSaveFile: Boolean(activeDocument && !activeDocument.disk.read_only_reason),
       hasDirtyDocuments: Boolean(repoPath && dirtyDocuments(repoPath).length),
       saveFile: async () => { if (activeDocument) await saveDocument(activeDocument); },
       saveAllFiles: () => saveAllDocuments(repoPath ?? undefined),

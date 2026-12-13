@@ -20,7 +20,7 @@ import { buildCommands } from "../builtin";
 import { buildKeybindingHints, keybindings } from "../keybindings";
 import { buildMenuEntries } from "../menus";
 import { paletteGroups } from "../paletteGroups";
-import { CommandRegistry, matchCommands, type CommandContext } from "../registry";
+import { CommandRegistry, getCommandDisabledReason, matchCommands, type CommandContext } from "../registry";
 
 function setup() {
   const registry = new CommandRegistry();
@@ -135,6 +135,28 @@ describe("command identity and compatibility", () => {
     expect(matches.some((match) => match.command.id === alias)).toBe(false);
     await registry.execute(alias, ctx);
     expect(ctx[callback]).toHaveBeenCalledOnce();
+  });
+});
+
+describe("file save availability", () => {
+  it("keeps file.save available for an already saved editable document", async () => {
+    const { registry, ctx } = setup();
+    const saveFile = vi.fn(async () => {});
+    const cleanEditableContext = { ...ctx, canSaveFile: true, saveFile };
+
+    await registry.execute("file.save", cleanEditableContext);
+    await registry.execute("file.save", cleanEditableContext);
+
+    expect(saveFile).toHaveBeenCalledTimes(2);
+    expect(getCommandDisabledReason(registry.get("file.save")!, cleanEditableContext)).toBeUndefined();
+  });
+
+  it("still disables file.save for read-only or missing file contexts", () => {
+    const { registry, ctx } = setup();
+    const command = registry.get("file.save")!;
+
+    expect(command.enabled?.({ ...ctx, canSaveFile: false })).toBe(false);
+    expect(command.enabled?.({ ...ctx, canSaveFile: undefined })).toBe(false);
   });
 });
 

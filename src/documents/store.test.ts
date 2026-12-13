@@ -21,7 +21,9 @@ describe("shared workspace documents", () => {
     expect(doc.dirty).toBe(true);
     vi.mocked(documentIO.save).mockImplementation(async (_workspace, _path, content) => ({saved: true, document: disk(content, "saved")}));
     await saveDocument(doc);
+    await saveDocument(doc);
     expect(documentIO.save).toHaveBeenCalledWith("C:/repo", "a.ts", "\uFEFFone\r\nTWO\nlast", "\uFEFFone\r\ntwo\nlast", false);
+    expect(documentIO.save).toHaveBeenCalledTimes(1);
     expect(doc.dirty).toBe(false);
   });
   it("retains edits typed during saving, and does not adopt a stale read", async () => {
