@@ -317,6 +317,63 @@ fn commit_statistics_filters_before_diff_and_supports_cancellation() {
 }
 
 #[test]
+fn commit_statistics_keeps_complete_results_when_commit_times_are_not_monotonic() {
+    use crate::history::commit_statistics;
+    let dir = tempfile::tempdir().unwrap();
+    let repo = git2::Repository::init(dir.path()).unwrap();
+
+    // The child is newer in topology but has an older author timestamp than its parent.
+    // The date filter must still visit the child instead of stopping after the parent.
+    let parent = make_commit(&repo, "Parent", "parent@example.com", "parent", 300, &[]);
+    let child = make_commit(&repo, "Child", "child@example.com", "child", 200, &[parent]);
+    let rows = commit_statistics(
+        &repo,
+        "HEAD",
+        "",
+        Some(1_700_000_150),
+        Some(1_700_000_250),
+        || false,
+    )
+    .unwrap();
+    assert_eq!(rows.iter().map(|row| row.commits).sum::<usize>(), 1);
+    assert_eq!(child, repo.head().unwrap().target().unwrap());
+}
+
+#[test]
+fn commit_statistics_reuses_immutable_line_stats_across_repeated_ranges() {
+    use crate::history::{commit_statistics, reset_statistics_cache, statistics_diff_calculations};
+    let dir = tempfile::tempdir().unwrap();
+    let repo = git2::Repository::init(dir.path()).unwrap();
+    let root = make_commit(&repo, "Author", "author@example.com", "root", 100, &[]);
+    make_commit(&repo, "Author", "author@example.com", "next", 200, &[root]);
+
+    reset_statistics_cache();
+    let first = commit_statistics(
+        &repo,
+        "HEAD",
+        "",
+        Some(1_700_000_000),
+        Some(1_700_001_000),
+        || false,
+    )
+    .unwrap();
+    let calculations_after_first = statistics_diff_calculations();
+    let second = commit_statistics(
+        &repo,
+        "HEAD",
+        "",
+        Some(1_700_000_000),
+        Some(1_700_001_000),
+        || false,
+    )
+    .unwrap();
+    assert_eq!(first.iter().map(|row| row.commits).sum::<usize>(), 2);
+    assert_eq!(second.iter().map(|row| row.commits).sum::<usize>(), 2);
+    assert!(calculations_after_first >= 2);
+    assert_eq!(statistics_diff_calculations(), calculations_after_first);
+}
+
+#[test]
 fn read_history_filters_beyond_first_page_with_pagination() {
     let (_dir, repo) = create_history_test_repo();
 

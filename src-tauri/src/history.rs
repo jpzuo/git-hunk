@@ -25,7 +25,7 @@
 use git2::{Oid, Repository};
 mod paging;
 mod snapshot;
-pub use snapshot::{CommitTreeEntry, read_commit_tree, read_commit_file_preview};
+pub use snapshot::{CommitTreeEntry, read_commit_file_preview, read_commit_tree};
 mod statistics;
 pub(crate) use statistics::commit_statistics;
 
@@ -38,6 +38,16 @@ pub(crate) fn close_readers(workspace: &str) {
 #[cfg(test)]
 pub(crate) fn visited_commits(repo: &Repository) -> usize {
     paging::visited(repo)
+}
+
+#[cfg(test)]
+pub(crate) fn reset_statistics_cache() {
+    statistics::reset_line_stats_cache();
+}
+
+#[cfg(test)]
+pub(crate) fn statistics_diff_calculations() -> usize {
+    statistics::line_stats_calculations()
 }
 use std::collections::HashMap;
 

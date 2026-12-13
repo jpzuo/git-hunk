@@ -31,6 +31,20 @@ test("commit statistics uses the history scope and inclusive local dates", async
   await page.getByPlaceholder(/搜索提交、作者/).fill("fix");
   await page.getByRole("button", { name: "提交统计", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "提交统计" });
+  const initialRequest = async () => (await calls(page, "repo_commit_statistics")).at(-1)?.args;
+  const expectedRecentWeek = await page.evaluate(() => {
+    const now = new Date();
+    const start = new Date(now);
+    start.setDate(start.getDate() - 6);
+    const midnight = (value: Date) => {
+      value.setHours(0, 0, 0, 0);
+      return value.getTime() / 1000;
+    };
+    const end = new Date(now);
+    end.setDate(end.getDate() + 1);
+    return { since: midnight(start), until: midnight(end) };
+  });
+  await expect.poll(initialRequest).toMatchObject(expectedRecentWeek);
   const table = dialog.getByRole("table");
   await expect(table.getByRole("row", { name: /Alice/ })).toContainText("60%");
   await expect(table.locator("tfoot td")).toHaveText(["40", "100%", "+1,242", "−515", "+727"]);

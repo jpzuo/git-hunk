@@ -62,7 +62,7 @@ function useStatistics({ api, branch, query }: Props, since: number | null, unti
 }
 
 function StatisticsPanel(props: Props) {
-  const [range, setRange] = useState(() => recentDays(30));
+  const [range, setRange] = useState(() => recentDays(7));
   const all = range.days === 0;
   const since = all ? null : midnight(range.start);
   const until = all ? null : midnight(range.end, true);
