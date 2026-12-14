@@ -21,6 +21,7 @@ mod process;
 mod remote_sync;
 mod project_scripts;
 mod script_runner;
+mod terminal;
 mod state;
 mod update;
 mod watcher;
@@ -222,6 +223,9 @@ pub fn run() {
             commands::repo_commit_detail,
             commands::repo_commit_tree,
             commands::repo_commit_file_preview,
+            commands::repo_file_history,
+            commands::repo_file_blame,
+            commands::repo_compare_file_versions,
             commands::repo_commit_file_diff,
             commands::repo_commit_file_pair,
             // 分支
@@ -303,6 +307,11 @@ pub fn run() {
             commands::repo_run_script,
             commands::repo_stop_script,
             commands::repo_list_running_scripts,
+            commands::terminal_create,
+            commands::terminal_write,
+            commands::terminal_resize,
+            commands::terminal_close,
+            commands::terminal_list,
             // 自动更新
             update::update_check,
             update::update_install,
@@ -319,11 +328,13 @@ pub fn run() {
                     api.prevent_exit();
                 } else if let Some(state) = app_handle.try_state::<AppState>() {
                     state.stop_all_scripts();
+                    state.terminal_manager.stop_all();
                 }
             }
             tauri::RunEvent::Exit => {
                 if let Some(state) = app_handle.try_state::<AppState>() {
                     state.stop_all_scripts();
+                    state.terminal_manager.stop_all();
                 }
             }
             _ => {}

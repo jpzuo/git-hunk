@@ -32,6 +32,7 @@ import {
 import "./index.css";
 
 import { useScriptRuns } from "./hooks/useScriptRuns";
+import { useTerminals } from "./hooks/useTerminals";
 import { useRepositoryLists } from "./hooks/useRepositoryLists";
 import { useRepositoryWatcher } from "./hooks/useRepositoryWatcher";
 import { useStartupRestore } from "./hooks/useStartupRestore";
@@ -84,6 +85,7 @@ import { useUpdater } from "./updater/useUpdater";
 import { useZoom } from "./zoom/useZoom";
 import { formatZoom, isDefaultZoom } from "./zoom/zoomUtils";
 import { CommitDetailSidebar } from "./components/CommitDetailSidebar";
+import { FileHistoryPanel } from "./components/FileHistoryPanel";
 import type { SnapshotTreeState } from "./components/CommitSnapshotTree";
 import type {
   BranchActionMode,
@@ -254,6 +256,19 @@ export default function App() {
 
   // ---------------- 导航 ----------------
   const [nav, setNav] = useState<NavView>("files");
+  const [fileHistory, setFileHistory] = useState<{ path: string; workspace: string } | null>(null);
+  const fileHistoryWorkspace = useRef<string | null>(null);
+  useEffect(() => {
+    if (fileHistoryWorkspace.current !== (status?.workdir ?? null)) {
+      fileHistoryWorkspace.current = status?.workdir ?? null;
+      setFileHistory(null);
+    }
+  }, [status?.workdir]);
+  const openFileHistory = useCallback((path: string) => {
+    if (!status?.workdir) return;
+    setNav("files");
+    setFileHistory({ path, workspace: status.workdir });
+  }, [status?.workdir]);
 
   // ---------------- 提交历史 ----------------
   const [commits, setCommits] = useState<HistoryCommit[]>([]);
@@ -458,6 +473,10 @@ export default function App() {
   const { ensureBranches, ensureStashes, ensureTags, ensureScripts, invalidateLists, branches, setBranches, branchesLoading, loadBranches, stashes, setStashes, stashesLoading, stashesLoaded, loadStashes, tags, setTags, tagsLoading, loadTags, scriptGroups, setScriptGroups, scriptsLoading, loadScripts } = useRepositoryLists(api, handleError);
   const onRunStarted = useCallback(() => { if (nav === "scripts") setActiveTabId(null); }, [nav]);
   const { scriptRuns, activeRunId, setActiveRunId, handleRunScript, handleStopRun, handleRestartScript, handleClearScriptLogs, handleCloseScriptRunTab } = useScriptRuns(api, handleError, onRunStarted);
+  const terminals = useTerminals(api, repoPath, handleError);
+  useEffect(() => {
+    if (activeRunId) terminals.selectScriptRun();
+  }, [activeRunId, terminals.selectScriptRun]);
 
   // ---------------- 数据加载 ----------------
 
@@ -604,6 +623,23 @@ export default function App() {
     },
     [api, handleError, putBoundedTabPair, tabs],
   );
+
+  const loadVersionComparePair = useCallback(async (tab: EditorTab) => {
+    if (!tab.commitOldOid || !tab.commitOid) return;
+    const request = (tabPairReqRef.current.get(tab.id) ?? 0) + 1;
+    tabPairReqRef.current.set(tab.id, request);
+    setTabLoadingMap(previous => ({...previous, [tab.id]: true}));
+    try {
+      const pair = await api.compareFileVersions(tab.commitOldOid, tab.compareOldPath ?? tab.path, tab.commitOid, tab.path);
+      if (!api.isCurrent() || tabPairReqRef.current.get(tab.id) !== request) return;
+      putBoundedTabPair(tab.id, pair, tabs);
+    } catch (cause) {
+      if (!api.isCurrent() || tabPairReqRef.current.get(tab.id) !== request) return;
+      handleError(cause);
+    } finally {
+      if (api.isCurrent() && tabPairReqRef.current.get(tab.id) === request) setTabLoadingMap(previous => ({...previous, [tab.id]: false}));
+    }
+  }, [api, handleError, putBoundedTabPair, tabs]);
 
   const openStashDiffTab = useCallback(
     (stash: StashInfo, path: string, fileStatus?: FileStatus) => {
@@ -829,6 +865,16 @@ export default function App() {
     setActiveTabId(id);
   }, []);
 
+  const openFileVersionCompareTab = useCallback((older: {commit: HistoryCommit; path: string}, newer: {commit: HistoryCommit; path: string}) => {
+    const id = `file-versions:${older.commit.oid}:${newer.commit.oid}:${older.path}:${newer.path}`;
+    setTabs(previous => previous.some(tab => tab.id === id) ? previous : [...previous, {
+      id, kind: "commit-version-diff", title: newer.path.split("/").pop() ?? newer.path,
+      subtitle: `(${older.commit.short_oid} ↔ ${newer.commit.short_oid})`, path: newer.path,
+      commitOid: newer.commit.oid, commitOldOid: older.commit.oid, compareOldPath: older.path, isReadOnly: true,
+    }]);
+    setActiveTabId(id);
+  }, []);
+
   const loadCommitDetail = useCallback(
     async (oid: string, openFirstTab = false) => {
       const request = ++commitDetailRequest.current;
@@ -857,6 +903,12 @@ export default function App() {
     },
     [api, handleError, openCommitDiffTab],
   );
+  const openBlameCommit = useCallback((oid: string) => {
+    setFileHistory(null);
+    setNav("history");
+    setActiveTabId(null);
+    void loadCommitDetail(oid, false);
+  }, [loadCommitDetail]);
 
   // 打开或切换仓库加载提交历史后，默认选中第一条提交展示详情
   useEffect(() => {
@@ -943,6 +995,8 @@ export default function App() {
       if (!tabPairs[activeTab.id] && !tabLoadingMap[activeTab.id]) {
         void loadStashFilePair(activeTab.stashOid, activeTab.path, activeTab.id);
       }
+    } else if (activeTab.kind === "commit-version-diff" && activeTab.commitOldOid && activeTab.commitOid) {
+      if (!tabPairs[activeTab.id] && !tabLoadingMap[activeTab.id]) void loadVersionComparePair(activeTab);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab]);
@@ -1919,8 +1973,7 @@ export default function App() {
     ],
   );
 
-  // SCM「…」菜单与提交区「更多」都从命令注册表取同一份定义。
-  const scmMenu = useMemo(() => buildMenuEntries(registry, ctx, "scm"), [registry, ctx]);
+  // 提交区「更多」从命令注册表取同一份定义。
   const commitMenu = useMemo(() => buildMenuEntries(registry, ctx, "commit"), [registry, ctx]);
   const runMenuCommand = useCallback(
     (id: string) => {
@@ -2468,14 +2521,6 @@ export default function App() {
   const onPush = () => runRemoteAction(() => remoteActions.push());
   const onSync = () => runRemoteAction(() => remoteActions.sync());
 
-  // Stash 操作
-  const onStashSave = withStash(
-    async (msg: string, includeUntracked: boolean, keepIndex?: boolean) => {
-      const res = await api.stashSave(msg, includeUntracked, Boolean(keepIndex));
-      showToast("info", res.stdout.trim() || "工作区变更已储藏");
-    },
-  );
-
   const onStashPop = withStash(async (index: number) => {
     const res = await api.stashPop(index);
     showToast("info", res.stdout.trim() || `已恢复 stash@{${index}}`);
@@ -2775,6 +2820,7 @@ export default function App() {
                 aria-label={item.label}
                 title={tooltipText}
                 onClick={() => {
+                  setFileHistory(null);
                   setNav(item.id);
                   if (item.id === "search") {
                     setGlobalSearchFocusNonce((n) => n + 1);
@@ -2861,7 +2907,6 @@ export default function App() {
         {nav === "changes" && (
           <aside className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#181818]">
             <SourceControlPanel
-              onStashSave={onStashSave}
               operationRunning={operationRunning}
               noVerify={noVerify}
               onNoVerifyChange={setNoVerify}
@@ -2941,7 +2986,6 @@ export default function App() {
               }}
               onStageAll={() => void doStageAll()}
               onRefresh={() => void refresh()}
-              menuEntries={scmMenu}
               commitMenuEntries={commitMenu}
               onMenuCommand={runMenuCommand}
               onPush={onPush}
@@ -2963,8 +3007,10 @@ export default function App() {
           </aside>
         )}
         {activeWorkspacePath && nav === "files" && (
-          <aside className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#181818]">
-            <FileExplorerPanel
+          <ResizableSplit id="file-history" orientation="vertical" label="调整文件历史区域高度"
+            defaultSize={68} unit="percent" minFirstSize={180} minSecondSize={130}
+            firstVisible secondVisible={Boolean(fileHistory)}
+            first={<aside className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#181818]"><FileExplorerPanel
               workdir={repoPath}
               status={status}
               refreshSignal={explorerRefreshNonce}
@@ -2988,8 +3034,15 @@ export default function App() {
                 void navigator.clipboard.writeText(p);
                 showToast("info", "已复制路径至剪贴板");
               }}
-            />
-          </aside>
+            /></aside>}
+            children={fileHistory && status ? <FileHistoryPanel
+              key={JSON.stringify([fileHistory.workspace, fileHistory.path])}
+              workspace={fileHistory.workspace} path={fileHistory.path}
+              onBack={() => setFileHistory(null)}
+              onSelect={(oid, versionPath) => openCommitPreviewTab(oid, versionPath)}
+              onCompare={openFileVersionCompareTab}
+            /> : null}
+          />
         )}
         {nav === "search" && (
           <aside className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#181818]">
@@ -3076,6 +3129,11 @@ export default function App() {
                 if (!repoPath) return;
                 const full = cwdRel === "." ? repoPath : `${repoPath}/${cwdRel}`;
                 void api.openTerminal(full);
+              }}
+              onOpenTerminal={() => {
+                setActiveTabId(null);
+                setActiveRunId(null);
+                void terminals.openTerminal();
               }}
             />
           </aside>
@@ -3225,6 +3283,8 @@ export default function App() {
                     activeTab={activeTab}
                     workdir={repoPath}
                     onOpenWorkdirFile={openPreviewTab}
+                    onOpenFileHistory={openFileHistory}
+                    onOpenCommit={openBlameCommit}
                     onNavigateFile={activeTab.kind === "preview" && nav === "files" ? openPreviewTab : undefined}
                     onOpenFileExternal={(p) => {
                       if (!repoPath) return;
@@ -3314,6 +3374,16 @@ export default function App() {
                       showToast("info", "已复制路径至剪贴板");
                     }}
                   />
+                ) : activeTab.kind === "commit-version-diff" ? (
+                  <SideBySideDiff
+                    key={activeTab.id}
+                    pair={tabPairs[activeTab.id] ?? null}
+                    loading={!!tabLoadingMap[activeTab.id]}
+                    activeTab={activeTab}
+                    workdir={repoPath}
+                    onOpenFile={() => openPreviewTab(activeTab.path)}
+                    onCopyPath={() => { void navigator.clipboard.writeText(activeTab.path); showToast("info", "已复制路径至剪贴板"); }}
+                  />
                 ) : activeTab.kind === "stash-diff" ? (
                   <SideBySideDiff
                     key={activeTab.id}
@@ -3341,6 +3411,8 @@ export default function App() {
                   <FilePreviewPage
                     refreshNonce={explorerRefreshNonce}
                     path={null}
+                    onOpenFileHistory={openFileHistory}
+                    onOpenCommit={openBlameCommit}
                     onOpenFileExternal={(p) => {
                       if (!repoPath) return;
                       void api.openFile(`${repoPath}/${p}`);
@@ -3366,7 +3438,10 @@ export default function App() {
                     activeRunId={activeRunId}
                     workspace={repoPath}
                     quickScripts={scriptGroups.flatMap((g) => g.scripts)}
-                    onSelectRun={setActiveRunId}
+                    onSelectRun={(runId) => {
+                      terminals.selectScriptRun();
+                      setActiveRunId(runId);
+                    }}
                     onStopRun={(runId) => void handleStopRun(runId)}
                     onRestartRun={(run) =>
                       void handleRestartScript(
@@ -3377,6 +3452,18 @@ export default function App() {
                     onClearLogs={handleClearScriptLogs}
                     onCloseRunTab={handleCloseScriptRunTab}
                     onRunQuickScript={(s) => void handleRunScript(s)}
+                    terminals={terminals.terminals}
+                    activeTerminalId={terminals.activeTerminalId}
+                    api={api}
+                    onSelectTerminal={(terminalId) => {
+                      setActiveRunId(null);
+                      terminals.selectTerminal(terminalId);
+                    }}
+                    onCloseTerminal={terminals.closeTerminal}
+                    onOpenTerminal={() => {
+                      setActiveRunId(null);
+                      void terminals.openTerminal();
+                    }}
                   />
                 ) : nav === "changes" ? (
                   <div className="flex flex-1 select-none flex-col items-center justify-center bg-[#1f1f1f] px-6 text-center">

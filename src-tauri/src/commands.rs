@@ -703,6 +703,49 @@ pub async fn repo_commit_file_preview(
     .await
 }
 
+#[tauri::command]
+pub async fn repo_file_history(
+    workspace: String,
+    app: tauri::AppHandle,
+    path: String,
+    skip: usize,
+    limit: usize,
+) -> AppResult<crate::history::FileHistoryPage> {
+    run_with_repo_unlocked(app, workspace, move |repo| {
+        crate::history::read_file_history(repo, &path, skip, limit)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn repo_file_blame(
+    workspace: String,
+    app: tauri::AppHandle,
+    oid: Option<String>,
+    buffer: Option<String>,
+    path: String,
+) -> AppResult<Vec<crate::history::FileBlameHunk>> {
+    run_with_repo_unlocked(app, workspace, move |repo| {
+        crate::history::read_file_blame(repo, oid.as_deref(), buffer.as_deref(), &path)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn repo_compare_file_versions(
+    workspace: String,
+    app: tauri::AppHandle,
+    old_oid: String,
+    old_path: String,
+    new_oid: String,
+    new_path: String,
+) -> AppResult<FilePair> {
+    run_with_repo_unlocked(app, workspace, move |repo| {
+        crate::history::read_versions_file_pair(repo, &old_oid, &old_path, &new_oid, &new_path)
+    })
+    .await
+}
+
 /// 读取某个提交中某个文件的 diff。
 #[tauri::command]
 pub async fn repo_commit_file_diff(
@@ -1870,6 +1913,39 @@ pub async fn repo_list_running_scripts(
         })
     })
     .await
+}
+
+#[tauri::command]
+pub async fn terminal_create(
+    workspace: String,
+    cols: u16,
+    rows: u16,
+    app: tauri::AppHandle,
+) -> AppResult<crate::terminal::TerminalSession> {
+    run_blocking(move || {
+        let cwd = app.state::<AppState>().workspace_path(&workspace)?;
+        app.state::<AppState>().terminal_manager.create(app.clone(), &workspace, &cwd, cols, rows)
+    }).await
+}
+
+#[tauri::command]
+pub async fn terminal_write(app: tauri::AppHandle, terminal_id: String, data: String) -> AppResult<()> {
+    run_blocking(move || app.state::<AppState>().terminal_manager.write(&terminal_id, &data)).await
+}
+
+#[tauri::command]
+pub async fn terminal_resize(app: tauri::AppHandle, terminal_id: String, cols: u16, rows: u16) -> AppResult<()> {
+    run_blocking(move || app.state::<AppState>().terminal_manager.resize(&terminal_id, cols, rows)).await
+}
+
+#[tauri::command]
+pub async fn terminal_close(app: tauri::AppHandle, terminal_id: String) -> AppResult<()> {
+    run_blocking(move || { app.state::<AppState>().terminal_manager.close(&terminal_id); Ok(()) }).await
+}
+
+#[tauri::command]
+pub async fn terminal_list(app: tauri::AppHandle, workspace: String) -> AppResult<Vec<crate::terminal::TerminalSession>> {
+    run_blocking(move || Ok(app.state::<AppState>().terminal_manager.list_for_workspace(&workspace))).await
 }
 
 #[tauri::command]

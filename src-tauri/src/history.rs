@@ -1,7 +1,9 @@
 //! Commit history readers, snapshots and statistics.
 use git2::{Oid, Repository};
+mod file;
 mod paging;
 mod snapshot;
+pub use file::{FileBlameHunk, FileHistoryPage, read_file_blame, read_file_history};
 pub use snapshot::{CommitTreeEntry, read_commit_file_preview, read_commit_tree};
 mod statistics;
 mod statistics_jobs;
@@ -29,7 +31,7 @@ use crate::model::{
 };
 
 /// 构造列表行，供普通分页与全历史筛选分页共用。
-fn build_history_commit(
+pub(super) fn build_history_commit(
     commit: &git2::Commit<'_>,
     oid_str: String,
     parents: Vec<String>,
@@ -412,6 +414,34 @@ pub fn read_file_pair(repo: &Repository, commit_oid: &str, path: &str) -> AppRes
         conflict_blocks: Vec::new(),
         conflict_working_content: None,
     })
+}
+
+/// Compare one file as it exists in any two commits.
+pub fn read_versions_file_pair(
+    repo: &Repository,
+    old_oid: &str,
+    old_path: &str,
+    new_oid: &str,
+    new_path: &str,
+) -> AppResult<FilePair> {
+    let old_commit = repo.find_commit(Oid::from_str(old_oid).map_err(|_| AppError::State(format!("invalid commit oid: {old_oid}")))?)?;
+    let new_commit = repo.find_commit(Oid::from_str(new_oid).map_err(|_| AppError::State(format!("invalid commit oid: {new_oid}")))?)?;
+    let old_tree = old_commit.tree()?;
+    let new_tree = new_commit.tree()?;
+    let diff = crate::git::read_tree_diff_file(repo, Some(&old_tree), &new_tree, new_path)?;
+    if diff.truncated { return Ok(crate::git::empty_pair(diff)); }
+    let actual_old_path = diff.old_path.as_deref().unwrap_or(old_path);
+    let old_blob = read_blob_at(repo, &old_tree, actual_old_path);
+    let new_blob = read_blob_at(repo, &new_tree, new_path);
+    let binary = diff.binary || old_blob.as_ref().is_some_and(|b| b.is_binary()) || new_blob.as_ref().is_some_and(|b| b.is_binary());
+    let oversized = old_blob.as_ref().is_some_and(|b| b.size() > MAX_PREVIEW_BYTES) || new_blob.as_ref().is_some_and(|b| b.size() > MAX_PREVIEW_BYTES);
+    let (old_content, new_content) = if binary || oversized { (String::new(), String::new()) } else {
+        (old_blob.as_ref().map(|b| String::from_utf8_lossy(b.content()).to_string()).unwrap_or_default(),
+         new_blob.as_ref().map(|b| String::from_utf8_lossy(b.content()).to_string()).unwrap_or_default())
+    };
+    Ok(FilePair { version_token: None, path: new_path.to_owned(), old_path: (actual_old_path != new_path).then(|| actual_old_path.to_owned()),
+        status: diff.status, old_exists: old_blob.is_some(), new_exists: new_blob.is_some(), binary, truncated: oversized, hunks: diff.hunks,
+        additions: diff.additions, deletions: diff.deletions, old_content, new_content, conflict_blocks: Vec::new(), conflict_working_content: None })
 }
 
 /// 在指定 tree 中按路径取 blob；路径不存在则返回 None。

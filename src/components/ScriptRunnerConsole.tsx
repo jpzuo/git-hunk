@@ -20,6 +20,7 @@ import {
   RotateCw,
   Search,
   Square,
+  Plus,
   Terminal as TerminalIcon,
   X,
   XCircle,
@@ -29,6 +30,9 @@ import { parseAnsiLine, type AnsiSegment } from "../utils/ansi";
 import { filterTerminalNoiseLines, stripAnsiCodes } from "../utils/terminalLogFilter";
 import type { ScriptItem, ScriptRunRecord } from "../types";
 import { sameWorkspace } from "../utils/workspaceIdentity";
+import type { RepositoryApi } from "../api";
+import type { TerminalRecord } from "../hooks/useTerminals";
+import { TerminalView } from "./TerminalView";
 
 /** 工作区路径的最后一段，用于在运行实例标签上区分不同工作区。 */
 function workspaceBasename(path: string): string {
@@ -49,6 +53,12 @@ interface Props {
   onCloseRunTab: (runId: string) => void;
   onRunQuickScript?: (script: ScriptItem) => void;
   quickScripts?: ScriptItem[];
+  terminals?: TerminalRecord[];
+  activeTerminalId?: string | null;
+  api?: RepositoryApi;
+  onSelectTerminal?: (terminalId: string) => void;
+  onCloseTerminal?: (terminalId: string) => void;
+  onOpenTerminal?: () => void;
 }
 
 function handleOpenExternalUrl(url: string) {
@@ -81,7 +91,14 @@ export const ScriptRunnerConsole = React.memo(function ScriptRunnerConsole({
   onCloseRunTab,
   onRunQuickScript,
   quickScripts = [],
+  terminals = [],
+  activeTerminalId = null,
+  api,
+  onSelectTerminal,
+  onCloseTerminal,
+  onOpenTerminal,
 }: Props) {
+  const terminalActive = Boolean(activeTerminalId && terminals.some((item) => item.terminal_id === activeTerminalId));
   const activeRun = useMemo(
     () => runs.find((r) => r.run_id === activeRunId) ?? runs[runs.length - 1] ?? null,
     [runs, activeRunId],
@@ -155,40 +172,6 @@ export const ScriptRunnerConsole = React.memo(function ScriptRunnerConsole({
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1800);
   }, [activeRun, displayedLines]);
-
-  if (runs.length === 0) {
-    return (
-      <div className="flex flex-1 min-h-0 flex-col bg-[#1f1f1f]">
-        <div className="flex flex-1 select-none flex-col items-center justify-center px-6 text-center">
-          <TerminalIcon size={40} className="mb-3 text-[#868686] opacity-55" />
-          <h3 className="m-0 mb-1.5 text-[14px] font-medium text-[#cccccc]">
-            项目脚本运行控制台
-          </h3>
-          <p className="m-0 max-w-[380px] text-[12px] leading-relaxed text-[#868686]">
-            自动识别前端 pnpm/npm/yarn/bun、Rust Cargo、Python、Go、Java、Makefile 等可执行脚本，点击运行即可在此查看实时彩色日志。
-          </p>
-
-          {quickScripts.length > 0 && onRunQuickScript && (
-            <div className="mt-4 flex flex-wrap items-center justify-center gap-1.5">
-              {quickScripts.slice(0, 6).map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-[3px] border border-[#3c3c3c] bg-[#252526] px-2.5 py-1 text-[11.5px] text-[#cccccc] transition-colors hover:border-[#505050] hover:bg-[#2a2d2e] hover:text-white"
-                  title={s.display_command}
-                  onClick={() => onRunQuickScript(s)}
-                >
-                  <Play size={11} className="text-[#73c991]" />
-                  <span>{s.name}</span>
-                  <span className="font-mono text-[10px] text-[#868686]">{s.cwd === "." ? "" : s.cwd}</span>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-    );
-  }
 
   const statusText =
     activeRun?.status === "running"
@@ -264,11 +247,28 @@ export const ScriptRunnerConsole = React.memo(function ScriptRunnerConsole({
               </div>
             );
           })}
+          {terminals.map((terminal) => {
+            const isActive = terminalActive && terminal.terminal_id === activeTerminalId;
+            return (
+              <div
+                key={terminal.terminal_id}
+                data-terminal-id={terminal.terminal_id}
+                className={"group flex h-[32px] shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap border-r border-[#2b2b2b] px-2.5 text-[11.5px] transition-colors " + (isActive ? "bg-[#1f1f1f] text-white" : "bg-[#181818] text-[#9d9d9d] hover:bg-[#252526] hover:text-[#cccccc]")}
+                title={terminal.title + " (" + terminal.cwd + ")"}
+                onClick={() => onSelectTerminal?.(terminal.terminal_id)}
+              >
+                <TerminalIcon size={12} className={terminal.status === "running" ? "text-[#73c991]" : "text-[#868686]"} />
+                <span className="font-medium">{terminal.title}</span>
+                <button type="button" title="关闭终端并结束 Shell" className="ml-0.5 flex h-4 w-4 items-center justify-center rounded-[2px] border-none bg-transparent text-[#868686] hover:bg-[#3c3c3c] hover:text-white" onClick={(event) => { event.stopPropagation(); onCloseTerminal?.(terminal.terminal_id); }}><X size={11} /></button>
+              </div>
+            );
+          })}
         </div>
+        {onOpenTerminal && <button type="button" title="新建内置终端" className="mr-1 flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-[2px] border-none bg-transparent text-[#9d9d9d] hover:bg-[#2a2d2e] hover:text-white" onClick={onOpenTerminal}><Plus size={14} /></button>}
       </div>
 
       {/* 工具栏：命令信息 + 状态 + 过滤 + 纯图标控制 */}
-      {activeRun && (
+      {!terminalActive && activeRun && (
         <div className="flex h-[32px] shrink-0 items-center justify-between gap-2 border-b border-[#2b2b2b] bg-[#181818] px-3">
           <div className="flex min-w-0 items-center gap-2">
             <span className={`shrink-0 rounded-[3px] border px-1.5 py-px text-[10.5px] ${statusBadgeClass}`}>
@@ -361,7 +361,31 @@ export const ScriptRunnerConsole = React.memo(function ScriptRunnerConsole({
       )}
 
       {/* ANSI 彩色日志流输出区 */}
-      <div
+      {terminalActive && api ? (
+        <div className="relative min-h-0 flex-1 overflow-hidden bg-[#1f1f1f]">
+          {terminals.map((terminal) => (
+            <TerminalView key={terminal.terminal_id} terminal={terminal} active={terminal.terminal_id === activeTerminalId} api={api} />
+          ))}
+        </div>
+      ) : !activeRun ? (
+        <div className="flex min-h-0 flex-1 select-none flex-col items-center justify-center bg-[#1f1f1f] px-6 text-center">
+          <TerminalIcon size={40} className="mb-3 text-[#868686] opacity-55" />
+          <h3 className="m-0 mb-1.5 text-[14px] font-medium text-[#cccccc]">项目脚本运行控制台</h3>
+          <p className="m-0 max-w-[420px] text-[12px] leading-relaxed text-[#868686]">
+            点击上方 + 或左侧终端按钮可直接打开内置终端；也可以从左侧选择项目脚本运行。
+          </p>
+          {quickScripts.length > 0 && onRunQuickScript && (
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-1.5">
+              {quickScripts.slice(0, 6).map((script) => (
+                <button key={script.id} type="button" className="inline-flex cursor-pointer items-center gap-1.5 rounded-[3px] border border-[#3c3c3c] bg-[#252526] px-2.5 py-1 text-[11.5px] text-[#cccccc] transition-colors hover:border-[#505050] hover:bg-[#2a2d2e] hover:text-white" title={script.display_command} onClick={() => onRunQuickScript(script)}>
+                  <Play size={11} className="text-[#73c991]" />
+                  <span>{script.name}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : !terminalActive && <div
         ref={logContainerRef}
         onScroll={handleScroll}
         className="min-h-0 flex-1 overflow-auto bg-[#181818] px-3 py-2 font-mono text-[12px] leading-[19px] text-[#cccccc] select-text"
@@ -437,7 +461,7 @@ export const ScriptRunnerConsole = React.memo(function ScriptRunnerConsole({
             );
           })
         )}
-      </div>
+      </div>}
     </div>
   );
 });

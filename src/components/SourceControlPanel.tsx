@@ -10,8 +10,6 @@ import {
   Undo2,
   FolderTree,
   List,
-  MoreHorizontal,
-  Trash2,
   ChevronRight,
   ChevronDown,
   GitMerge,
@@ -22,18 +20,15 @@ import { buildFileTree, type TreeNode } from "./FileTree";
 import { ConventionalCommitForm } from "./ConventionalCommitForm";
 import { FileContextMenu, type ContextMenuTarget } from "./FileContextMenu";
 import { IconButton } from "./IconButton";
-import { StashSaveForm } from "./StashSaveForm";
 
 interface Props {
   noVerify?: boolean;
   onNoVerifyChange?: (value: boolean) => void;
   commitMessage?: string;
   onCommitMessageChange?: (message: string) => void;
-  /** 「…」菜单条目：与命令面板共用同一份命令定义。 */
-  menuEntries?: MenuEntry[];
-  onMenuCommand?: (id: string) => void;
   /** 提交区「更多提交操作」菜单条目。 */
   commitMenuEntries?: MenuEntry[];
+  onMenuCommand?: (id: string) => void;
   status: RepoStatus | null;
   loading: boolean;
   selectedPath: string | null;
@@ -55,7 +50,6 @@ interface Props {
   onStageAllAndCommit?: (message: string) => void;
   onStageAll: () => void;
   onRefresh: () => void;
-  onStashSave: (message: string, includeUntracked: boolean, keepIndex: boolean) => Promise<boolean>;
   operationRunning: boolean;
   onCancelOperation?: () => void;
   onContinueOperation?: () => void;
@@ -366,7 +360,6 @@ export const SourceControlPanel = React.memo(function SourceControlPanel(props: 
     }
   });
 
-  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [contextMenuTarget, setContextMenuTarget] = useState<ContextMenuTarget | null>(null);
 
   const [confirmDialog, setConfirmDialog] = useState<{
@@ -551,66 +544,6 @@ export const SourceControlPanel = React.memo(function SourceControlPanel(props: 
               } catch {}
             }}
           />
-          <div className="relative">
-            <IconButton
-              tooltip="更多操作"
-              align="right"
-              icon={<MoreHorizontal size={14} strokeWidth={1.8} />}
-              onClick={() => setMoreMenuOpen((o) => !o)}
-            />
-            {moreMenuOpen && (
-              <div
-                className="fixed inset-0 z-30"
-                onClick={() => setMoreMenuOpen(false)}
-              />
-            )}
-            {moreMenuOpen && (
-              <div
-                className="absolute right-0 top-7 z-40 min-w-[240px] max-w-[380px] bg-[#252526] border border-[#454545] rounded-[4px] py-1 shadow-[0_6px_20px_rgba(0,0,0,0.6)] text-[12px] text-[#cccccc]"
-                onClick={() => setMoreMenuOpen(false)}
-              >
-                {props.menuEntries?.map((entry, index) =>
-                  entry.kind === "separator" ? (
-                    <div key={`separator-${index}`} className="my-1 h-[1px] bg-[#3c3c3c]" />
-                  ) : (
-                    <div
-                      key={entry.id}
-                      role="menuitem"
-                      aria-disabled={!!entry.disabledReason}
-                      title={entry.disabledReason}
-                      className={`flex items-center gap-2 px-3 py-1.5 ${
-                        entry.disabledReason
-                          ? "cursor-default text-[#868686]"
-                          : "cursor-pointer hover:bg-[#04395e] hover:text-white"
-                      }`}
-                      onClick={() => {
-                        if (!entry.disabledReason) props.onMenuCommand?.(entry.id);
-                      }}
-                    >
-                      <span className="truncate">{entry.title}</span>
-                    </div>
-                  ),
-                )}
-                <div className="my-1 h-[1px] bg-[#3c3c3c]" />
-                <div
-                  className="flex items-center gap-2 px-3 py-1.5 cursor-pointer text-[#f14c4c] hover:bg-[#04395e] hover:text-[#ff7070]"
-                  onClick={() => {
-                    setConfirmDialog({
-                      title: "放弃所有更改？",
-                      description: "确定要丢弃所有变更与未跟踪文件吗？此操作将硬重置到 HEAD。",
-                      onConfirm: async () => {
-                        await props.onDiscardAllUnstaged();
-                        await props.onCleanAllUntracked();
-                      },
-                    });
-                  }}
-                >
-                  <Trash2 size={13} strokeWidth={1.75} />
-                  <span>放弃全部工作区更改…</span>
-                </div>
-              </div>
-            )}
-          </div>
         </div>
       </div>
 
@@ -636,13 +569,6 @@ export const SourceControlPanel = React.memo(function SourceControlPanel(props: 
         menuEntries={props.commitMenuEntries}
         onMenuCommand={props.onMenuCommand}
       />
-      <StashSaveForm
-        key={status.workdir}
-        hasChanges={totalChanges > 0}
-        disabled={loading || props.operationRunning}
-        onSave={props.onStashSave}
-      />
-
       {props.syncLoading && <div className="mx-3 mb-2 flex items-center justify-between text-xs text-[#9d9d9d]"><span>正在执行 Git 操作…</span><button type="button" className="text-[#4daafc]" onClick={props.onCancelOperation}>取消操作</button></div>}
       {status.operation && <div className="mx-3 mb-2 rounded border border-[#d7ba7d]/40 p-2 text-xs text-[#d7ba7d]">
         <div>正在进行 {status.operation}，解决冲突并暂存后继续。</div>

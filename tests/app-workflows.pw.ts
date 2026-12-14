@@ -86,7 +86,10 @@ test("commit counts render before delayed line statistics finish", async ({page}
   await expect(dialog.getByRole("status")).toContainText("正在扫描提交");
   await expect(dialog.getByRole("group",{name:"提交次数占比"})).toBeVisible();
   await expect(dialog.getByRole("group",{name:"行数占比类型"})).toBeVisible();
-  await expect(dialog.getByRole("status").filter({hasText:"正在统计行数"})).toBeVisible();
+  await expect(dialog.getByRole("status").filter({hasText:"统计中"})).toBeVisible();
+  await expect(dialog.getByRole("status")).toHaveCount(1);
+  await expect(dialog.getByRole("table")).not.toContainText("已统计");
+  await expect(dialog.getByRole("table")).not.toContainText(/统计中/);
   await expect(dialog.getByRole("group",{name:"新增＋删除行数占比"})).toHaveCount(0);
   await expect(dialog.getByRole("group",{name:"新增＋删除行数占比"})).toBeVisible({timeout:5000});
 });

@@ -394,7 +394,7 @@ export interface FilePreviewResult {
 
 // ---------------- 全局多标签页系统 (VS Code 风格) ----------------
 
-export type TabKind = "preview" | "commit-preview" | "workdir-diff" | "commit-diff" | "stash-diff" | "conflict-workspace";
+export type TabKind = "preview" | "commit-preview" | "commit-version-diff" | "workdir-diff" | "commit-diff" | "stash-diff" | "conflict-workspace";
 
 export interface CommitOptions {
   noVerify?: boolean;
@@ -415,6 +415,7 @@ export interface EditorTab {
   workdirArea?: StageArea;
   commitOid?: string;
   commitOldOid?: string;
+  compareOldPath?: string;
   stashOid?: string;
   stashIndex?: number;
   targetLine?: number;
@@ -461,6 +462,25 @@ export interface ScriptRunSession {
   status: string;
   exit_code: number | null;
   started_at: number;
+}
+
+export interface TerminalSession {
+  terminal_id: string;
+  workspace: string;
+  cwd: string;
+  title: string;
+}
+
+export interface TerminalOutputEvent {
+  terminal_id: string;
+  workspace: string;
+  data: string;
+}
+
+export interface TerminalExitEvent {
+  terminal_id: string;
+  workspace: string;
+  exit_code: number | null;
 }
 
 export interface ScriptOutputEvent {

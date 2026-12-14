@@ -47,13 +47,7 @@ export const menuOrder: Record<MenuId, string[]> = {
     "git.pushAdvanced",
   ],
   commit: [
-    "git.commit",
-    "git.commitAll",
-    "-",
-    "git.commitAmend",
-    "git.commitAllAmend",
-    "-",
-    "git.undoCommit",
+    "git.stashIncludeUntracked",
   ],
 };
 

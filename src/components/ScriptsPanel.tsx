@@ -34,6 +34,7 @@ interface Props {
   onSelectRun: (runId: string) => void;
   onOpenConfigFile: (relPath: string) => void;
   onOpenExternalTerminal: (cwdRel: string) => void;
+  onOpenTerminal?: () => void;
 }
 
 const ECOSYSTEM_BADGE: Record<string, { label: string; cls: string }> = {
@@ -62,6 +63,7 @@ export const ScriptsPanel = React.memo(function ScriptsPanel({
   onSelectRun,
   onOpenConfigFile,
   onOpenExternalTerminal,
+  onOpenTerminal,
 }: Props) {
   const [filterText, setFilterText] = useState("");
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
@@ -139,6 +141,12 @@ export const ScriptsPanel = React.memo(function ScriptsPanel({
           )}
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
+          <IconButton
+            tooltip="新建内置终端"
+            disabled={!workdir}
+            icon={<TerminalIcon size={13} />}
+            onClick={() => onOpenTerminal?.()}
+          />
           <IconButton
             tooltip={allCollapsed ? "全部展开" : "全部折叠"}
             disabled={filteredGroups.length === 0}

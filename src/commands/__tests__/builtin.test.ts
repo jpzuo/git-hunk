@@ -368,21 +368,19 @@ describe("keybinding backfill and menus", () => {
     for (const id of ids) expect(registry.get(id), `${id} 未注册`).toBeDefined();
   });
 
-  it("builds the commit menu and collapses separators", () => {
+  it("keeps only workspace stash in the commit menu", () => {
     const { registry, ctx } = setup();
     const entries = buildMenuEntries(registry, ctx, "commit");
-    expect(entries[0].kind).toBe("command");
-    expect(entries[entries.length - 1].kind).toBe("command");
-    for (let index = 1; index < entries.length; index += 1) {
-      expect(entries[index].kind === "separator" && entries[index - 1].kind === "separator").toBe(false);
-    }
+    expect(entries).toEqual([
+      expect.objectContaining({ kind: "command", id: "git.stashIncludeUntracked" }),
+    ]);
   });
 
   it("reports the disabled reason on menu entries", () => {
     const { registry, ctx } = setup();
-    ctx.status = { ...ctx.status!, staged: [] };
+    ctx.status = { ...ctx.status!, staged: [], unstaged: [], untracked: [] };
     const entries = buildMenuEntries(registry, ctx, "commit");
-    const commit = entries.find((entry) => entry.kind === "command" && entry.id === "git.commit");
-    expect(commit?.kind === "command" && commit.disabledReason).toContain("暂存区为空");
+    const stash = entries.find((entry) => entry.kind === "command" && entry.id === "git.stashIncludeUntracked");
+    expect(stash?.kind === "command" && stash.disabledReason).toContain("没有可储藏");
   });
 });

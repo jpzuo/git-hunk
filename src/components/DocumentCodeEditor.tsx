@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Compartment, EditorState, StateEffect, StateField, type Extension } from "@codemirror/state";
-import { Decoration, EditorView, keymap, lineNumbers, type DecorationSet } from "@codemirror/view";
+import { Decoration, EditorView, keymap, lineNumbers, ViewPlugin, WidgetType, type DecorationSet } from "@codemirror/view";
 import { minimalSetup } from "codemirror";
 import { historyField, historyKeymap, indentWithTab, invertedEffects, isolateHistory, redo } from "@codemirror/commands";
 import { MergeView } from "@codemirror/merge";
@@ -11,18 +11,20 @@ import { FindWidget } from "./FindWidget";
 import { DEFAULT_FIND_OPTIONS, compileFindRegex, findMatchesInLine, type FindQueryOptions } from "../utils/inFileSearch";
 import { registerFindHandler } from "../utils/findBridge";
 import type { EditorTab } from "../types";
+import type { FileBlameHunk } from "../historyTypes";
 
 const theme = EditorView.theme({
   "&": { height: "100%", backgroundColor: "#1f1f1f", color: "#cccccc" },
   ".cm-scroller": { overflow: "auto", fontFamily: "'JetBrains Mono', 'Cascadia Code', Consolas, monospace", fontSize: "12.5px", lineHeight: "20px" },
   ".cm-content": { padding: "8px 0", caretColor: "#fff" },
-  ".cm-line": { padding: "0 14px" },
+  ".cm-line": { padding: "0 14px", position: "relative" },
   ".cm-gutters": { backgroundColor: "#1f1f1f", color: "#858585", borderRight: "1px solid #2b2b2b" },
   ".cm-lineNumbers .cm-gutterElement": { minWidth: "42px" },
   "&.cm-focused": { outline: "none" },
   ".cm-selectionBackground, &.cm-focused .cm-selectionBackground": { backgroundColor: "#264f78" },
   ".document-find": { backgroundColor: "#765319" },
   ".document-find-active": { backgroundColor: "#a06519", outline: "1px solid #e2c08d" },
+  ".cm-blame-inline": { display: "inline-block", marginLeft: "1.5em", padding: "0 2px", borderRadius: "2px", color: "#747474", fontStyle: "italic", fontSize: "10px", lineHeight: "20px", whiteSpace: "nowrap", cursor: "pointer", userSelect: "none" },
 }, { dark: true });
 const setSearchMarks = StateEffect.define<DecorationSet>();
 const searchMarks = StateField.define<DecorationSet>({
@@ -34,6 +36,40 @@ const searchMarks = StateField.define<DecorationSet>({
   },
   provide: field => EditorView.decorations.from(field),
 });
+
+class BlameWidget extends WidgetType {
+  constructor(readonly label: string, readonly title: string, readonly onClick: (element: HTMLElement) => void) { super(); }
+  toDOM() { const span = document.createElement("span"); span.className = "cm-blame-inline"; span.textContent = this.label; span.title = this.title; span.addEventListener("click", () => this.onClick(span)); return span; }
+  eq(other: BlameWidget) { return this.label === other.label && this.title === other.title; }
+}
+function blameExtension(hunks: FileBlameHunk[], activeLine: number, onClick: (hunk: FileBlameHunk, element: HTMLElement) => void) {
+  const byLine = new Map<number, FileBlameHunk>();
+  for (const hunk of hunks) for (let line = hunk.start_line; line < hunk.start_line + hunk.line_count; line++) byLine.set(line, hunk);
+  const build = (view: EditorView) => {
+    const ranges = [];
+    for (const {from, to} of view.visibleRanges) {
+      let line = view.state.doc.lineAt(from);
+      while (line.from <= to) {
+        const hunk = line.number === activeLine && line.text.trim().length > 0 ? byLine.get(line.number) : undefined;
+        if (hunk) {
+          const pending = /^0+$/.test(hunk.oid);
+          const when = new Intl.DateTimeFormat("zh-CN", {month:"2-digit", day:"2-digit"}).format(new Date(hunk.timestamp * 1000));
+          const label = pending ? "未提交" : hunk.author + " · " + when;
+          const title = pending ? "该行尚未提交" : hunk.author + (hunk.email ? " <" + hunk.email + ">" : "") + " · " + new Date(hunk.timestamp * 1000).toLocaleString() + " · " + hunk.summary + " · " + hunk.oid;
+          ranges.push(Decoration.widget({widget:new BlameWidget(label, title, element => onClick(hunk, element)), side:1}).range(line.to));
+        }
+        if (line.to >= to || line.number === view.state.doc.lines) break;
+        line = view.state.doc.line(line.number + 1);
+      }
+    }
+    return Decoration.set(ranges, true);
+  };
+  return ViewPlugin.fromClass(class {
+    decorations: DecorationSet;
+    constructor(view: EditorView) { this.decorations = build(view); }
+    update(update: {view: EditorView; docChanged: boolean; viewportChanged: boolean}) { if (update.docChanged || update.viewportChanged) this.decorations = build(update.view); }
+  }, {decorations: value => value.decorations});
+}
 
 async function language(path: string): Promise<Extension> {
   switch (detectLanguage(path)) {
@@ -50,16 +86,24 @@ async function language(path: string): Promise<Extension> {
     default: return [];
   }
 }
-interface Props { doc: DocumentModel; wrap: boolean; original?: string; activeTab?: EditorTab | null; readOnly?: boolean; onSelectLine?: (line: number) => void }
-export function DocumentCodeEditor({ doc, wrap, original, activeTab, readOnly = false, onSelectLine }: Props) {
+interface Props { doc: DocumentModel; wrap: boolean; original?: string; activeTab?: EditorTab | null; readOnly?: boolean; onSelectLine?: (line: number) => void; blame?: FileBlameHunk[]; blameEnabled?: boolean; onOpenCommit?: (oid: string) => void }
+export function DocumentCodeEditor({ doc, wrap, original, activeTab, readOnly = false, onSelectLine, blame = [], blameEnabled = true, onOpenCommit }: Props) {
   const contentVersion = useSyncExternalStore(fn => subscribeDocumentContent(doc.key, fn), () => doc.contentRevision);
   const host = useRef<HTMLDivElement>(null), view = useRef<EditorView | null>(null);
   const leftView = useRef<EditorView | null>(null);
-  const configuration = useRef({ wrap: new Compartment(), leftWrap: new Compartment(), syntax: new Compartment(), permission: new Compartment() });
+  const configuration = useRef({ wrap: new Compartment(), leftWrap: new Compartment(), syntax: new Compartment(), permission: new Compartment(), blame: new Compartment() });
   const props = useRef({ onSelectLine }); props.current = { onSelectLine };
   const [findOpen, setFindOpen] = useState(false), [focusNonce, setFocusNonce] = useState(0);
   const [options, setOptions] = useState<FindQueryOptions>(DEFAULT_FIND_OPTIONS), [index, setIndex] = useState(0);
   const [dismissedHighlight, setDismissedHighlight] = useState(false);
+  const [activeLine, setActiveLine] = useState(1);
+  const [blameCard, setBlameCard] = useState<{hunk: FileBlameHunk; top: number; left: number} | null>(null);
+  const handleBlameClick = (hunk: FileBlameHunk, element: HTMLElement) => {
+    const hostRect = host.current?.getBoundingClientRect();
+    const rect = element.getBoundingClientRect();
+    if (!hostRect) return;
+    setBlameCard({hunk, top: rect.bottom - hostRect.top + 6, left: Math.max(8, rect.left - hostRect.left)});
+  };
   const query = findOpen ? options : !dismissedHighlight ? activeTab?.searchHighlight : undefined;
   const compiled = useMemo(() => query ? compileFindRegex(query) : {regex: null, error: null}, [query]);
   const matches = useMemo(() => {
@@ -83,6 +127,7 @@ export function DocumentCodeEditor({ doc, wrap, original, activeTab, readOnly = 
     const extensions: Extension[] = [minimalSetup, lineNumbers(), theme, keymap.of([{key: "Mod-Shift-z", run: redo, preventDefault: true}, ...historyKeymap, indentWithTab]),
       config.wrap.of(wrap ? EditorView.lineWrapping : []), config.syntax.of([]), searchMarks, documentSyntaxHighlight(doc.path),
       config.permission.of([EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)]),
+      config.blame.of(blameEnabled ? blameExtension(blame, activeLine, handleBlameClick) : []),
       rawField,
       invertedEffects.of(transaction => transaction.docChanged && !readOnly ? [restoreDocumentEndings.of(transaction.startState.field(rawField))] : []),
       EditorView.contentAttributes.of({ "aria-label": original === undefined ? "文件内容编辑器" : "工作区内容编辑器" }),
@@ -91,7 +136,12 @@ export function DocumentCodeEditor({ doc, wrap, original, activeTab, readOnly = 
           for (const transaction of update.transactions) updateDocument(doc, transaction, transaction.state.field(rawField));
           doc.state = update.state;
         }
-        if (update.selectionSet) props.current.onSelectLine?.(update.state.doc.lineAt(update.state.selection.main.head).number);
+        if (update.selectionSet) {
+          const line = update.state.doc.lineAt(update.state.selection.main.head).number;
+          setActiveLine(line);
+          setBlameCard(null);
+          props.current.onSelectLine?.(line);
+        }
       }),
     ];
     if (doc.state) extensions.push(historyField.init(() => doc.state!.field(historyField)));
@@ -157,14 +207,30 @@ export function DocumentCodeEditor({ doc, wrap, original, activeTab, readOnly = 
     editor.dispatch({ selection: {anchor: at}, effects: EditorView.scrollIntoView(at, {y: "center"}) });
     setDismissedHighlight(false);
   }, [activeTab?.jumpNonce, activeTab?.targetLine]);
+  useEffect(() => {
+    view.current?.dispatch({effects: configuration.current.blame.reconfigure(blameEnabled ? blameExtension(blame, activeLine, handleBlameClick) : [])});
+  }, [blame, activeLine, blameEnabled]);
   useEffect(() => { setIndex(0); }, [options]);
   useEffect(() => {
     const match = matches[active];
     if (findOpen && match) (match.side === "left" ? leftView.current : view.current)?.dispatch({effects: EditorView.scrollIntoView(match.from, {y: "center"})});
   }, [options, findOpen, active]);
+  useEffect(() => {
+    const close = (event: MouseEvent) => { if (!(event.target as HTMLElement).closest(".cm-blame-card, .cm-blame-inline")) setBlameCard(null); };
+    const key = (event: KeyboardEvent) => { if (event.key === "Escape") setBlameCard(null); };
+    window.addEventListener("mousedown", close); window.addEventListener("keydown", key);
+    return () => { window.removeEventListener("mousedown", close); window.removeEventListener("keydown", key); };
+  }, []);
   return <div className="relative min-h-0 flex-1 overflow-hidden">
     <FindWidget open={findOpen} options={options} onOptionsChange={setOptions} totalMatches={matches.length} activeIndex={active} regexError={compiled.error} focusNonce={focusNonce}
       onNext={() => navigate(1)} onPrev={() => navigate(-1)} onClose={() => { setFindOpen(false); setDismissedHighlight(true); view.current?.focus(); }} />
     <div ref={host} className="h-full min-h-0" />
+    {blameCard && <div className="cm-blame-card absolute z-50 w-[300px] rounded border border-[#454545] bg-[#252526] p-2.5 text-[11px] text-[#cccccc] shadow-xl" style={{top: Math.min(blameCard.top, 260), left: Math.min(blameCard.left, 420)}}>
+      <div className="font-medium">{blameCard.hunk.author}{blameCard.hunk.email ? " <" + blameCard.hunk.email + ">" : ""}</div>
+      <div className="mt-1 text-[#9d9d9d]">{blameCard.hunk.timestamp ? new Date(blameCard.hunk.timestamp * 1000).toLocaleString() : "未提交"}</div>
+      <div className="mt-1 truncate text-[#cccccc]" title={blameCard.hunk.summary}>{blameCard.hunk.summary}</div>
+      <code className="mt-1 block text-[10px] text-[#858585]">{blameCard.hunk.oid.slice(0, 7)}</code>
+      {onOpenCommit && !/^0+$/.test(blameCard.hunk.oid) && <button type="button" className="mt-2 cursor-pointer text-[#4daafc] hover:underline" onClick={() => { setBlameCard(null); onOpenCommit(blameCard.hunk.oid); }}>跳转到提交详情</button>}
+    </div>}
   </div>;
 }

@@ -3,7 +3,7 @@ import { Group, Panel, Separator, usePanelRef, type Layout, type LayoutChangedMe
 import { usePanelSizePreference } from "../hooks/usePanelSizePreference";
 
 interface Props {
-  id: "workspace" | "stash";
+  id: "workspace" | "stash" | "file-history";
   orientation: "horizontal" | "vertical";
   label: string;
   defaultSize: number;
@@ -11,15 +11,17 @@ interface Props {
   minFirstSize: number;
   minSecondSize: number;
   firstVisible?: boolean;
+  secondVisible?: boolean;
   first: ReactNode;
   children: ReactNode;
 }
 
 /** Two fixed content slots; the library owns resizing and keyboard interaction. */
-export function ResizableSplit({ id, orientation, label, defaultSize, unit, minFirstSize, minSecondSize, firstVisible = true, first, children }: Props) {
+export function ResizableSplit({ id, orientation, label, defaultSize, unit, minFirstSize, minSecondSize, firstVisible = true, secondVisible = true, first, children }: Props) {
   const horizontal = orientation === "horizontal";
   const { size, save } = usePanelSizePreference(`git-hunk.layout.${id}`, defaultSize, unit === "pixels" ? minFirstSize : 0, unit === "percent" ? 100 : Infinity);
   const firstPanel = usePanelRef();
+  const secondPanel = usePanelRef();
   const container = useRef<HTMLDivElement>(null);
   const firstId = `${id}-first`;
   const preferredSize = () => unit === "pixels" ? size.current! : `${size.current}%`;
@@ -36,13 +38,14 @@ export function ResizableSplit({ id, orientation, label, defaultSize, unit, minF
       if (!dimension || dimension === previous) return;
       previous = dimension;
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => firstPanel.current?.resize(firstVisible ? preferredSize() : 0));
+      frame = requestAnimationFrame(() => firstPanel.current?.resize(firstVisible ? (!secondVisible ? "100%" : preferredSize()) : 0));
     };
+    if (!horizontal && secondVisible) secondPanel.current?.resize("32%");
     const observer = new ResizeObserver(apply);
     observer.observe(element);
     apply();
     return () => { observer.disconnect(); cancelAnimationFrame(frame); };
-  }, [horizontal, firstVisible, firstPanel, size, unit]);
+  }, [horizontal, firstVisible, secondVisible, firstPanel, secondPanel, size, unit]);
 
   const remember = useCallback((layout: Layout, meta: LayoutChangedMeta) => {
     if (!meta.isUserInteraction || !firstVisible) return;
@@ -71,10 +74,10 @@ export function ResizableSplit({ id, orientation, label, defaultSize, unit, minF
       >{first}</Panel>
       <Separator
         id={`${id}-separator`} aria-label={label} title={`${label}（双击恢复默认）`}
-        className="panel-separator" style={firstVisible ? { flexBasis: 6 } : { display: "none", flexBasis: 0 }}
-        disabled={!firstVisible} disableDoubleClick onDoubleClick={reset}
+        className="panel-separator" style={firstVisible && secondVisible ? { flexBasis: 6 } : { display: "none", flexBasis: 0 }}
+        disabled={!firstVisible || !secondVisible} disableDoubleClick onDoubleClick={reset}
       />
-      <Panel id={`${id}-second`} minSize={minSecondSize} className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden" style={{ overflow: "hidden" }}>
+      <Panel id={`${id}-second`} panelRef={secondPanel} minSize={secondVisible ? minSecondSize : 0} maxSize={secondVisible ? undefined : 0} className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden" style={{ overflow: "hidden" }}>
         {children}
       </Panel>
     </Group>

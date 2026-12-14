@@ -321,6 +321,12 @@ Object.assign(window, {
       }
       if (command === "repo_history")
         return { commits: [], has_more: false };
+      if (command === "repo_file_blame") return [
+        {start_line:1,line_count:1,oid:"a".repeat(40),author:"Fixture Author",email:"fixture@example.com",timestamp:1700000000,summary:"fixture blame"},
+      ];
+      if (command === "repo_file_history") return {entries:[
+        {path:args.path,commit:{oid:"a".repeat(40),short_oid:"aaaaaaa",summary:"fixture file change",author_name:"Fixture Author",author_email:"fixture@example.com",timestamp:1700000000,parents:[],refs:[],is_head:true}},
+      ],has_more:false};
       if (command === "repo_commit_statistics_start") {
         const requestId = `stats-fixture-${++statisticsSequence}`;
         calls[calls.length-1].args.requestId=requestId;

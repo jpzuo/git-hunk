@@ -426,7 +426,7 @@ export function buildCommands(): Command[] {
     },
     {
       id: "git.stashIncludeUntracked", paletteGroup: "stash",
-      title: "Git: Stash (Include Untracked) (储藏包含未跟踪文件)",
+      title: "储藏工作区（包含未跟踪文件）",
       category: "Git",
       keywords: [
         "stash include untracked",

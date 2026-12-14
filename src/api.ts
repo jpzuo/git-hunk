@@ -47,6 +47,7 @@ import type {
   ScriptGroup,
   ScriptItem,
   ScriptRunSession,
+  TerminalSession,
   UpdateInfo,
   UpdateProgress,
 } from "./types";
@@ -59,6 +60,8 @@ import type {
   ConflictMergeApply,
   ConflictMergeData,
   FilePair,
+  FileHistoryPage,
+  FileBlameHunk,
 } from "./historyTypes";
 
 export class GitHunkError extends Error {}
@@ -262,6 +265,12 @@ export function createApi(workspace: string | null) {
       call<CommitTreeEntry[]>("repo_commit_tree", { oid, path }),
     commitFilePreview: (oid: string, path: string) =>
       call<FilePreviewResult>("repo_commit_file_preview", { oid, path }),
+    fileHistory: (path: string, skip: number, limit: number) =>
+      call<FileHistoryPage>("repo_file_history", { path, skip, limit }),
+    fileBlame: (oid: string | null, path: string, buffer?: string | null) =>
+      call<FileBlameHunk[]>("repo_file_blame", { oid, path, buffer: buffer ?? null }),
+    compareFileVersions: (oldOid: string, oldPath: string, newOid: string, newPath: string) =>
+      call<FilePair>("repo_compare_file_versions", { oldOid, oldPath, newOid, newPath }),
     commitFileDiff: (oid: string, path: string) =>
       call<FileDiff>("repo_commit_file_diff", { oid, path }),
     /** 提交中单个文件的修改前后完整内容（全文对比用）。 */
@@ -446,6 +455,16 @@ export function createApi(workspace: string | null) {
     stopScript: (runId: string) => call<void>("repo_stop_script", { runId }),
     listRunningScripts: (workspace?: string) =>
       call<ScriptRunSession[]>("repo_list_running_scripts", { workspace: workspace ?? null }),
+    createTerminal: (cols: number, rows: number) =>
+      call<TerminalSession>("terminal_create", { workspace, cols, rows }),
+    writeTerminal: (terminalId: string, data: string) =>
+      call<void>("terminal_write", { terminalId, data }),
+    resizeTerminal: (terminalId: string, cols: number, rows: number) =>
+      call<void>("terminal_resize", { terminalId, cols, rows }),
+    closeTerminal: (terminalId: string) =>
+      call<void>("terminal_close", { terminalId }),
+    listTerminals: (workspacePath: string) =>
+      call<TerminalSession[]>("terminal_list", { workspace: workspacePath }),
 
     // ---------------- 自动更新 ----------------
     checkUpdate: () => call<UpdateInfo | null>("update_check"),

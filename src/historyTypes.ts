@@ -27,6 +27,18 @@ export interface CommitPage {
   has_more: boolean;
 }
 
+export interface FileHistoryEntry { commit: HistoryCommit; path: string }
+export interface FileHistoryPage { entries: FileHistoryEntry[]; has_more: boolean }
+export interface FileBlameHunk {
+  start_line: number;
+  line_count: number;
+  oid: string;
+  author: string;
+  email: string;
+  timestamp: number;
+  summary: string;
+}
+
 export interface AuthorStats {
   name: string;
   email: string;

@@ -18,12 +18,14 @@ import {
   ZoomOut,
   Maximize2,
   Search,
+  GitCommitHorizontal,
 } from "lucide-react";
 import { marked } from "marked";
 import { createApi } from "../api";
 import { detectLanguage, highlightLines, type LineTokens } from "../highlighter";
 import { CodeLine } from "./CodeLine";
 import { CodeWrapButton, useCodeWrap } from "../hooks/useCodeWrap";
+import { useCodeBlame } from "../hooks/useCodeBlame";
 import { useCodeRows } from "../hooks/useCodeRows";
 import { usePreviewSearch } from "../hooks/usePreviewSearch";
 import { EditorBreadcrumbs } from "./EditorBreadcrumbs";
@@ -37,6 +39,7 @@ import {
 import { sanitizeMarkdownHtml } from "../utils/sanitizeHtml";
 import { registerFindHandler } from "../utils/findBridge";
 import type { EditorTab, FilePreviewResult } from "../types";
+import type { FileBlameHunk } from "../historyTypes";
 import { WorkspaceFilePage } from "./WorkspaceFilePage";
 
 const OVERSCAN = 30;
@@ -51,13 +54,15 @@ interface Props {
   onNavigateFile?: (path: string) => void;
   onOpenWorkdirFile?: (path: string) => void;
   onShowToast?: (kind: "info" | "error", text: string) => void;
+  onOpenFileHistory?: (path: string) => void;
+  onOpenCommit?: (oid: string) => void;
 }
 
 export function FilePreviewPage(props: Props) {
   const fallback = <ReadOnlyFilePreview {...props}/>;
   return props.workdir && props.path && !props.commitOid
     ? <WorkspaceFilePage workspace={props.workdir} path={props.path} refreshNonce={props.refreshNonce ?? 0} activeTab={props.activeTab}
-        onNavigateFile={props.onNavigateFile} onOpenFileExternal={props.onOpenFileExternal} onShowToast={props.onShowToast} fallback={fallback}/>
+        onNavigateFile={props.onNavigateFile} onOpenFileExternal={props.onOpenFileExternal} onShowToast={props.onShowToast} onOpenFileHistory={props.onOpenFileHistory} onOpenCommit={props.onOpenCommit} fallback={fallback}/>
     : fallback;
 }
 
@@ -71,10 +76,19 @@ const ReadOnlyFilePreview = React.memo(function ReadOnlyFilePreview({
   onNavigateFile,
   onOpenWorkdirFile,
   onShowToast,
+  onOpenFileHistory,
+  onOpenCommit,
 }: Props) {
   const api = useMemo(() => createApi(workdir), [workdir]);
   const [loading, setLoading] = useState(false);
   const [data, setData] = useState<FilePreviewResult | null>(null);
+  const [blame, setBlame] = useState<FileBlameHunk[]>([]);
+  const [blameLoading, setBlameLoading] = useState(false);
+  const [blameError, setBlameError] = useState<string | null>(null);
+  const [blameRetry, setBlameRetry] = useState(0);
+  const [activeBlameLine, setActiveBlameLine] = useState(1);
+  const [blameCard, setBlameCard] = useState<{hunk: FileBlameHunk; top: number; left: number} | null>(null);
+  const [commitHighlights, setCommitHighlights] = useState<Set<number>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<"preview" | "source">("preview");
   const [codeTokens, setCodeTokens] = useState<LineTokens[] | null>(null);
@@ -88,6 +102,7 @@ const ReadOnlyFilePreview = React.memo(function ReadOnlyFilePreview({
   const [scrollTop, setScrollTop] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(600);
   const wrap = useCodeWrap();
+  const blameEnabled = useCodeBlame();
 
   // 文件内查找浮层状态 (Ctrl+F)
   const [findOpen, setFindOpen] = useState(false);
@@ -143,6 +158,44 @@ const ReadOnlyFilePreview = React.memo(function ReadOnlyFilePreview({
     void loadFile();
     return () => { loadSeqRef.current++; };
   }, [loadFile, refreshNonce]);
+
+  useEffect(() => {
+    if (!blameEnabled || !path || data?.is_binary || data?.is_image || data?.is_markdown) { setBlame([]); setBlameLoading(false); return; }
+    let current = true;
+    setBlame([]);
+    setBlameError(null);
+    const timer = window.setTimeout(() => {
+      setBlameLoading(true);
+      void api.fileBlame(commitOid ?? null, path).then(value => { if (current && api.isCurrent()) setBlame(value); }).catch(cause => { if (current && api.isCurrent()) setBlameError(String(cause)); }).finally(() => { if (current) setBlameLoading(false); });
+    }, 0);
+    return () => { current = false; window.clearTimeout(timer); };
+  }, [api, commitOid, path, blameEnabled, blameRetry, data?.is_binary, data?.is_image, data?.is_markdown]);
+  useEffect(() => {
+    const close = (event: MouseEvent) => { if (!(event.target as HTMLElement).closest(".preview-blame-card, .preview-blame-marker")) setBlameCard(null); };
+    const key = (event: KeyboardEvent) => { if (event.key === "Escape") setBlameCard(null); };
+    window.addEventListener("mousedown", close); window.addEventListener("keydown", key);
+    return () => { window.removeEventListener("mousedown", close); window.removeEventListener("keydown", key); };
+  }, []);
+  useEffect(() => {
+    if (!commitOid || !path || activeTab?.kind !== "commit-preview") { setCommitHighlights(new Set()); return; }
+    let current = true;
+    void api.commitFilePair(commitOid, path).then(pair => {
+      if (!current || !api.isCurrent()) return;
+      const changed = new Set<number>();
+      for (const hunk of pair.hunks) {
+        let added = false;
+        for (const line of hunk.lines) if (line.kind === "addition" && line.new_lineno !== null) { changed.add(line.new_lineno); added = true; }
+        if (!added && hunk.new_start > 0) changed.add(hunk.new_start);
+      }
+      setCommitHighlights(changed);
+    }).catch(() => setCommitHighlights(new Set()));
+    return () => { current = false; };
+  }, [api, commitOid, path, activeTab?.id]);
+  const blameByLine = useMemo(() => {
+    const map = new Map<number, FileBlameHunk>();
+    for (const hunk of blame) for (let line = hunk.start_line; line < hunk.start_line + hunk.line_count; line++) map.set(line, hunk);
+    return map;
+  }, [blame]);
 
   const markdownHtml = useMemo(() => {
     if (!data?.is_markdown || !data.text_content) return "";
@@ -473,6 +526,9 @@ const ReadOnlyFilePreview = React.memo(function ReadOnlyFilePreview({
   const actionsBar = (
     <>
       {commitOid && onOpenWorkdirFile && <IconButton tooltip="打开工作区文件" icon={<FileText size={13}/>} onClick={() => onOpenWorkdirFile(path)}/>}
+      {blameLoading && <span role="status" className="text-[10px] text-[#9d9d9d]">读取行归属…</span>}
+      {blameError && <button type="button" title={blameError} className="cursor-pointer text-[10px] text-[#e2c08d]" onClick={() => setBlameRetry(n => n + 1)}>读取失败 · 重试</button>}
+      {!commitOid && onOpenFileHistory && <IconButton tooltip="查看文件历史" icon={<GitCommitHorizontal size={13}/>} onClick={() => onOpenFileHistory(path)}/>}
       {canSearchText && <CodeWrapButton />}
       {canSearchText && (
         <IconButton
@@ -654,8 +710,11 @@ const ReadOnlyFilePreview = React.memo(function ReadOnlyFilePreview({
                         <div
                           key={idx}
                           data-code-row={idx}
+                          onClick={() => setActiveBlameLine(lineNumber)}
                           className={`flex min-h-[20px] items-stretch ${
-                            isTargetRow
+                            commitHighlights.has(lineNumber)
+                              ? "bg-[#264f78]/45 ring-1 ring-inset ring-[#3794ff]/25"
+                              : isTargetRow
                               ? "bg-[#04395e]/45"
                               : "hover:bg-white/[0.03]"
                           }`}
@@ -670,12 +729,13 @@ const ReadOnlyFilePreview = React.memo(function ReadOnlyFilePreview({
                           >
                             {lineNumber}
                           </div>
-                          <div className={`pl-3.5 pr-5 text-[#cccccc] ${wrap ? "min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]" : "whitespace-pre"}`}>
+                          <div className={`relative pl-3.5 pr-5 text-[#cccccc] ${wrap ? "min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]" : "whitespace-pre"}`}>
                             <CodeLine
                               tokens={tokens}
                               fallback={lineText}
                               highlights={lineHighlights}
                             />
+                            {blameEnabled && lineNumber === activeBlameLine && blameByLine.has(lineNumber) && <button type="button" className="preview-blame-marker ml-6 cursor-pointer rounded-sm bg-[#1f1f1f] px-1 text-[10px] text-[#a0a0a0] hover:text-white" title="查看提交信息" onClick={event => { event.stopPropagation(); const hunk = blameByLine.get(lineNumber)!; const rect = event.currentTarget.getBoundingClientRect(); setBlameCard({hunk, top: rect.bottom + 6, left: rect.left}); }}>{/^0+$/.test(blameByLine.get(lineNumber)!.oid) ? "未提交" : `${blameByLine.get(lineNumber)!.author} · ${new Date(blameByLine.get(lineNumber)!.timestamp * 1000).toLocaleDateString(undefined, {month:"2-digit",day:"2-digit"})}`}</button>}
                           </div>
                         </div>
                       );
@@ -731,6 +791,13 @@ const ReadOnlyFilePreview = React.memo(function ReadOnlyFilePreview({
           </div>
         )}
       </div>
+      {blameCard && <div className="preview-blame-card fixed z-[100] w-[300px] rounded border border-[#454545] bg-[#252526] p-2.5 text-[11px] text-[#cccccc] shadow-xl" style={{top: Math.min(blameCard.top, window.innerHeight - 180), left: Math.min(blameCard.left, window.innerWidth - 320)}}>
+        <div className="font-medium">{blameCard.hunk.author}{blameCard.hunk.email ? ` <${blameCard.hunk.email}>` : ""}</div>
+        <div className="mt-1 text-[#9d9d9d]">{blameCard.hunk.timestamp ? new Date(blameCard.hunk.timestamp * 1000).toLocaleString() : "未提交"}</div>
+        <div className="mt-1 truncate" title={blameCard.hunk.summary}>{blameCard.hunk.summary}</div>
+        <code className="mt-1 block text-[10px] text-[#858585]">{blameCard.hunk.oid.slice(0, 7)}</code>
+        {onOpenCommit && !/^0+$/.test(blameCard.hunk.oid) && <button type="button" className="mt-2 cursor-pointer text-[#4daafc] hover:underline" onClick={() => { setBlameCard(null); onOpenCommit(blameCard.hunk.oid); }}>跳转到提交详情</button>}
+      </div>}
     </div>
   );
 });
