@@ -735,7 +735,7 @@ const ReadOnlyFilePreview = React.memo(function ReadOnlyFilePreview({
                               fallback={lineText}
                               highlights={lineHighlights}
                             />
-                            {blameEnabled && lineNumber === activeBlameLine && blameByLine.has(lineNumber) && <button type="button" className="preview-blame-marker ml-6 cursor-pointer rounded-sm bg-[#1f1f1f] px-1 text-[10px] text-[#a0a0a0] hover:text-white" title="查看提交信息" onClick={event => { event.stopPropagation(); const hunk = blameByLine.get(lineNumber)!; const rect = event.currentTarget.getBoundingClientRect(); setBlameCard({hunk, top: rect.bottom + 6, left: rect.left}); }}>{/^0+$/.test(blameByLine.get(lineNumber)!.oid) ? "未提交" : `${blameByLine.get(lineNumber)!.author} · ${new Date(blameByLine.get(lineNumber)!.timestamp * 1000).toLocaleDateString(undefined, {month:"2-digit",day:"2-digit"})}`}</button>}
+                            {blameEnabled && lineNumber === activeBlameLine && Boolean(lineText.trim()) && blameByLine.has(lineNumber) && <button type="button" className="preview-blame-marker ml-6 cursor-pointer border-0 bg-transparent p-0 text-[10px] italic text-[#747474] hover:text-[#929292]" title="查看提交信息" onClick={event => { event.stopPropagation(); const hunk = blameByLine.get(lineNumber)!; const rect = event.currentTarget.getBoundingClientRect(); setBlameCard({hunk, top: rect.bottom + 6, left: rect.left}); }}>{/^0+$/.test(blameByLine.get(lineNumber)!.oid) ? "未提交" : `${blameByLine.get(lineNumber)!.author} · ${new Date(blameByLine.get(lineNumber)!.timestamp * 1000).toLocaleDateString(undefined, {month:"2-digit",day:"2-digit"})}`}</button>}
                           </div>
                         </div>
                       );
