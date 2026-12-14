@@ -35,6 +35,9 @@ import { useScriptRuns } from "./hooks/useScriptRuns";
 import { useTerminals } from "./hooks/useTerminals";
 import { useRepositoryLists } from "./hooks/useRepositoryLists";
 import { useRepositoryWatcher } from "./hooks/useRepositoryWatcher";
+import { useExternalDrop, type ExternalDropEvent } from "./files/useExternalDrop";
+import { allowExternal, revokeExternal } from "./files/externalScope";
+import type { ExplorerActions } from "./components/FileExplorerPanel";
 import { useStartupRestore } from "./hooks/useStartupRestore";
 import { useNotifications } from "./hooks/useNotifications";
 import { useRemoteActions, type RemoteActionApi } from "./hooks/useRemoteActions";
@@ -75,7 +78,7 @@ import {
 } from "./components/GlobalSearchPanel";
 import { FilePreviewPage } from "./components/DeferredFilePreview";
 import { DocumentQuestionDialog } from "./components/DocumentQuestionDialog";
-import { dirtyDocuments, documentKey, documentRevision, forgetWorkspace, getDocument, refreshDocuments, saveAllDocuments, saveDocument, setDocumentReferences, subscribeDocuments } from "./documents/store";
+import { dirtyDocuments, documentKey, documentRevision, forgetDocuments, forgetWorkspace, getDocument, refreshDocuments, saveAllDocuments, saveDocument, setDocumentReferences, subscribeDocuments } from "./documents/store";
 import { guardDocuments } from "./documents/guards";
 import { useTauriEvent } from "./hooks/useTauriEvent";
 import { invoke } from "@tauri-apps/api/core";
@@ -92,6 +95,7 @@ import type {
   RemoteAction,
   CatalogItemSummary,
   EditorTab,
+  FileEntry,
   FileAction,
   FileStatus,
   GitFileTarget,
@@ -252,6 +256,9 @@ export default function App() {
     reset: resetZoom,
   } = useZoom();
   const [explorerRefreshNonce, setExplorerRefreshNonce] = useState(0);
+  // 原生拖放事件需要一个状态承载，才能触发资源面板重新计算落点。
+  const [externalDrop, setExternalDrop] = useState<ExternalDropEvent | null>(null);
+  const explorerActionsRef = useRef<ExplorerActions | null>(null);
   const tabPairReqRef = useRef<Map<string, number>>(new Map());
 
   // ---------------- 导航 ----------------
@@ -1753,6 +1760,148 @@ export default function App() {
     }
   }, [openWorkspace, handleError]);
 
+  // ---------------- 资源管理器文件操作 ----------------
+
+  /** 关闭被删除路径相关的标签页（含其子路径），并在必要时回退激活标签。 */
+  const closeTabsUnder = useCallback((paths: string[]) => {
+    if (!paths.length) return;
+    const hits = (path: string) => paths.some(p => path === p || path.startsWith(`${p}/`));
+    setTabs(prev => {
+      const next = prev.filter(tab => !hits(tab.path));
+      if (next.length === prev.length) return prev;
+      setActiveTabId(current => {
+        if (!current) return current;
+        const active = prev.find(tab => tab.id === current);
+        return active && hits(active.path) ? (next[next.length - 1]?.id ?? null) : current;
+      });
+      const keptIds = new Set(next.map(tab => tab.id));
+      setTabPairs(prevPairs => {
+        const entries = Object.entries(prevPairs).filter(([id]) => keptIds.has(id));
+        return entries.length === Object.keys(prevPairs).length ? prevPairs : Object.fromEntries(entries);
+      });
+      return next;
+    });
+  }, []);
+
+  const explorerCreateFile = useCallback(async (path: string) => {
+    await api.createFile(path);
+    showToast("info", `已新建文件 ${path}`);
+    setExplorerRefreshNonce(n => n + 1);
+  }, [api, showToast]);
+
+  const explorerCreateDir = useCallback(async (path: string) => {
+    await api.createDir(path);
+    showToast("info", `已新建文件夹 ${path}`);
+    setExplorerRefreshNonce(n => n + 1);
+  }, [api, showToast]);
+
+  const explorerRename = useCallback(async (path: string, newName: string) => {
+    const next = await api.renameEntry(path, newName);
+    // 已打开的标签页跟随重命名，避免指向不存在的旧路径。
+    forgetDocuments(repoPath ?? "", [path]);
+    setTabs(prev => prev
+      .map(tab => tab.path === path ? { ...tab, id: `${tab.kind}:${next}` } : tab)
+      .filter((tab, index, all) => all.findIndex(t => t.id === tab.id) === index));
+    showToast("info", `已重命名为 ${next}`);
+    setExplorerRefreshNonce(n => n + 1);
+    await reloadAfterStaging().catch(() => {});
+  }, [api, reloadAfterStaging, repoPath, showToast]);
+
+  /** 统一展示批量操作结果：成功条数与逐条失败原因。 */
+  const reportFileOperation = useCallback((verb: string, report: { items: unknown[]; errors: string[] }) => {
+    const done = report.items.length;
+    if (report.errors.length === 0) {
+      if (done) showToast("info", `已${verb} ${done} 项`);
+    } else {
+      showToast(
+        "error",
+        `${done ? `已${verb} ${done} 项，` : ""}${report.errors.length} 项失败：${report.errors.slice(0, 3).join("；")}${report.errors.length > 3 ? " …" : ""}`,
+      );
+    }
+  }, [showToast]);
+
+  const explorerCopy = useCallback(async (sources: string[], destDir: string) => {
+    const report = await api.copyEntries(sources, destDir, "rename");
+    reportFileOperation("复制", report);
+    setExplorerRefreshNonce(n => n + 1);
+  }, [api, reportFileOperation]);
+
+  const explorerMove = useCallback(async (sources: string[], destDir: string) => {
+    const conflict = await confirmGitAction(
+      repoPath ?? "",
+      "目标位置已存在同名条目时如何处理？",
+      sources.map(source => source.replace(/^rel:|^abs:/, "")),
+      "选择“确认执行”将覆盖同名条目，取消则跳过已存在的条目。",
+    );
+    const report = await api.moveEntries(sources, destDir, conflict ? "overwrite" : "skip");
+    reportFileOperation("移动", report);
+    setExplorerRefreshNonce(n => n + 1);
+    await reloadAfterStaging().catch(() => {});
+  }, [api, reloadAfterStaging, repoPath, reportFileOperation]);
+
+  const explorerImport = useCallback(async (paths: string[], destDir: string, mode: "copy" | "move") => {
+    const { accepted, errors } = await allowExternal(paths.map(path => path.replace(/^abs:/, "")));
+    if (accepted.length === 0) {
+      showToast("error", errors[0] ?? "无法读取拖入的文件，请改用“在文件管理器中显示”后手动复制");
+      return;
+    }
+    if (errors.length) showToast("error", `${errors.length} 项无法读取：${errors.slice(0, 3).join("；")}`);
+    try {
+      const report = await api.importPaths(
+        accepted.map(path => `abs:${path}`),
+        destDir,
+        mode,
+        "rename",
+      );
+      reportFileOperation("导入", report);
+      setExplorerRefreshNonce(n => n + 1);
+      await reloadAfterStaging().catch(() => {});
+    } finally {
+      void revokeExternal(accepted);
+    }
+  }, [api, reloadAfterStaging, reportFileOperation, showToast]);
+
+  const explorerPasteExternal = useCallback(async (destDir: string) => {
+    let paths: string[] = [];
+    try {
+      paths = await api.clipboardFiles();
+    } catch (cause) {
+      showToast("error", `读取系统剪贴板失败：${String(cause)}`);
+      return;
+    }
+    if (!paths.length) return;
+    await explorerImport(paths.map(path => `abs:${path}`), destDir, "copy");
+  }, [api, explorerImport, showToast]);
+
+  const explorerDelete = useCallback(async (entries: FileEntry[], permanent: boolean) => {
+    const paths = entries.map(entry => entry.path);
+    if (!await confirmGitAction(
+      repoPath ?? "",
+      permanent ? "永久删除" : "删除",
+      paths,
+      permanent
+        ? "将永久删除以上条目，无法从回收站恢复。"
+        : "将把以上条目移入系统回收站，可从回收站恢复。",
+    )) return;
+    const report = await api.deleteEntries(paths, permanent);
+    if (report.deleted.length) {
+      closeTabsUnder(report.deleted);
+      if (repoPath) forgetDocuments(repoPath, report.deleted);
+      showToast("info", `已删除 ${report.deleted.length} 项${permanent ? "" : "（可在回收站恢复）"}`);
+    }
+    if (report.failed.length) {
+      showToast("error", `${report.failed.length} 项删除失败：${report.failed.slice(0, 3).map(item => `${item.path}（${item.error}）`).join("；")}`);
+    }
+    setExplorerRefreshNonce(n => n + 1);
+    await reloadAfterStaging().catch(() => {});
+  }, [api, closeTabsUnder, reloadAfterStaging, repoPath, showToast]);
+
+  // 拖入外部文件：仅在资源管理器可见时订阅原生拖放，避免抢占其它区域。
+  useExternalDrop({
+    enabled: nav === "files" && Boolean(activeWorkspacePath),
+    onEvent: setExternalDrop,
+  });
+
   const openCreateTagModal = useCallback((targetOid?: string) => {
     setCreatingTagModal({ open: true, targetOid });
     setNewTagName("");
@@ -1900,6 +2049,17 @@ export default function App() {
         }
       },
       openGlobalSearch,
+      // 资源管理器动作委托给面板（通过 ref 读取最新实现，避免上下文随面板状态重建）。
+      explorer: {
+        newFile: () => explorerActionsRef.current?.startCreate("create-file"),
+        newFolder: () => explorerActionsRef.current?.startCreate("create-dir"),
+        rename: () => explorerActionsRef.current?.startRename(),
+        delete: (permanent: boolean) => explorerActionsRef.current?.deleteSelection(permanent),
+        copy: (cut: boolean) => explorerActionsRef.current?.copySelection(cut),
+        paste: () => explorerActionsRef.current?.paste(),
+        refresh: () => explorerActionsRef.current?.refresh(),
+        collapseAll: () => explorerActionsRef.current?.collapseAll(),
+      },
       reloadHistory,
       openBranchQuickPick: openBranchPicker,
       openCreateWorktreeDialog: () => {
@@ -3034,6 +3194,28 @@ export default function App() {
                 void navigator.clipboard.writeText(p);
                 showToast("info", "已复制路径至剪贴板");
               }}
+              onSearchInFile={(p) => {
+                openGlobalSearch();
+                if (!p) return;
+                openPreviewTab(p);
+                setGlobalSearchState((prev) => ({ ...prev, query: p.split("/").pop() ?? p }));
+              }}
+              onOpenTerminal={(p) => {
+                if (!repoPath) return;
+                void api.openTerminal(`${repoPath}/${p}`).catch(handleError);
+              }}
+              onCreateFile={explorerCreateFile}
+              onCreateDir={explorerCreateDir}
+              onRename={explorerRename}
+              onDelete={explorerDelete}
+              onCopyEntries={explorerCopy}
+              onMoveEntries={explorerMove}
+              onImportPaths={explorerImport}
+              onPasteExternal={explorerPasteExternal}
+              externalDrop={externalDrop}
+              onExternalDropHandled={() => setExternalDrop(null)}
+              operationRunning={operationRunning}
+              actionsRef={explorerActionsRef}
             /></aside>}
             children={fileHistory && status ? <FileHistoryPanel
               key={JSON.stringify([fileHistory.workspace, fileHistory.path])}

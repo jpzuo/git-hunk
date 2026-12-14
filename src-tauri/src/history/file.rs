@@ -260,7 +260,7 @@ mod tests {
         assert_eq!(page.entries.len(), 2);
         assert_eq!(page.entries[0].commit.oid, second.to_string());
         assert_eq!(page.entries[1].commit.oid, first.to_string());
-        let blame = read_file_blame(&repo, Some(&second.to_string()), "a.txt").unwrap();
+        let blame = read_file_blame(&repo, Some(&second.to_string()), None, "a.txt").unwrap();
         assert_eq!(blame.len(), 2);
         assert_eq!(blame[0].summary, "change first line");
         assert_eq!(blame[1].summary, "add file");

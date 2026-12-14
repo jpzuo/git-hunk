@@ -35,6 +35,14 @@ export const keybindings: Keybinding[] = [
   { id: "view.zoomIn", keys: ["ctrl+="] },
   { id: "view.zoomOut", keys: ["ctrl+-"] },
   { id: "view.zoomReset", keys: ["ctrl+0"] },
+  // 资源管理器按键由面板自身分发（仅当资源面板持有焦点时生效），
+  // 这里只登记用于展示与命令面板提示，避免与编辑器内的同名按键冲突。
+  { id: "explorer.rename", keys: ["f2"], handledBy: "input" },
+  { id: "explorer.delete", keys: ["delete"], handledBy: "input" },
+  { id: "explorer.deletePermanent", keys: ["shift+delete"], handledBy: "input" },
+  { id: "explorer.copy", keys: ["ctrl+c"], handledBy: "input" },
+  { id: "explorer.cut", keys: ["ctrl+x"], handledBy: "input" },
+  { id: "explorer.paste", keys: ["ctrl+v"], handledBy: "input" },
 ];
 
 const KEY_LABELS: Record<string, string> = {

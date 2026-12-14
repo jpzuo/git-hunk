@@ -38,6 +38,10 @@ import type {
   FileEntry,
   FilePreviewResult,
   FileSearchResult,
+  ConflictPolicy,
+  TransferMode,
+  ImportReport,
+  DeleteReport,
   ContentSearchOptions,
   ContentSearchProgress,
   ContentSearchFile,
@@ -215,6 +219,7 @@ export function createApi(workspace: string | null) {
       call<void>("system_reveal_in_explorer", { path }),
     openTerminal: (path: string) =>
       call<void>("system_open_terminal", { path }),
+    clipboardFiles: () => call<string[]>("system_clipboard_files"),
 
     stageHunk: (path: string, hunkIndex: number, expectedVersion: string) =>
       call<void>("repo_stage_hunk", { path, hunkIndex, expectedVersion }),
@@ -447,6 +452,24 @@ export function createApi(workspace: string | null) {
     cancelHistorySearch: () => call<void>("repo_cancel_history_search"),
     readFile: (path: string) =>
       call<FilePreviewResult>("repo_read_file", { path }),
+
+    // ---------------- 工作区文件写操作 ----------------
+    createFile: (path: string) => call<string>("repo_fs_create_file", { path }),
+    createDir: (path: string) => call<string>("repo_fs_create_dir", { path }),
+    renameEntry: (path: string, newName: string) =>
+      call<string>("repo_fs_rename", { path, newName }),
+    copyEntries: (sources: string[], destDir: string, onConflict: ConflictPolicy = "rename") =>
+      call<ImportReport>("repo_fs_copy", { sources, destDir, onConflict }),
+    moveEntries: (sources: string[], destDir: string, onConflict: ConflictPolicy = "rename") =>
+      call<ImportReport>("repo_fs_move", { sources, destDir, onConflict }),
+    importPaths: (
+      paths: string[],
+      destDir: string,
+      mode: TransferMode = "copy",
+      onConflict: ConflictPolicy = "rename",
+    ) => call<ImportReport>("repo_fs_import", { paths, destDir, mode, onConflict }),
+    deleteEntries: (paths: string[], permanent = false) =>
+      call<DeleteReport>("repo_fs_delete", { paths, permanent }),
 
     // ---------------- 项目脚本自动解析与并发执行 ----------------
     discoverScripts: () => call<ScriptGroup[]>("repo_discover_scripts"),

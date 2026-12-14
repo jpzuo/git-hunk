@@ -57,6 +57,17 @@ export interface CommandContext {
   showView: (view: "files" | "search" | "changes" | "history" | "stash" | "scripts") => void;
   /** 由 App 注入：打开全局文件内容搜索并聚焦输入框。 */
   openGlobalSearch?: () => void;
+  /** 由 App 注入：资源管理器动作（新建/重命名/删除/复制/粘贴）。 */
+  explorer?: {
+    newFile: () => void;
+    newFolder: () => void;
+    rename: () => void;
+    delete: (permanent: boolean) => void;
+    copy: (cut: boolean) => void;
+    paste: () => void;
+    refresh: () => void;
+    collapseAll: () => void;
+  };
   /** 由 App 注入：重新加载提交历史。 */
   reloadHistory: () => Promise<void>;
   /** 由 App 注入：打开分支快速切换/管理弹窗。 */

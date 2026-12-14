@@ -83,7 +83,6 @@ const ReadOnlyFilePreview = React.memo(function ReadOnlyFilePreview({
   const [loading, setLoading] = useState(false);
   const [data, setData] = useState<FilePreviewResult | null>(null);
   const [blame, setBlame] = useState<FileBlameHunk[]>([]);
-  const [blameLoading, setBlameLoading] = useState(false);
   const [blameError, setBlameError] = useState<string | null>(null);
   const [blameRetry, setBlameRetry] = useState(0);
   const [activeBlameLine, setActiveBlameLine] = useState(1);
@@ -160,13 +159,12 @@ const ReadOnlyFilePreview = React.memo(function ReadOnlyFilePreview({
   }, [loadFile, refreshNonce]);
 
   useEffect(() => {
-    if (!blameEnabled || !path || data?.is_binary || data?.is_image || data?.is_markdown) { setBlame([]); setBlameLoading(false); return; }
+    if (!blameEnabled || !path || data?.is_binary || data?.is_image || data?.is_markdown) { setBlame([]); return; }
     let current = true;
     setBlame([]);
     setBlameError(null);
     const timer = window.setTimeout(() => {
-      setBlameLoading(true);
-      void api.fileBlame(commitOid ?? null, path).then(value => { if (current && api.isCurrent()) setBlame(value); }).catch(cause => { if (current && api.isCurrent()) setBlameError(String(cause)); }).finally(() => { if (current) setBlameLoading(false); });
+      void api.fileBlame(commitOid ?? null, path).then(value => { if (current && api.isCurrent()) setBlame(value); }).catch(cause => { if (current && api.isCurrent()) setBlameError(String(cause)); });
     }, 0);
     return () => { current = false; window.clearTimeout(timer); };
   }, [api, commitOid, path, blameEnabled, blameRetry, data?.is_binary, data?.is_image, data?.is_markdown]);
@@ -526,7 +524,6 @@ const ReadOnlyFilePreview = React.memo(function ReadOnlyFilePreview({
   const actionsBar = (
     <>
       {commitOid && onOpenWorkdirFile && <IconButton tooltip="打开工作区文件" icon={<FileText size={13}/>} onClick={() => onOpenWorkdirFile(path)}/>}
-      {blameLoading && <span role="status" className="text-[10px] text-[#9d9d9d]">读取行归属…</span>}
       {blameError && <button type="button" title={blameError} className="cursor-pointer text-[10px] text-[#e2c08d]" onClick={() => setBlameRetry(n => n + 1)}>读取失败 · 重试</button>}
       {!commitOid && onOpenFileHistory && <IconButton tooltip="查看文件历史" icon={<GitCommitHorizontal size={13}/>} onClick={() => onOpenFileHistory(path)}/>}
       {canSearchText && <CodeWrapButton />}

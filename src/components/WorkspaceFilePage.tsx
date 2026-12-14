@@ -28,7 +28,6 @@ export function WorkspaceFilePage({workspace, path, refreshNonce, activeTab, onN
   const api = useMemo(() => createApi(workspace), [workspace]);
   const [blame, setBlame] = useState<FileBlameHunk[]>([]);
   const [blameError, setBlameError] = useState<string | null>(null);
-  const [blameLoading, setBlameLoading] = useState(false);
   const [blameRetry, setBlameRetry] = useState(0);
   const blameEnabled = useCodeBlame();
   useEffect(() => {
@@ -36,15 +35,12 @@ export function WorkspaceFilePage({workspace, path, refreshNonce, activeTab, onN
     let timer: number | undefined;
     setBlame([]);
     setBlameError(null);
-    if (!doc || !blameEnabled) { setBlameLoading(false); return () => { current = false; }; }
+    if (!doc || !blameEnabled) return () => { current = false; };
     timer = window.setTimeout(() => {
-      setBlameLoading(true);
       void api.fileBlame(null, path, doc.text).then(value => {
         if (current && api.isCurrent() && doc.contentRevision === blameContentVersion) setBlame(value);
       }).catch(cause => {
         if (current && api.isCurrent()) setBlameError(String(cause));
-      }).finally(() => {
-        if (current) setBlameLoading(false);
       });
     }, blameContentVersion === 0 ? 0 : 300);
     return () => { current = false; if (timer !== undefined) window.clearTimeout(timer); };
@@ -63,7 +59,6 @@ export function WorkspaceFilePage({workspace, path, refreshNonce, activeTab, onN
     <EditorBreadcrumbs activeTab={tab} workdir={workspace} onOpenFile={onNavigateFile} rightSlot={<>
       <span className="mr-1 text-[11px]">{doc.saving ? "正在保存…" : doc.dirty ? "未保存" : ""}</span>
       <CodeWrapButton />
-      {blameLoading && <span role="status" className="px-1 text-[10px] text-[#9d9d9d]">正在读取行归属…</span>}
       {blameError && <button type="button" title={blameError} className="cursor-pointer px-1 text-[10px] text-[#e2c08d] hover:text-white" onClick={() => setBlameRetry(n => n + 1)}>行归属读取失败 · 重试</button>}
       {onOpenFileHistory && <IconButton tooltip="查看文件历史" icon={<GitCommitHorizontal size={13}/>} onClick={() => onOpenFileHistory(path)}/>}
       {markdown && <IconButton tooltip={preview ? "查看源码" : "预览 Markdown"} icon={preview ? <Code size={13}/> : <Eye size={13}/>} onClick={() => setPreview(value => !value)}/>}

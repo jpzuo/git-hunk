@@ -156,4 +156,20 @@ describe("Git operation availability state", () => {
     await createApi("/repo/A").cancelOperation();
     expect(isGitOperationRunning("/repo/A")).toBe(false);
   });
+
+  it("sends explorer file operations as workspace writes", async () => {
+    const client = createApi("/repo/A");
+    invoke.mockResolvedValue({ items: [], errors: [] });
+    await client.createFile("src/new.ts");
+    await client.renameEntry("src/a.ts", "src/b.ts");
+    await client.moveEntries(["rel:src/a.ts"], "docs", "overwrite");
+    await client.deleteEntries(["docs/a.ts"], true);
+    expect(invoke.mock.calls).toEqual([
+      ["repo_fs_create_file", { workspace: "/repo/A", path: "src/new.ts" }],
+      ["repo_fs_rename", { workspace: "/repo/A", path: "src/a.ts", newName: "src/b.ts" }],
+      ["repo_fs_move", { workspace: "/repo/A", sources: ["rel:src/a.ts"], destDir: "docs", onConflict: "overwrite" }],
+      ["repo_fs_delete", { workspace: "/repo/A", paths: ["docs/a.ts"], permanent: true }],
+    ]);
+    expect(isGitOperationRunning("/repo/A")).toBe(false);
+  });
 });

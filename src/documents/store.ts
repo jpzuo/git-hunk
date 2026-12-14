@@ -180,3 +180,16 @@ export function forgetWorkspace(workspace: string) {
   for (const [key, doc] of documents) if (workspaceIdentity(doc.workspace) === workspaceIdentity(workspace)) { doc.readSequence++; documents.delete(key); references.delete(key); }
   notifyDocuments();
 }
+
+/** 文件被删除/重命名后丢弃对应的文档模型，`paths` 同时包含被删除目录的子路径。 */
+export function forgetDocuments(workspace: string, paths: string[]) {
+  const normalized = paths.map(path => path.replace(/\\/g, "/"));
+  let changed = false;
+  for (const [key, doc] of documents) {
+    if (workspaceIdentity(doc.workspace) !== workspaceIdentity(workspace)) continue;
+    const path = doc.path.replace(/\\/g, "/");
+    if (!normalized.some(target => path === target || path.startsWith(`${target}/`))) continue;
+    doc.readSequence++; documents.delete(key); references.delete(key); changed = true;
+  }
+  if (changed) notifyDocuments();
+}

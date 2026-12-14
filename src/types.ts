@@ -321,6 +321,35 @@ export interface FileSearchResult {
   truncated: boolean;
 }
 
+/** 目标同名时的处理策略。 */
+export type ConflictPolicy = "rename" | "overwrite" | "skip";
+
+/** 导入/移动方式：外部路径永远复制，`move` 仅对工作区内条目生效。 */
+export type TransferMode = "copy" | "move";
+
+export type ImportAction = "copied" | "moved" | "skipped" | "overwritten";
+
+export interface ImportItem {
+  source: string;
+  target_path: string;
+  action: ImportAction;
+}
+
+export interface ImportReport {
+  items: ImportItem[];
+  errors: string[];
+}
+
+export interface DeleteFailure {
+  path: string;
+  error: string;
+}
+
+export interface DeleteReport {
+  deleted: string[];
+  failed: DeleteFailure[];
+}
+
 export interface ContentSearchOptions {
   query: string;
   case_sensitive?: boolean;

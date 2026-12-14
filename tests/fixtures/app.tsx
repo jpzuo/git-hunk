@@ -43,6 +43,13 @@ const remotes: RemoteInfo[] = query.has("no-remote")
         : []),
     ];
 const calls: Array<{ command: string; args: Record<string, unknown> }> = [];
+/** 资源管理器 fixture 的可变目录树：写操作会就地更新，读到的是最新状态。 */
+const explorerEntries: Array<{ name: string; path: string; is_dir: boolean; is_markdown: boolean; is_image: boolean; size: number }> = [
+  { name: "src", path: "src", is_dir: true, is_markdown: false, is_image: false, size: 0 },
+  { name: "README.md", path: "README.md", is_dir: false, is_markdown: true, is_image: false, size: 20 },
+  { name: "file.ts", path: "file.ts", is_dir: false, is_markdown: false, is_image: false, size: 20 },
+  { name: "main.rs", path: "src/main.rs", is_dir: false, is_markdown: false, is_image: false, size: 20 },
+];
 const clone = <T,>(value: T): T => structuredClone(value);
 const callbacks = new Map<number, (payload: unknown) => void>();
 const eventHandlers = new Map<string, number[]>();
@@ -285,6 +292,51 @@ Object.assign(window, {
           ? [{ name: "测试 文件.txt", path: "目录 #1/测试 文件.txt", is_dir: false, is_markdown: false, is_image: false, size: 7 }]
           : [{ name: "目录 #1", path: "目录 #1", is_dir: true, is_markdown: false, is_image: false, size: 0 }];
       }
+      // 资源管理器写操作的模拟：读目录反映最新状态，便于断言新建/删除后的界面。
+      if (query.has("explorer")) {
+        if (command === "repo_read_dir") {
+          const dir = String(args.path ?? "");
+          return explorerEntries.filter((entry: { path: string }) => (dir ? entry.path.startsWith(`${dir}/`) && !entry.path.slice(dir.length + 1).includes("/") : !entry.path.includes("/")));
+        }
+        if (command === "repo_fs_create_file") {
+          explorerEntries.push({ name: String(args.path).split("/").pop(), path: String(args.path), is_dir: false, is_markdown: false, is_image: false, size: 0 });
+          return String(args.path);
+        }
+        if (command === "repo_fs_create_dir") {
+          explorerEntries.push({ name: String(args.path).split("/").pop(), path: String(args.path), is_dir: true, is_markdown: false, is_image: false, size: 0 });
+          return String(args.path);
+        }
+        if (command === "repo_fs_delete") {
+          const paths = (args.paths as string[]) ?? [];
+          for (const target of paths) {
+            for (let index = explorerEntries.length - 1; index >= 0; index--) {
+              const entryPath = explorerEntries[index].path;
+              if (entryPath === target || entryPath.startsWith(`${target}/`)) explorerEntries.splice(index, 1);
+            }
+          }
+          return { deleted: paths, failed: [] };
+        }
+        if (command === "repo_fs_rename") {
+          const target = String(args.path);
+          const next = `${target.slice(0, target.lastIndexOf("/") + 1)}${args.newName}`;
+          const entry = explorerEntries.find((item: { path: string }) => item.path === target);
+          if (entry) { entry.path = next; entry.name = String(args.newName); }
+          return next;
+        }
+        if (command === "repo_fs_move" || command === "repo_fs_copy" || command === "repo_fs_import") {
+          const destDir = String(args.destDir ?? "");
+          const sources = (args.sources as string[] | undefined) ?? [];
+          const items = sources.map(source => {
+            const relative = source.replace(/^rel:/, "");
+            const target = destDir ? `${destDir}/${relative.split("/").pop()}` : relative.split("/").pop();
+            const entry = explorerEntries.find((item: { path: string }) => item.path === relative);
+            if (entry) { entry.path = target; }
+            return { source, target_path: target, action: command === "repo_fs_move" ? "moved" : "copied" };
+          });
+          return { items, errors: [] };
+        }
+        if (command === "system_allow_external_paths") return [];
+      }
       if (query.has("reveal") && command === "repo_read_file") return {
         path: args.path, name: String(args.path).split("/").pop(), text_content: query.has("breadcrumbs") ? `preview: ${args.path}` : "preview", is_binary: false, is_image: false, is_markdown: false, size: 7, line_count: 1, mime_type: null, base64_content: null,
       };
@@ -377,6 +429,7 @@ Object.assign(window, {
           "repo_discover_scripts",
           "repo_read_dir",
           "repo_list_running_scripts",
+          "terminal_list",
         ].includes(command)
       )
         return [];

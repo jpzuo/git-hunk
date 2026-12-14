@@ -13,6 +13,7 @@ mod documents;
 mod content_search;
 mod search_session;
 mod error;
+mod files;
 mod git;
 mod history;
 mod model;
@@ -289,10 +290,21 @@ pub fn run() {
             commands::system_open_file,
             commands::system_reveal_in_explorer,
             commands::system_open_terminal,
+            commands::system_allow_external_paths,
+            commands::system_revoke_external_paths,
+            commands::system_clipboard_files,
             // 工作区文件目录浏览与只读预览
             commands::repo_read_dir,
             commands::repo_search_files,
             commands::repo_read_file,
+            // 工作区文件写操作
+            commands::repo_fs_create_file,
+            commands::repo_fs_create_dir,
+            commands::repo_fs_rename,
+            commands::repo_fs_copy,
+            commands::repo_fs_move,
+            commands::repo_fs_import,
+            commands::repo_fs_delete,
             commands::repo_read_text_document,
             commands::repo_save_text_document,
             commands::app_quit_confirmed,

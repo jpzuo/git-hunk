@@ -8,6 +8,7 @@
 
 use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
 
@@ -89,10 +90,11 @@ fn invalid(message: impl Into<String>) -> AppError {
 
 /// 校验单个路径片段（新建文件名、重命名新名）是否可作为文件/目录名。
 pub fn validate_name(name: &str) -> AppResult<()> {
-    let trimmed = name.trim();
-    if trimmed.is_empty() {
+    // 不做 trim：Windows 同样禁止结尾的空格，只有真正的空串才是"空名称"。
+    if name.trim().is_empty() {
         return Err(invalid("名称不能为空"));
     }
+    let trimmed = name;
     if trimmed == "." || trimmed == ".." {
         return Err(invalid("名称不能是 . 或 .."));
     }
@@ -172,9 +174,21 @@ pub fn resolve(workdir: &Path, rel: &str) -> AppResult<PathBuf> {
 }
 
 fn display_path(workdir: &Path, path: &Path) -> String {
-    path.strip_prefix(workdir)
-        .map(|rel| rel.to_string_lossy().replace('\\', "/"))
-        .unwrap_or_else(|_| path.to_string_lossy().replace('\\', "/"))
+    // `resolve` 会 canonicalize，Windows 上得到的可能是 `//?/C:/…`，
+    // 因此要先用规范化后的工作区根比对。
+    let root = workdir.canonicalize().unwrap_or_else(|_| workdir.to_path_buf());
+    if let Ok(rel) = path.strip_prefix(&root) {
+        return rel.to_string_lossy().replace('\\', "/");
+    }
+    match git2::Repository::discover(workdir)
+        .ok()
+        .and_then(|repo| repo.workdir().map(Path::to_path_buf))
+        .and_then(|dir| dir.canonicalize().ok())
+        .and_then(|dir| path.strip_prefix(dir).ok().map(Path::to_path_buf))
+    {
+        Some(rel) => rel.to_string_lossy().replace('\\', "/"),
+        None => path.to_string_lossy().replace('\\', "/"),
+    }
 }
 
 fn join_rel(parent: &str, name: &str) -> String {
@@ -182,13 +196,6 @@ fn join_rel(parent: &str, name: &str) -> String {
         name.to_string()
     } else {
         format!("{}/{}", parent.trim_end_matches('/'), name)
-    }
-}
-
-fn parent_rel(rel: &str) -> String {
-    match rel.rfind('/') {
-        Some(index) => rel[..index].to_string(),
-        None => String::new(),
     }
 }
 
@@ -211,13 +218,10 @@ impl ImportReport {
 
 /// 新建空文件；同名已存在时报错，不覆盖既有内容。
 pub fn create_file(workdir: &Path, rel: &str) -> AppResult<String> {
+    ensure_parent_exists(workdir, rel)?;
     let target = resolve(workdir, rel)?;
     if target.exists() {
         return Err(invalid("同名文件或文件夹已存在"));
-    }
-    let parent = target.parent().ok_or_else(|| invalid("路径无效"))?;
-    if !parent.is_dir() {
-        return Err(invalid("父目录不存在"));
     }
     std::fs::OpenOptions::new()
         .write(true)
@@ -228,22 +232,35 @@ pub fn create_file(workdir: &Path, rel: &str) -> AppResult<String> {
 
 /// 新建文件夹（只创建一级，父目录必须存在）。
 pub fn create_dir(workdir: &Path, rel: &str) -> AppResult<String> {
+    ensure_parent_exists(workdir, rel)?;
     let target = resolve(workdir, rel)?;
     if target.exists() {
         return Err(invalid("同名文件或文件夹已存在"));
-    }
-    let parent = target.parent().ok_or_else(|| invalid("路径无效"))?;
-    if !parent.is_dir() {
-        return Err(invalid("父目录不存在"));
     }
     std::fs::create_dir(&target)?;
     Ok(display_path(workdir, &target))
 }
 
+/// 新建只创建一级条目，父目录必须已经存在（不做隐式 `mkdir -p`）。
+fn ensure_parent_exists(workdir: &Path, rel: &str) -> AppResult<()> {
+    let parent_rel = match rel.replace('\\', "/").rfind('/') {
+        Some(index) => rel.replace('\\', "/")[..index].to_string(),
+        None => return Ok(()),
+    };
+    if parent_rel.is_empty() {
+        return Ok(());
+    }
+    let parent = resolve(workdir, &parent_rel)?;
+    if !parent.is_dir() {
+        return Err(invalid("父目录不存在"));
+    }
+    Ok(())
+}
+
 /// 在同一目录内重命名。
 pub fn rename_entry(workdir: &Path, rel: &str, new_name: &str) -> AppResult<String> {
     validate_name(new_name)?;
-    let name = new_name.trim();
+    let name = new_name;
     let source = resolve(workdir, rel)?;
     if std::fs::symlink_metadata(&source).is_err() {
         return Err(invalid("要重命名的条目不存在"));
@@ -380,7 +397,24 @@ fn classify_source(workdir: &Path, source: &str) -> AppResult<(PathBuf, bool)> {
     if meta.file_type().is_symlink() {
         return Err(invalid("不支持导入符号链接"));
     }
-    Ok((path.to_path_buf(), false))
+    // 外部路径必须先经拖放/对话框显式授权，否则任何绝对路径都能被读入工作区。
+    let canonical = path.canonicalize()?;
+    let key = compare_key(&canonical);
+    let allowed = external_grants()
+        .lock()
+        .map(|grants| {
+            // 授权的是拖入的顶层条目；其内部文件通过比较键前缀继承授权。
+            grants.contains(&key)
+                || grants.iter().any(|grant| {
+                    key.starts_with(grant.as_str())
+                        && key.as_bytes().get(grant.len()) == Some(&b'/')
+                })
+        })
+        .unwrap_or(false);
+    if !allowed {
+        return Err(invalid("未授权的外部路径，请通过拖放或对话框重新选择"));
+    }
+    Ok((canonical, false))
 }
 
 /// 把若干条目复制或移动到工作区的目标目录。
@@ -563,6 +597,78 @@ pub fn delete_entries(workdir: &Path, rels: &[String], permanent: bool) -> AppRe
     Ok(report)
 }
 
+// ---------------------------------------------------------------------------
+// 外部路径读取授权
+// ---------------------------------------------------------------------------
+
+/// 用户显式选择过（拖放/对话框）的外部路径；只允许读取，用于复制进工作区。
+/// 键统一为 [`compare_key`]，因此 `\\?\C:\x`、`C:\x` 与大小写差异都视为同一路径。
+fn external_grants() -> &'static Mutex<HashSet<String>> {
+    static GRANTS: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    GRANTS.get_or_init(|| Mutex::new(HashSet::new()))
+}
+
+/// 授权一批外部路径；返回逐条失败原因。
+pub fn grant_external(paths: &[String]) -> Vec<String> {
+    let Ok(mut grants) = external_grants().lock() else {
+        return vec!["授权表不可用".to_string()];
+    };
+    let mut errors = Vec::new();
+    for path in paths {
+        let trimmed = path.trim();
+        let candidate = Path::new(trimmed);
+        // 只接受绝对、真实存在且非符号链接的路径，避免把任意字符串塞进授权表。
+        if trimmed.is_empty() || !candidate.is_absolute() {
+            errors.push(format!("{trimmed}: 只支持绝对路径"));
+            continue;
+        }
+        match std::fs::symlink_metadata(candidate) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                errors.push(format!("{trimmed}: 不支持符号链接"))
+            }
+            Ok(_) => match candidate.canonicalize() {
+                Ok(real) => {
+                    grants.insert(compare_key(&real));
+                    grants.insert(compare_key(candidate));
+                }
+                Err(error) => errors.push(format!("{trimmed}: {error}")),
+            },
+            Err(error) => errors.push(format!("{trimmed}: {error}")),
+        }
+    }
+    errors
+}
+
+/// 收回授权。
+pub fn revoke_external(paths: &[String]) {
+    let Ok(mut grants) = external_grants().lock() else {
+        return;
+    };
+    for path in paths {
+        let candidate = Path::new(path.trim());
+        grants.remove(&compare_key(candidate));
+        if let Ok(real) = candidate.canonicalize() {
+            grants.remove(&compare_key(&real));
+        }
+    }
+}
+
+/// 路径在比较前统一成"无 `\\?\` 前缀 + 正斜杠 + 小写（Windows）"的形式。
+fn compare_key(path: &Path) -> String {
+    let text = path.to_string_lossy().replace('\\', "/");
+    let text = text.strip_prefix("//?/").unwrap_or(&text).to_string();
+    if cfg!(windows) {
+        text.to_lowercase()
+    } else {
+        text
+    }
+}
+
+#[cfg(test)]
+pub fn external_grant_count() -> usize {
+    external_grants().lock().map(|grants| grants.len()).unwrap_or(0)
+}
+
 /// 移动（内部拖放/剪切粘贴）的便捷封装。
 pub fn move_entries(
     workdir: &Path,
@@ -581,11 +687,6 @@ pub fn copy_entries(
     policy: ConflictPolicy,
 ) -> AppResult<ImportReport> {
     transfer(workdir, sources, dest_dir, TransferMode::Copy, policy)
-}
-
-/// 供前端使用的父目录推导。
-pub fn parent_of(rel: &str) -> String {
-    parent_rel(rel)
 }
 
 #[cfg(test)]
@@ -657,10 +758,14 @@ mod tests {
         let noop = move_entries(root, &["rel:src/README.md".into()], "src", ConflictPolicy::Rename).unwrap();
         assert_eq!(noop.items[0].action, ImportAction::Skipped);
 
+        // 目标是文件而非目录 → 整体拒绝。
         let nested = move_entries(root, &["rel:src".into()], "src/main.rs", ConflictPolicy::Rename);
         assert!(nested.is_err());
+        // 把目录移进它自己 → 逐条失败，但整体请求成功返回。
         let into_self = move_entries(root, &["rel:src".into()], "src", ConflictPolicy::Rename).unwrap();
-        assert!(into_self.items.is_empty() || into_self.errors.is_empty());
+        assert_eq!(into_self.items.len(), 0);
+        assert_eq!(into_self.errors.len(), 1);
+        assert!(into_self.errors[0].contains("自身或子目录"));
     }
 
     #[test]
@@ -668,6 +773,11 @@ mod tests {
         let dir = setup();
         let root = dir.path();
         let outside = tempfile::tempdir().unwrap();
+        // 外部路径必须先授权，否则不允许读入工作区。
+        let granted = grant_external(&[outside.path().to_string_lossy().to_string()]);
+        assert!(granted.is_empty(), "{granted:?}");
+        let before = external_grant_count();
+        assert!(before >= 1);
         let nested = outside.path().join("pkg");
         std::fs::create_dir_all(nested.join("inner")).unwrap();
         std::fs::write(nested.join("inner/a.txt"), "a").unwrap();
@@ -693,6 +803,25 @@ mod tests {
         assert_eq!(std::fs::read_to_string(root.join("src/note.txt")).unwrap(), "note");
         // 复制不删除源。
         assert!(nested.join("inner/a.txt").exists());
+
+        // 未授权的外部文件被拒绝。
+        let other = tempfile::tempdir().unwrap();
+        let stray = other.path().join("stray.txt");
+        std::fs::write(&stray, "x").unwrap();
+        let denied = transfer(
+            root,
+            &[stray.to_string_lossy().to_string()],
+            "",
+            TransferMode::Copy,
+            ConflictPolicy::Rename,
+        )
+        .unwrap();
+        assert_eq!(denied.items.len(), 0);
+        assert!(denied.errors[0].contains("未授权"), "{:?}", denied.errors);
+
+        // 收回授权后同一个来源不再可用。
+        revoke_external(&[outside.path().to_string_lossy().to_string()]);
+        assert_eq!(external_grant_count(), before - 1);
     }
 
     #[test]

@@ -737,6 +737,93 @@ export function buildCommands(): Command[] {
         ctx.showView("files");
       },
     },
+    // ---------------- 资源管理器文件操作（对齐 VS Code Explorer） ----------------
+    {
+      id: "explorer.newFile", paletteGroup: "files",
+      title: "Explorer: New File… (资源管理器：新建文件)",
+      category: "File",
+      keywords: ["new file", "create file", "新建文件", "创建文件", "资源管理器"],
+      enabled: (ctx) => requireRepo(ctx) && Boolean(ctx.explorer),
+      run: (ctx) => { ctx.showView("files"); ctx.explorer?.newFile(); },
+    },
+    {
+      id: "explorer.newFolder", paletteGroup: "files",
+      title: "Explorer: New Folder… (资源管理器：新建文件夹)",
+      category: "File",
+      keywords: ["new folder", "new directory", "新建文件夹", "创建目录", "资源管理器"],
+      enabled: (ctx) => requireRepo(ctx) && Boolean(ctx.explorer),
+      run: (ctx) => { ctx.showView("files"); ctx.explorer?.newFolder(); },
+    },
+    {
+      id: "explorer.rename", paletteGroup: "files",
+      title: "Explorer: Rename… (资源管理器：重命名)",
+      category: "File",
+
+      keywords: ["rename", "重命名", "改名", "资源管理器"],
+      enabled: (ctx) => requireRepo(ctx) && Boolean(ctx.explorer),
+      run: (ctx) => { ctx.showView("files"); ctx.explorer?.rename(); },
+    },
+    {
+      id: "explorer.delete", paletteGroup: "files",
+      title: "Explorer: Delete (资源管理器：删除)",
+      category: "File",
+
+      keywords: ["delete", "remove", "删除", "移入回收站", "资源管理器"],
+      enabled: (ctx) => requireRepo(ctx) && Boolean(ctx.explorer),
+      run: (ctx) => { ctx.showView("files"); ctx.explorer?.delete(false); },
+    },
+    {
+      id: "explorer.deletePermanent", paletteGroup: "files",
+      title: "Explorer: Delete Permanently (资源管理器：永久删除)",
+      category: "File",
+
+      keywords: ["delete permanently", "永久删除", "彻底删除", "资源管理器"],
+      enabled: (ctx) => requireRepo(ctx) && Boolean(ctx.explorer),
+      run: (ctx) => { ctx.showView("files"); ctx.explorer?.delete(true); },
+    },
+    {
+      id: "explorer.copy", paletteGroup: "files",
+      title: "Explorer: Copy (资源管理器：复制)",
+      category: "File",
+
+      keywords: ["copy", "复制", "资源管理器"],
+      enabled: (ctx) => requireRepo(ctx) && Boolean(ctx.explorer),
+      run: (ctx) => { ctx.showView("files"); ctx.explorer?.copy(false); },
+    },
+    {
+      id: "explorer.cut", paletteGroup: "files",
+      title: "Explorer: Cut (资源管理器：剪切)",
+      category: "File",
+
+      keywords: ["cut", "剪切", "移动", "资源管理器"],
+      enabled: (ctx) => requireRepo(ctx) && Boolean(ctx.explorer),
+      run: (ctx) => { ctx.showView("files"); ctx.explorer?.copy(true); },
+    },
+    {
+      id: "explorer.paste", paletteGroup: "files",
+      title: "Explorer: Paste (资源管理器：粘贴)",
+      category: "File",
+
+      keywords: ["paste", "粘贴", "资源管理器"],
+      enabled: (ctx) => requireRepo(ctx) && Boolean(ctx.explorer),
+      run: (ctx) => { ctx.showView("files"); ctx.explorer?.paste(); },
+    },
+    {
+      id: "explorer.refresh", paletteGroup: "files",
+      title: "Explorer: Refresh (资源管理器：刷新)",
+      category: "File",
+      keywords: ["refresh", "reload", "刷新", "资源管理器"],
+      enabled: (ctx) => requireRepo(ctx) && Boolean(ctx.explorer),
+      run: (ctx) => ctx.explorer?.refresh(),
+    },
+    {
+      id: "explorer.collapseAll", paletteGroup: "files",
+      title: "Explorer: Collapse All (资源管理器：全部折叠)",
+      category: "File",
+      keywords: ["collapse", "fold", "折叠", "收起", "资源管理器"],
+      enabled: (ctx) => requireRepo(ctx) && Boolean(ctx.explorer),
+      run: (ctx) => ctx.explorer?.collapseAll(),
+    },
     {
       id: "view.searchFiles", paletteGroup: "files",
       title: "View: Search in Files (全局搜索文件内容)",

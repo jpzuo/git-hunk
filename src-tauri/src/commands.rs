@@ -1812,6 +1812,213 @@ pub async fn repo_read_file(
     .await
 }
 
+// ---------------------------------------------------------------------------
+// 工作区文件写操作（新建 / 重命名 / 复制 / 移动 / 导入 / 删除）
+// ---------------------------------------------------------------------------
+
+/// 新建空文件（父目录必须已存在，同名不覆盖）。
+#[tauri::command]
+pub async fn repo_fs_create_file(
+    workspace: String,
+    app: tauri::AppHandle,
+    path: String,
+) -> AppResult<String> {
+    run_with_repo_write(app, workspace, move |repo| {
+        crate::files::create_file(repo.workdir().ok_or(AppError::NoRepo)?, &path)
+    })
+    .await
+}
+
+/// 新建文件夹（父目录必须已存在）。
+#[tauri::command]
+pub async fn repo_fs_create_dir(
+    workspace: String,
+    app: tauri::AppHandle,
+    path: String,
+) -> AppResult<String> {
+    run_with_repo_write(app, workspace, move |repo| {
+        crate::files::create_dir(repo.workdir().ok_or(AppError::NoRepo)?, &path)
+    })
+    .await
+}
+
+/// 在同一目录内重命名文件或文件夹。
+#[tauri::command]
+pub async fn repo_fs_rename(
+    workspace: String,
+    app: tauri::AppHandle,
+    path: String,
+    new_name: String,
+) -> AppResult<String> {
+    run_with_repo_write(app, workspace, move |repo| {
+        crate::files::rename_entry(repo.workdir().ok_or(AppError::NoRepo)?, &path, &new_name)
+    })
+    .await
+}
+
+/// 复制条目到工作区内的目标目录（`Rename` 策略遇到重名自动改名）。
+#[tauri::command]
+pub async fn repo_fs_copy(
+    workspace: String,
+    app: tauri::AppHandle,
+    sources: Vec<String>,
+    dest_dir: String,
+    on_conflict: crate::files::ConflictPolicy,
+) -> AppResult<crate::files::ImportReport> {
+    run_with_repo_write(app, workspace, move |repo| {
+        crate::files::copy_entries(
+            repo.workdir().ok_or(AppError::NoRepo)?,
+            &sources,
+            &dest_dir,
+            on_conflict,
+        )
+    })
+    .await
+}
+
+/// 移动条目到工作区内的目标目录（内部拖放 / 剪切粘贴）。
+#[tauri::command]
+pub async fn repo_fs_move(
+    workspace: String,
+    app: tauri::AppHandle,
+    sources: Vec<String>,
+    dest_dir: String,
+    on_conflict: crate::files::ConflictPolicy,
+) -> AppResult<crate::files::ImportReport> {
+    run_with_repo_write(app, workspace, move |repo| {
+        crate::files::move_entries(
+            repo.workdir().ok_or(AppError::NoRepo)?,
+            &sources,
+            &dest_dir,
+            on_conflict,
+        )
+    })
+    .await
+}
+
+/// 把外部路径（拖放/对话框选中）导入工作区；`move` 仅对工作区内条目生效。
+#[tauri::command]
+pub async fn repo_fs_import(
+    workspace: String,
+    app: tauri::AppHandle,
+    paths: Vec<String>,
+    dest_dir: String,
+    mode: crate::files::TransferMode,
+    on_conflict: crate::files::ConflictPolicy,
+) -> AppResult<crate::files::ImportReport> {
+    run_with_repo_write(app, workspace, move |repo| {
+        crate::files::transfer(
+            repo.workdir().ok_or(AppError::NoRepo)?,
+            &paths,
+            &dest_dir,
+            mode,
+            on_conflict,
+        )
+    })
+    .await
+}
+
+/// 删除条目；`permanent` 为假时移入系统回收站。
+#[tauri::command]
+pub async fn repo_fs_delete(
+    workspace: String,
+    app: tauri::AppHandle,
+    paths: Vec<String>,
+    permanent: bool,
+) -> AppResult<crate::files::DeleteReport> {
+    run_with_repo_write(app, workspace, move |repo| {
+        crate::files::delete_entries(repo.workdir().ok_or(AppError::NoRepo)?, &paths, permanent)
+    })
+    .await
+}
+
+/// 授权一批外部路径可被读取（拖放/对话框明确选择后调用），返回失败原因。
+#[tauri::command]
+pub fn system_allow_external_paths(paths: Vec<String>) -> AppResult<Vec<String>> {
+    if paths.len() > crate::files::MAX_IMPORT_ENTRIES {
+        return Err(AppError::InvalidPath(format!(
+            "一次最多授权 {} 项",
+            crate::files::MAX_IMPORT_ENTRIES
+        )));
+    }
+    Ok(crate::files::grant_external(&paths))
+}
+
+/// 收回外部路径的读取授权。
+#[tauri::command]
+pub fn system_revoke_external_paths(paths: Vec<String>) {
+    crate::files::revoke_external(&paths);
+}
+
+/// 读取系统剪贴板中的文件列表（Windows 走 CF_HDROP，其它平台暂不支持）。
+#[tauri::command]
+pub fn system_clipboard_files() -> AppResult<Vec<String>> {
+    Ok(clipboard_file_paths())
+}
+
+#[cfg(windows)]
+fn clipboard_file_paths() -> Vec<String> {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::OsStringExt;
+
+    const CF_HDROP: u32 = 15;
+
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn OpenClipboard(owner: *mut core::ffi::c_void) -> i32;
+        fn CloseClipboard() -> i32;
+        fn GetClipboardData(format: u32) -> *mut core::ffi::c_void;
+    }
+
+    #[link(name = "shell32")]
+    unsafe extern "system" {
+        fn DragQueryFileW(drop: *mut core::ffi::c_void, index: u32, path: *mut u16, len: u32) -> u32;
+    }
+
+    // SAFETY: 先打开剪贴板，读取期间句柄由系统持有；所有分支都会关闭剪贴板。
+    unsafe {
+        // 剪贴板可能被别的进程短暂占用，失败时重试几次。
+        let mut opened = 0;
+        for _ in 0..5 {
+            opened = OpenClipboard(std::ptr::null_mut());
+            if opened != 0 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        if opened == 0 {
+            return Vec::new();
+        }
+        let drop = GetClipboardData(CF_HDROP);
+        if drop.is_null() {
+            CloseClipboard();
+            return Vec::new();
+        }
+        let count = DragQueryFileW(drop, u32::MAX, std::ptr::null_mut(), 0);
+        let mut paths = Vec::with_capacity(count as usize);
+        for index in 0..count {
+            let len = DragQueryFileW(drop, index, std::ptr::null_mut(), 0);
+            if len == 0 {
+                continue;
+            }
+            let mut buffer = vec![0u16; len as usize + 1];
+            let written = DragQueryFileW(drop, index, buffer.as_mut_ptr(), buffer.len() as u32);
+            if written == 0 {
+                continue;
+            }
+            buffer.truncate(written as usize);
+            paths.push(OsString::from_wide(&buffer).to_string_lossy().into_owned());
+        }
+        CloseClipboard();
+        paths
+    }
+}
+
+#[cfg(not(windows))]
+fn clipboard_file_paths() -> Vec<String> {
+    Vec::new()
+}
+
 /// Start a workspace-scoped full scan; only progress travels over the channel.
 #[tauri::command]
 pub async fn repo_search_content_start(workspace: String, app: tauri::AppHandle, options: crate::content_search::ContentSearchOptions, on_event: tauri::ipc::Channel<crate::search_session::Progress>) -> AppResult<String> {

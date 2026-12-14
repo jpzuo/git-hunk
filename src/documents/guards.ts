@@ -27,18 +27,26 @@ export function guardGitDocuments(workspace: string, command: string, args?: Rec
   const hunk = /repo_(stage|unstage|discard)_hunk/.test(command);
   const discard = /repo_(discard_|clean_untracked)/.test(command);
   const stage = command === "repo_stage_file" || command === "repo_stage_paths";
-  if (!hunk && !discard && !stage && !overwrites.has(command)) return;
+  // 删除/移动会直接作用在磁盘上，必须先处理这些路径的未保存修改。
+  const fsDestructive = command === "repo_fs_delete" || command === "repo_fs_move"
+    || (command === "repo_fs_import" && (args?.mode ?? "copy") === "move");
+  if (!hunk && !discard && !stage && !fsDestructive && !overwrites.has(command)) return;
   const path = typeof args?.path === "string" ? args.path : typeof (args?.input as {path?: string})?.path === "string" ? (args!.input as {path: string}).path : undefined;
-  const paths = path ? [path] : Array.isArray(args?.paths) ? args.paths as string[] : undefined;
+  const rawPaths = path ? [path] : Array.isArray(args?.paths) ? args.paths as string[] : undefined;
+  // `paths` 里可能混有以 `rel:` / `abs:` 前缀标识的外部来源，脏文档只按工作区相对路径匹配。
+  const paths = rawPaths?.filter(entry => !entry.startsWith("abs:")).map(entry => entry.replace(/^rel:/, ""));
   const docs = dirtyDocuments(workspace, paths);
   if (!docs.length) return;
   return (async () => {
   if (hunk) throw new Error("文件有未保存修改，请先保存并刷新差异后再操作变更块");
-  if (discard) {
+  if (discard || command === "repo_fs_delete" || command === "repo_fs_move") {
     const choice = await askDocuments("丢弃操作同时包含以下未保存修改，是否继续？", docs, true, "保存并继续丢弃", "丢弃未保存修改并继续");
     if (choice === "cancel") throw new ActionCancelledError();
     // The disk action is already confirmed; remove the in-memory draft as well.
     for (const doc of docs) { if (choice === "save") await saveDocument(doc); else await discardDocument(doc); }
+  } else if (fsDestructive) {
+    // 移动/导入会改变路径，磁盘上的草稿无处可落，只能要求先保存。
+    if (!await guardDocuments(docs, "移动前的以下文件有未保存修改，请先保存", false)) throw new ActionCancelledError();
   } else if (!await guardDocuments(docs, "此操作会使用或修改磁盘文件，请先保存以下修改", false)) throw new ActionCancelledError();
   })();
 }

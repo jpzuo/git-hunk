@@ -46,4 +46,7 @@ export const gitWriteCommands = new Set([
   "repo_branch_create", "repo_branch_checkout", "repo_branch_delete", "repo_branch_rename",
   "repo_stash_save", "repo_stash_pop", "repo_stash_apply", "repo_stash_drop", "repo_stash_clear", "repo_stash_branch",
   "repo_tag_create", "repo_tag_delete", "repo_tag_push", "repo_tag_push_all", "repo_tag_checkout",
+  // 资源管理器的文件系统写操作同样会改动工作区，需要与 Git 写操作互斥。
+  "repo_fs_create_file", "repo_fs_create_dir", "repo_fs_rename",
+  "repo_fs_copy", "repo_fs_move", "repo_fs_import", "repo_fs_delete",
 ]);
