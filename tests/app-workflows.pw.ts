@@ -245,7 +245,7 @@ for (const { id, title, command, options } of [
     command: "repo_fetch", options: { remote: null, all: true, prune: false } },
   { id: "git.stash", title: "Git: Stash (储藏已跟踪文件)",
     command: "repo_stash_save", options: { includeUntracked: false, keepIndex: false } },
-  { id: "git.stashIncludeUntracked", title: "Git: Stash (Include Untracked) (储藏包含未跟踪文件)",
+  { id: "git.stashIncludeUntracked", title: "储藏工作区（包含未跟踪文件）",
     command: "repo_stash_save", options: { includeUntracked: true, keepIndex: false } },
   { id: "git.stashKeepIndex", title: "Git: Stash (Keep Index) (储藏已跟踪文件并保留暂存区)",
     command: "repo_stash_save", options: { includeUntracked: false, keepIndex: true } },

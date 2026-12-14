@@ -102,6 +102,36 @@ export function isInside(path: string, ancestor: string): boolean {
   return path === ancestor || path.startsWith(`${ancestor}/`);
 }
 
+/** 全部来源都已位于目标目录：移动是空操作（VS Code 同样直接忽略）。 */
+export function isSameDirectoryMove(paths: string[], destDir: string): boolean {
+  const dest = normalizePath(destDir);
+  return paths.length > 0 && paths.every((path) => parentPath(normalizePath(path)) === dest);
+}
+
+/** 目标目录是来源自身或其子目录：不允许移动/复制。 */
+export function isInvalidMoveTarget(paths: string[], destDir: string): boolean {
+  const dest = normalizePath(destDir);
+  return paths.some((path) => isInside(dest, normalizePath(path)));
+}
+
+/**
+ * 目标目录中是否已存在与来源同名的条目（大小写不敏感）。
+ * 同目录的条目不算冲突：那属于"原地移动"，会被后端直接跳过。
+ */
+export function hasNameConflict(
+  paths: string[],
+  destDir: string,
+  siblingNames: Iterable<string>,
+): boolean {
+  const dest = normalizePath(destDir);
+  const taken = new Set(Array.from(siblingNames, (name) => name.toLowerCase()));
+  return paths.some((path) => {
+    const source = normalizePath(path);
+    if (parentPath(source) === dest) return false;
+    return taken.has(baseName(source).toLowerCase());
+  });
+}
+
 /** 内部拖动/剪贴板的相对路径 → `rel:` 来源标识（与后端约定一致）。 */
 export function toSourceToken(path: string): string {
   return `rel:${normalizePath(path)}`;

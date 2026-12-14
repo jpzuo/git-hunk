@@ -727,11 +727,14 @@ const ReadOnlyFilePreview = React.memo(function ReadOnlyFilePreview({
                             {lineNumber}
                           </div>
                           <div className={`relative pl-3.5 pr-5 text-[#cccccc] ${wrap ? "min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]" : "whitespace-pre"}`}>
-                            <CodeLine
-                              tokens={tokens}
-                              fallback={lineText}
-                              highlights={lineHighlights}
-                            />
+                            {/* 代码文本单独包一层：行归属标注不能混进代码文本，否则按整行文本定位会失败。 */}
+                            <span>
+                              <CodeLine
+                                tokens={tokens}
+                                fallback={lineText}
+                                highlights={lineHighlights}
+                              />
+                            </span>
                             {blameEnabled && lineNumber === activeBlameLine && Boolean(lineText.trim()) && blameByLine.has(lineNumber) && <button type="button" className="preview-blame-marker ml-6 cursor-pointer border-0 bg-transparent p-0 text-[10px] italic text-[#747474] hover:text-[#929292]" title="查看提交信息" onClick={event => { event.stopPropagation(); const hunk = blameByLine.get(lineNumber)!; const rect = event.currentTarget.getBoundingClientRect(); setBlameCard({hunk, top: rect.bottom + 6, left: rect.left}); }}>{/^0+$/.test(blameByLine.get(lineNumber)!.oid) ? "未提交" : `${blameByLine.get(lineNumber)!.author} · ${new Date(blameByLine.get(lineNumber)!.timestamp * 1000).toLocaleDateString(undefined, {month:"2-digit",day:"2-digit"})}`}</button>}
                           </div>
                         </div>

@@ -3,7 +3,10 @@ import {
   baseName,
   destinationDir,
   dropDirectory,
+  hasNameConflict,
   isInside,
+  isInvalidMoveTarget,
+  isSameDirectoryMove,
   joinPath,
   parentPath,
   stemLength,
@@ -80,5 +83,24 @@ describe("explorer path helpers", () => {
   it("builds backend source tokens", () => {
     expect(toSourceToken("src\\a.ts")).toBe("rel:src/a.ts");
     expect(toAbsoluteToken("C:\\tmp\\a.ts")).toBe("abs:C:\\tmp\\a.ts");
+  });
+
+  it("rejects self/nested moves and detects no-op moves", () => {
+    expect(isInvalidMoveTarget(["src"], "src")).toBe(true);
+    expect(isInvalidMoveTarget(["src"], "src/nested")).toBe(true);
+    expect(isInvalidMoveTarget(["src/a.ts"], "src")).toBe(false);
+    expect(isInvalidMoveTarget(["src"], "srcx")).toBe(false);
+    expect(isInvalidMoveTarget(["src"], "")).toBe(false);
+
+    expect(isSameDirectoryMove(["src/a.ts"], "src")).toBe(true);
+    expect(isSameDirectoryMove(["src/a.ts"], "")).toBe(false);
+    expect(isSameDirectoryMove([], "")).toBe(false);
+  });
+
+  it("detects name conflicts in the destination directory", () => {
+    expect(hasNameConflict(["file.ts"], "src", ["main.rs"])).toBe(false);
+    expect(hasNameConflict(["file.ts"], "src", ["File.TS"])).toBe(true);
+    // 原地移动不算冲突。
+    expect(hasNameConflict(["src/file.ts"], "src", ["file.ts"])).toBe(false);
   });
 });

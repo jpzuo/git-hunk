@@ -39,7 +39,11 @@ import {
   baseName,
   destinationDir,
   dropDirectory,
+  hasNameConflict,
+  isInvalidMoveTarget,
+  isSameDirectoryMove,
   joinPath,
+  normalizePath,
   parentPath,
   stemLength,
   toAbsoluteToken,
@@ -226,7 +230,7 @@ interface Props {
   onRename?: (path: string, newName: string) => Promise<string | void>;
   onDelete?: (entries: FileEntry[], permanent: boolean) => Promise<void>;
   onCopyEntries?: (sources: string[], destDir: string) => Promise<void>;
-  onMoveEntries?: (sources: string[], destDir: string) => Promise<void>;
+  onMoveEntries?: (sources: string[], destDir: string, hasConflict: boolean) => Promise<void>;
   onImportPaths?: (paths: string[], destDir: string, mode: "copy" | "move") => Promise<void>;
   /** Ctrl+V 时应用内剪贴板为空：尝试从系统剪贴板（资源管理器复制的文件）导入。 */
   onPasteExternal?: (destDir: string) => Promise<void>;
@@ -337,7 +341,11 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
   const [clipboard, setClipboardState] = useState<FileClipboard | null>(() => getFileClipboard());
   const [shiftPressed, setShiftPressed] = useState(false);
   const [dropTarget, setDropTarget] = useState<{ kind: "root" | "into"; path: string } | null>(null);
+  /** 落点推导出的真实目标目录（提示条使用；文件行显示为父目录，而不是空白）。 */
+  const [dropDir, setDropDir] = useState<string | null>(null);
   const [dropEffect, setDropEffect] = useState<"copy" | "move" | null>(null);
+  /** 落点非法（来源自身或子目录）。 */
+  const [dropInvalid, setDropInvalid] = useState(false);
   const [draggingPaths, setDraggingPaths] = useState<string[] | null>(null);
   const autoExpandRef = useRef<{ path: string; timer: number } | null>(null);
   const pendingDropRef = useRef<{ x: number; y: number; paths: string[] } | null>(null);
@@ -865,13 +873,39 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
     [selectedEntries],
   );
 
+  /** 目标目录里的同名条目：移动前据此决定是否需要询问覆盖。 */
+  const detectMoveConflict = useCallback(
+    async (paths: string[], destDir: string) => {
+      const dir = normalizePath(destDir);
+      let names: string[] | null;
+      if (!dir) {
+        names = rootEntries.map((entry) => entry.name);
+      } else if (childrenMap[dir]) {
+        names = childrenMap[dir].map((entry) => entry.name);
+      } else {
+        try {
+          names = (await api.readDir(dir)).map((entry) => entry.name);
+        } catch {
+          names = null;
+        }
+      }
+      // 读取失败时按"有冲突"处理：宁可让用户确认，也不静默覆盖。
+      if (!names) return true;
+      return hasNameConflict(paths, dir, names);
+    },
+    [api, childrenMap, rootEntries],
+  );
+
   const pasteInto = useCallback(
     async (destDir: string) => {
       const current = clipboardRef.current;
       if (!current || operationRunning) return;
       try {
         if (current.mode === "cut") {
-          await onMoveEntries?.(current.paths.map(toSourceToken), destDir);
+          // 原地粘贴与"粘贴到自身/子目录"都是无效操作，直接忽略。
+          if (isSameDirectoryMove(current.paths, destDir) || isInvalidMoveTarget(current.paths, destDir)) return;
+          const conflict = await detectMoveConflict(current.paths, destDir);
+          await onMoveEntries?.(current.paths.map(toSourceToken), destDir, conflict);
           clearFileClipboard();
         } else {
           await onCopyEntries?.(current.paths.map(toSourceToken), destDir);
@@ -881,7 +915,7 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
         console.error("粘贴失败:", error);
       }
     },
-    [afterMutation, onCopyEntries, onMoveEntries, operationRunning],
+    [afterMutation, detectMoveConflict, onCopyEntries, onMoveEntries, operationRunning],
   );
 
   const paste = useCallback(() => {
@@ -944,9 +978,24 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
     [entryIndex, visiblePaths],
   );
 
+  const clearAutoExpand = useCallback(() => {
+    if (autoExpandRef.current) window.clearTimeout(autoExpandRef.current.timer);
+    autoExpandRef.current = null;
+  }, []);
+
   const updateDropTarget = useCallback(
-    (x: number, y: number, effect: "copy" | "move") => {
+    (x: number, y: number, effect: "copy" | "move", paths: string[]) => {
       const { row, dir } = resolveDropTarget(x, y);
+      setDropDir(dir);
+      // 拖到自身或自己的子目录：不允许放置，也不做悬停展开。
+      if (isInvalidMoveTarget(paths, dir)) {
+        setDropInvalid(true);
+        setDropEffect(null);
+        setDropTarget(null);
+        clearAutoExpand();
+        return false;
+      }
+      setDropInvalid(false);
       setDropEffect(effect);
       setDropTarget(() => {
         if (!row) return { kind: "root", path: "" };
@@ -956,9 +1005,8 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
       // 悬停在文件夹上自动展开；离开后取消定时器。
       const hoveredDir = row?.is_dir ? row.path : null;
       const current = autoExpandRef.current;
-      if (current && current.path === hoveredDir) return;
-      if (current) window.clearTimeout(current.timer);
-      autoExpandRef.current = null;
+      if (current && current.path === hoveredDir) return true;
+      clearAutoExpand();
       if (hoveredDir && !expandedDirsRef.current.has(hoveredDir)) {
         const timer = window.setTimeout(() => {
           expandDir(hoveredDir);
@@ -966,19 +1014,20 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
         }, AUTO_EXPAND_MS);
         autoExpandRef.current = { path: hoveredDir, timer };
       }
-      return dir;
+      return true;
     },
-    [expandDir, resolveDropTarget],
+    [clearAutoExpand, expandDir, resolveDropTarget],
   );
 
   const endDrag = useCallback(() => {
-    if (autoExpandRef.current) window.clearTimeout(autoExpandRef.current.timer);
-    autoExpandRef.current = null;
+    clearAutoExpand();
     setDropTarget(null);
+    setDropDir(null);
+    setDropInvalid(false);
     setDropEffect(null);
     setDraggingPaths(null);
     pendingDropRef.current = null;
-  }, []);
+  }, [clearAutoExpand]);
 
   // 内部拖动中的路径（原生拖放阶段只更新坐标，需要保留进入时的文件列表）
   const draggingPathsRef = useRef<string[] | null>(null);
@@ -998,7 +1047,7 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
       if (externalDrop.x === null || externalDrop.y === null) return;
       setDraggingPaths(externalDrop.phase === "enter" ? externalDrop.paths : draggingPathsRef.current);
       // 外部拖入永远是"复制"（拖动工作区内条目由 HTML5 DnD 处理，不会走到这里）。
-      updateDropTarget(externalDrop.x, externalDrop.y, "copy");
+      updateDropTarget(externalDrop.x, externalDrop.y, "copy", externalDrop.paths);
       return;
     }
     // drop
@@ -1036,8 +1085,13 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
       if (!internal || external) return;
       event.preventDefault();
       const effect = event.ctrlKey || event.altKey ? "copy" : "move";
-      event.dataTransfer.dropEffect = effect;
-      updateDropTarget(event.clientX, event.clientY, effect);
+      const allowed = updateDropTarget(
+        event.clientX,
+        event.clientY,
+        effect,
+        draggingPathsRef.current ?? [],
+      );
+      event.dataTransfer.dropEffect = allowed ? effect : "none";
     },
     [updateDropTarget],
   );
@@ -1057,18 +1111,25 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
       const copy = event.ctrlKey || event.altKey;
       endDrag();
       if (!paths.length) return;
+      // 自身/子目录一律拒绝；同目录移动是空操作（同目录复制仍生成重名副本）。
+      if (isInvalidMoveTarget(paths, dir)) return;
+      if (!copy && isSameDirectoryMove(paths, dir)) return;
       const sources = paths.map(toSourceToken);
       void (async () => {
         try {
-          if (copy) await onCopyEntries?.(sources, dir);
-          else await onMoveEntries?.(sources, dir);
+          if (copy) {
+            await onCopyEntries?.(sources, dir);
+          } else {
+            const conflict = await detectMoveConflict(paths, dir);
+            await onMoveEntries?.(sources, dir, conflict);
+          }
           await afterMutation(paths);
         } catch (error) {
           console.error("拖放操作失败:", error);
         }
       })();
     },
-    [afterMutation, endDrag, onCopyEntries, onMoveEntries, resolveDropTarget],
+    [afterMutation, detectMoveConflict, endDrag, onCopyEntries, onMoveEntries, resolveDropTarget],
   );
 
   // ------------------------------------------------------------------
@@ -1411,6 +1472,8 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
   ) => {
     const isSelected = selection.has(item.path) || selectedPath === item.path;
     const isFocused = focusedPath === item.path;
+    // 剪切后到粘贴完成前，VS Code 会把来源条目置灰作为反馈。
+    const isCut = clipboard?.mode === "cut" && clipboard.paths.includes(item.path);
     const isLoading = loadingMap[item.path];
     const paddingLeft = 8 + depth * 14;
     const isDropTarget = dropTarget?.kind === "into" && dropTarget.path === item.path;
@@ -1483,7 +1546,7 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
           <span className="w-4 h-4 mr-0.5 shrink-0" />
         )}
 
-        <span className="flex items-center mr-1.5 shrink-0">
+        <span className={`flex items-center mr-1.5 shrink-0 ${isCut ? "opacity-50" : ""}`}>
           {item.is_dir ? (
             isExpanded ? (
               <FolderOpen size={14} className="text-[#dcb67a]" />
@@ -1496,7 +1559,7 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
         </span>
 
         <span
-          className={`truncate flex-1 ${
+          className={`truncate flex-1 ${isCut ? "opacity-50" : ""} ${
             !item.is_dir && !isSelected && statusMap.has(item.path)
               ? EXPLORER_STATUS_COLOR[statusMap.get(item.path)!]
               : ""
@@ -1812,10 +1875,20 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
         )}
       </div>
 
-      {draggingPaths && dropTarget && (
+      {draggingPaths && dropDir !== null && (
         <div className="pointer-events-none shrink-0 border-t border-[#3c3c3c] bg-[#252526] px-3 py-1 text-[11px] text-[#cccccc]">
-          {dropEffect === "copy" ? "复制" : "移动"} {draggingPaths.length} 项到{" "}
-          <span className="text-[#3794ff]">{dropTarget.path || "工作区根目录"}</span>
+          {dropInvalid ? (
+            <>
+              不能移动到{" "}
+              <span className="text-[#f48771]">{dropDir || "工作区根目录"}</span>
+              （自身或其子目录）
+            </>
+          ) : (
+            <>
+              {dropEffect === "copy" ? "复制" : "移动"} {draggingPaths.length} 项到{" "}
+              <span className="text-[#3794ff]">{dropDir || "工作区根目录"}</span>
+            </>
+          )}
         </div>
       )}
 

@@ -98,3 +98,55 @@ test("copy then paste moves through the explorer clipboard", async ({ page }) =>
     onConflict: "rename",
   });
 });
+
+test("cut then paste moves the entry into the selected folder", async ({ page }) => {
+  await page.goto("/tests/fixtures/app.html?explorer");
+  const panel = page.locator('[data-panel="explorer"]');
+  await panel.getByText("file.ts", { exact: true }).click();
+  await page.keyboard.press("Control+x");
+  await panel.getByText("src", { exact: true }).click();
+  await page.keyboard.press("Control+v");
+  await expect.poll(async () => (await callsFor(page, "repo_fs_move")).length).toBe(1);
+  expect((await callsFor(page, "repo_fs_move"))[0].args).toEqual({
+    workspace: "/fixture/repo",
+    sources: ["rel:file.ts"],
+    destDir: "src",
+    onConflict: "overwrite",
+  });
+});
+
+test("dragging an entry onto a folder moves it", async ({ page }) => {
+  await page.goto("/tests/fixtures/app.html?explorer");
+  const panel = page.locator('[data-panel="explorer"]');
+  await panel.getByText("file.ts", { exact: true }).dragTo(panel.getByText("src", { exact: true }));
+  await expect.poll(async () => (await callsFor(page, "repo_fs_move")).length).toBe(1);
+  expect((await callsFor(page, "repo_fs_move"))[0].args).toEqual({
+    workspace: "/fixture/repo",
+    sources: ["rel:file.ts"],
+    destDir: "src",
+    onConflict: "overwrite",
+  });
+});
+
+test("a cut entry is dimmed until it is pasted", async ({ page }) => {
+  await page.goto("/tests/fixtures/app.html?explorer");
+  const panel = page.locator('[data-panel="explorer"]');
+  const file = panel.getByText("file.ts", { exact: true });
+  await file.click();
+  await page.keyboard.press("Control+x");
+  await expect(file).toHaveClass(/opacity-50/);
+  // 原地粘贴是空操作：不改动文件，也不调用移动命令。
+  await page.keyboard.press("Control+v");
+  await page.waitForTimeout(300);
+  expect(await callsFor(page, "repo_fs_move")).toHaveLength(0);
+});
+
+test("dragging a folder into its own subtree is rejected", async ({ page }) => {
+  await page.goto("/tests/fixtures/app.html?explorer");
+  const panel = page.locator('[data-panel="explorer"]');
+  await panel.getByText("src", { exact: true }).click();
+  await expect(panel.getByText("main.rs", { exact: true })).toBeVisible();
+  await panel.getByText("src", { exact: true }).dragTo(panel.getByText("main.rs", { exact: true }));
+  await page.waitForTimeout(300);
+  expect(await callsFor(page, "repo_fs_move")).toHaveLength(0);
+});

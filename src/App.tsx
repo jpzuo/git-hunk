@@ -1826,14 +1826,19 @@ export default function App() {
     setExplorerRefreshNonce(n => n + 1);
   }, [api, reportFileOperation]);
 
-  const explorerMove = useCallback(async (sources: string[], destDir: string) => {
-    const conflict = await confirmGitAction(
-      repoPath ?? "",
-      "目标位置已存在同名条目时如何处理？",
-      sources.map(source => source.replace(/^rel:|^abs:/, "")),
-      "选择“确认执行”将覆盖同名条目，取消则跳过已存在的条目。",
-    );
-    const report = await api.moveEntries(sources, destDir, conflict ? "overwrite" : "skip");
+  const explorerMove = useCallback(async (sources: string[], destDir: string, hasConflict = true) => {
+    // 只有目标目录里确实存在同名条目时才询问覆盖；普通拖拽/剪切粘贴直接移动。
+    let policy: "overwrite" | "skip" = "overwrite";
+    if (hasConflict) {
+      const overwrite = await confirmGitAction(
+        repoPath ?? "",
+        "目标位置已存在同名条目时如何处理？",
+        sources.map(source => source.replace(/^rel:|^abs:/, "")),
+        "选择“确认执行”将覆盖同名条目，取消则跳过已存在的条目。",
+      );
+      policy = overwrite ? "overwrite" : "skip";
+    }
+    const report = await api.moveEntries(sources, destDir, policy);
     reportFileOperation("移动", report);
     setExplorerRefreshNonce(n => n + 1);
     await reloadAfterStaging().catch(() => {});
