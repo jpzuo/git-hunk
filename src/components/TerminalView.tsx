@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
@@ -9,9 +9,11 @@ interface Props {
   terminal: TerminalRecord;
   active: boolean;
   api: RepositoryApi;
+  /** 复制成功后通知外层（App 会在右下角弹出提示）。 */
+  onCopied?: () => void;
 }
 
-export function TerminalView({ terminal, active, api }: Props) {
+export function TerminalView({ terminal, active, api, onCopied }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const xtermRef = useRef<Terminal | null>(null);
   const outputRef = useRef("");
@@ -89,8 +91,24 @@ export function TerminalView({ terminal, active, api }: Props) {
     });
   }, [active]);
 
+  // 右击直接复制当前选区并清除选中；成功后由外层在右下角提示。
+  const handleContextMenu = useCallback((event: React.MouseEvent) => {
+    const term = xtermRef.current;
+    if (!term) return;
+    event.preventDefault();
+    const text = term.getSelection();
+    if (!text) return;
+    void navigator.clipboard.writeText(text)
+      .then(() => {
+        term.clearSelection();
+        term.focus();
+        onCopied?.();
+      })
+      .catch(() => {});
+  }, [onCopied]);
+
   return (
-    <div className={active ? "h-full min-h-0 w-full" : "hidden"}>
+    <div className={active ? "relative h-full min-h-0 w-full" : "hidden"} onContextMenu={handleContextMenu}>
       <div ref={hostRef} className="h-full w-full px-1 py-1" />
       {terminal.status === "exited" && (
         <div className="absolute bottom-2 right-3 rounded bg-[#252526] px-2 py-1 text-[11px] text-[#9d9d9d]">

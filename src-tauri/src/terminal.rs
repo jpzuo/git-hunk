@@ -95,7 +95,9 @@ impl TerminalManager {
                 "Terminal working directory does not exist".into(),
             ));
         }
-        let cwd = cwd.canonicalize()?;
+        // canonicalize 在 Windows 上会返回 `\\?\E:\...`，作为 Shell 的 cwd 会让
+        // cmd.exe 把它当成 UNC 路径，pnpm 等工具随后报 `EISDIR: lstat 'E'`。
+        let cwd = crate::catalog::strip_verbatim(&cwd.canonicalize()?);
         let pty = native_pty_system();
         let pair = pty
             .openpty(PtySize {

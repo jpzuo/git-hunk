@@ -104,7 +104,9 @@ pub fn resolve_script_cwd(workdir: &Path, raw_cwd: &str) -> AppResult<std::path:
         ));
     }
 
-    Ok(canon_target)
+    // 子进程 cwd 不能带 Windows verbatim 前缀，否则 cmd.exe 会把 `\\?\E:\...`
+    // 当成 UNC 路径并回退到 Windows 目录，pnpm 等工具会报 lstat 'E'。
+    Ok(crate::catalog::strip_verbatim(&canon_target))
 }
 
 use crate::process::kill_process_tree;

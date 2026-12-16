@@ -432,6 +432,8 @@ export default function App() {
   // ---------------- 其他 ----------------
   const [paletteOpen, setPaletteOpen] = useState(false);
   const busyRef = useRef(false);
+  /** 最近一次写操作触发后台刷新的时间，用于抑制 watcher 的重复全量刷新。 */
+  const writeRefreshAt = useRef(0);
 
   const repoPath = activeWorkspacePath;
   const operationRunning = useSyncExternalStore(
@@ -1534,20 +1536,20 @@ export default function App() {
 
   /** 提交/修改提交/撤销提交后刷新：刷新 status + 当前对比 + history */
   const reloadAfterCommit = useCallback(async () => {
-    const st = await refreshStatus(true);
+    const [st, page] = await Promise.all([
+      refreshStatus(true),
+      loadHistory(0, false),
+      loadBranches(),
+    ]);
     await syncWorkdirTabs(st);
-    const page = await loadHistory(0, false);
     if (page?.commits[0]) {
       void loadCommitDetail(page.commits[0].oid, false);
     }
-    void loadBranches();
   }, [refreshStatus, syncWorkdirTabs, loadHistory, loadCommitDetail, loadBranches]);
 
   /** 分支切换/创建/重命名后刷新：刷新 status + branches + history */
   const reloadAfterBranchChange = useCallback(async () => {
-    const st = await refreshStatus(true);
-    await syncWorkdirTabs(st);
-    const branchList = await loadBranches();
+    const [st, branchList] = await Promise.all([refreshStatus(true), loadBranches()]);
     let effectiveScope = historyBranchScope;
     if (
       effectiveScope !== "HEAD" &&
@@ -1557,7 +1559,10 @@ export default function App() {
       effectiveScope = "HEAD";
       setHistoryBranchScope("HEAD");
     }
-    const page = await loadHistory(0, false, effectiveScope);
+    const [page] = await Promise.all([
+      loadHistory(0, false, effectiveScope),
+      syncWorkdirTabs(st),
+    ]);
     if (page?.commits[0]) {
       void loadCommitDetail(page.commits[0].oid, false);
     }
@@ -1585,34 +1590,17 @@ export default function App() {
 
   /** 全量操作后刷新兜底：状态 + 当前 diff + 历史 + 分支/stash/tag/remote。 */
   const reloadAfterWrite = useCallback(async () => {
-    const st = await refresh();
-    if (workdirSelection) {
-      const findArea = (p: string): StageArea | null => {
-        if (st.staged.some((f) => f.path === p)) return "staged";
-        if (st.unstaged.some((f) => f.path === p)) return "unstaged";
-        if (st.untracked.some((f) => f.path === p)) return "untracked";
-        return null;
-      };
-      const area = findArea(workdirSelection.path);
-      if (!area) {
-        setWorkdirSelection(null);
-        setSelectedFile(null);
-        setWorkdirPair(null);
-      } else {
-        setWorkdirSelection({ path: workdirSelection.path, area });
-        const pair = await api.workdirFilePair(workdirSelection.path, area);
-        setWorkdirPair(pair);
-      }
-    }
-    await Promise.all([
+    const [st] = await Promise.all([
+      refresh(),
       loadHistory(0, false),
       loadBranches(),
       loadStashes(),
       loadTags(),
     ]);
-  }, [api,
+    await syncWorkdirTabs(st);
+  }, [
     refresh,
-    workdirSelection,
+    syncWorkdirTabs,
     loadHistory,
     loadBranches,
     loadStashes,
@@ -1719,6 +1707,8 @@ export default function App() {
     await refreshDocuments(status?.workdir);
     invalidateLists();
     setExplorerRefreshNonce(n => n + 1);
+    // 刚由写操作触发过后台刷新：跳过第二次全量刷新，避免全屏 loading 与重复 status/history。
+    if (Date.now() - writeRefreshAt.current < 1500) return;
     const st = await refresh();
     await syncWorkdirTabs(st);
     if (nav === "history") { await loadHistory(0, false); void loadBranches(); void loadTags(); }
@@ -2383,23 +2373,28 @@ export default function App() {
       }
     };
 
+  /** 命令完成后把刷新放到后台执行：立即返回给调用方（弹窗得以关闭），busy 保持到刷新结束以抑制 watcher 重复刷新。 */
+  const runInBackground = (reload: () => Promise<void>) => {
+    writeRefreshAt.current = Date.now();
+    busyRef.current = true;
+    void reload().catch(() => {}).finally(() => {
+      busyRef.current = false;
+    });
+  };
+
   const withCommit =
     <A extends unknown[]>(fn: (...args: A) => Promise<void>) =>
     async (...args: A) => {
       busyRef.current = true;
+      let succeeded = false;
       try {
         await fn(...args);
-        await reloadAfterCommit();
-        return true;
+        succeeded = true;
       } catch (e) {
         handleError(e);
-        try {
-          await reloadAfterCommit();
-        } catch {}
-        return false;
-      } finally {
-        busyRef.current = false;
       }
+      runInBackground(reloadAfterCommit);
+      return succeeded;
     };
 
   const withBranch =
@@ -2408,17 +2403,14 @@ export default function App() {
       busyRef.current = true;
       try {
         await fn(...args);
-        await reloadAfterBranchChange();
       } catch (e) {
         handleError(e);
-        try {
-          await reloadAfterBranchChange();
-        } catch {}
+        runInBackground(reloadAfterBranchChange);
         // Multi-step branch dialogs must retain their step and input on failure.
         if (propagateError) throw e;
-      } finally {
-        busyRef.current = false;
+        return;
       }
+      runInBackground(reloadAfterBranchChange);
     };
 
   const withStash =
@@ -2429,15 +2421,10 @@ export default function App() {
       try {
         await fn(...args);
         succeeded = true;
-        await reloadAfterStashChange();
       } catch (e) {
         handleError(e);
-        try {
-          await reloadAfterStashChange();
-        } catch {}
-      } finally {
-        busyRef.current = false;
       }
+      runInBackground(reloadAfterStashChange);
       return succeeded;
     };
 
@@ -2447,15 +2434,10 @@ export default function App() {
       busyRef.current = true;
       try {
         await fn(...args);
-        await reloadAfterTagChange();
       } catch (e) {
         handleError(e);
-        try {
-          await reloadAfterTagChange();
-        } catch {}
-      } finally {
-        busyRef.current = false;
       }
+      runInBackground(reloadAfterTagChange);
     };
 
   const withReload =
@@ -2464,17 +2446,10 @@ export default function App() {
       busyRef.current = true;
       try {
         await fn(...args);
-        await reloadAfterWrite();
       } catch (e) {
         handleError(e);
-        try {
-          await reloadAfterWrite();
-        } catch {
-          /* 忽略异常后的重载错误 */
-        }
-      } finally {
-        busyRef.current = false;
       }
+      runInBackground(reloadAfterWrite);
     };
 
   const onStageFile = withStaging(async (path: string) => {
@@ -3651,6 +3626,7 @@ export default function App() {
                       setActiveRunId(null);
                       void terminals.openTerminal();
                     }}
+                    onTerminalCopied={() => showToast("info", "已复制到剪贴板")}
                   />
                 ) : nav === "changes" ? (
                   <div className="flex flex-1 select-none flex-col items-center justify-center bg-[#1f1f1f] px-6 text-center">

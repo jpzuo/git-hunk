@@ -25,6 +25,10 @@ struct WorkspaceWatch {
     common: PathBuf,
     last_fp: u64,
     checked: Instant,
+    /// 索引中的工作区相对路径（`/` 分隔），避免每个事件都重新解析 index。
+    tracked: HashSet<String>,
+    /// 未跟踪路径的忽略判定缓存，索引或指纹变化时清空。
+    ignored: HashMap<PathBuf, bool>,
 }
 impl WorkspaceWatch {
     fn open(path: &str) -> Option<Self> {
@@ -33,6 +37,7 @@ impl WorkspaceWatch {
         let git = repo.path().canonicalize().ok()?;
         let common = repo.commondir().canonicalize().ok()?;
         let last_fp = fingerprint(&repo);
+        let tracked = Self::collect_tracked(&repo);
         Some(Self {
             repo,
             root,
@@ -40,9 +45,25 @@ impl WorkspaceWatch {
             common,
             last_fp,
             checked: Instant::now(),
+            tracked,
+            ignored: HashMap::new(),
         })
     }
-    fn relevant(&self, path: &Path) -> bool {
+    fn collect_tracked(repo: &Repository) -> HashSet<String> {
+        let mut tracked = HashSet::new();
+        if let Ok(index) = repo.index() {
+            for entry in index.iter() {
+                tracked.insert(String::from_utf8_lossy(&entry.path).replace('\\', "/"));
+            }
+        }
+        tracked
+    }
+    /// 重新读取索引并清空忽略缓存；stage/checkout 等改变索引后调用。
+    fn refresh_index(&mut self) {
+        self.tracked = Self::collect_tracked(&self.repo);
+        self.ignored.clear();
+    }
+    fn relevant(&mut self, path: &Path) -> bool {
         for git in [&self.git, &self.common] {
             if let Ok(relative) = path.strip_prefix(git) {
                 let first = relative
@@ -65,15 +86,16 @@ impl WorkspaceWatch {
             return true;
         }
         // Tracked files remain relevant even after an ignore rule starts matching them.
-        if self
-            .repo
-            .index()
-            .ok()
-            .is_some_and(|index| index.get_path(relative, 0).is_some())
-        {
+        let key = relative.to_string_lossy().replace('\\', "/");
+        if self.tracked.contains(&key) {
             return true;
         }
-        !self.repo.status_should_ignore(relative).unwrap_or(false)
+        if let Some(&ignored) = self.ignored.get(relative) {
+            return !ignored;
+        }
+        let ignored = self.repo.status_should_ignore(relative).unwrap_or(false);
+        self.ignored.insert(relative.to_path_buf(), ignored);
+        !ignored
     }
 }
 
@@ -184,7 +206,7 @@ pub fn start(app: AppHandle, running: Arc<AtomicBool>) {
                         if event.need_rescan() {
                             failed = true;
                         }
-                        for (path, workspace) in &workspaces {
+                        for (path, workspace) in &mut workspaces {
                             if event.paths.iter().any(|path| workspace.relevant(path)) {
                                 pending
                                     .entry(path.clone())
@@ -213,6 +235,8 @@ pub fn start(app: AppHandle, running: Arc<AtomicBool>) {
                     let fp = fingerprint(&workspace.repo);
                     workspace.checked = now;
                     if failed || resumed || fp != workspace.last_fp {
+                        // 指纹变化意味着 index 或忽略规则可能已改变，重建索引与缓存。
+                        workspace.refresh_index();
                         pending.entry(path.clone()).or_insert(Pending {
                             first: now - MAX_DELAY,
                             last: now - DEBOUNCE,
@@ -324,7 +348,7 @@ mod tests {
         index.add_path(Path::new("tracked.log")).unwrap();
         index.write().unwrap();
         std::fs::write(dir.path().join(".gitignore"), "*.log\nignored/\n").unwrap();
-        let watch = WorkspaceWatch::open(dir.path().to_str().unwrap()).unwrap();
+        let mut watch = WorkspaceWatch::open(dir.path().to_str().unwrap()).unwrap();
         assert!(watch.relevant(&watch.root.join("tracked.log")));
         assert!(!watch.relevant(&watch.root.join("untracked.log")));
         assert!(!watch.relevant(&watch.root.join("ignored/file")));
@@ -421,9 +445,9 @@ mod tests {
         );
         assert_eq!(roots(&workspaces).len(), 2);
         let shared_ref = workspaces["main"].git.join("refs/heads/new");
-        assert!(workspaces.values().all(|watch| watch.relevant(&shared_ref)));
+        assert!(workspaces.values_mut().all(|watch| watch.relevant(&shared_ref)));
         let private_head = workspaces["linked"].git.join("HEAD");
-        assert!(workspaces["linked"].relevant(&private_head));
+        assert!(workspaces.get_mut("linked").unwrap().relevant(&private_head));
         workspaces.remove("linked");
         assert_eq!(roots(&workspaces).len(), 1);
     }

@@ -6,36 +6,12 @@ use std::time::Duration;
 use git2::{BranchType, Repository, RepositoryState};
 use serde::{Deserialize, Serialize};
 
-use crate::catalog::normalize_path;
+use crate::catalog::{normalize_path, strip_verbatim};
 use crate::error::{AppError, AppResult};
 use crate::operations::{run_git_cli, run_git_cli_with_timeout};
 
 fn invalid(message: impl Into<String>) -> AppError {
     AppError::State(message.into())
-}
-
-/// 去掉 Windows 的 verbatim（`\\?\`）前缀。
-///
-/// `Path::canonicalize` 在 Windows 上总是返回 verbatim 路径，例如
-/// `\\?\C:\Users\me\repo`。这类路径对 Rust 的 fs API 友好，但**外部程序不接受**：
-/// `git worktree add \\?\C:\... ` 会直接失败并报
-/// `could not create leading directories of '//?/C:/...': Invalid argument`。
-///
-/// 因此凡是把 canonicalize 的结果交给 git（或回传给前端）之前，都必须先经过这里。
-fn strip_verbatim(path: &Path) -> PathBuf {
-    // 仅在 Windows 上有意义；其它平台保持原样。
-    #[cfg(windows)]
-    {
-        let text = path.to_string_lossy();
-        // UNC 形式 `\\?\UNC\server\share` 要还原成 `\\server\share`
-        if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
-            return PathBuf::from(format!(r"\\{rest}"));
-        }
-        if let Some(rest) = text.strip_prefix(r"\\?\") {
-            return PathBuf::from(rest.to_string());
-        }
-    }
-    path.to_path_buf()
 }
 
 pub fn repository_id(repo: &Repository) -> AppResult<String> {

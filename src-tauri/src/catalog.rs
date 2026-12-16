@@ -35,6 +35,29 @@ pub fn normalize_path(path: &str) -> String {
     normalized
 }
 
+/// 去掉 Windows 的 verbatim（`\\?\`）前缀。
+///
+/// `Path::canonicalize` 在 Windows 上总是返回 verbatim 路径，例如
+/// `\\?\C:\Users\me\repo`。Rust 的 fs API 可以处理，但外部程序不能：
+/// `git worktree add \\?\C:\...` 会失败；把这种路径用作子进程 cwd 时，
+/// cmd.exe/pwsh 会当成 UNC 路径回退到 Windows 目录，pnpm 等 Node 工具链
+/// 会因此报 `EISDIR: illegal operation on a directory, lstat 'C:'`。
+/// 因此凡是把 canonicalize 的结果交给外部进程之前，都必须先经过这里。
+pub(crate) fn strip_verbatim(path: &Path) -> PathBuf {
+    #[cfg(windows)]
+    {
+        let text = path.to_string_lossy();
+        // UNC 形式 `\\?\UNC\server\share` 要还原成 `\\server\share`
+        if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+            return PathBuf::from(format!(r"\\{rest}"));
+        }
+        if let Some(rest) = text.strip_prefix(r"\\?\") {
+            return PathBuf::from(rest.to_string());
+        }
+    }
+    path.to_path_buf()
+}
+
 /// 从路径提取目录 basename
 pub fn extract_basename(path: &str) -> String {
     let norm = normalize_path(path);
@@ -482,4 +505,22 @@ pub fn discover_worktrees(repo_path: &str) -> AppResult<Vec<WorktreeInfo>> {
             .or_else(|| if record.bare { None } else { Some("(detached)".into()) }),
         is_main: index == 0,
     }).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::strip_verbatim;
+    use std::path::{Path, PathBuf};
+
+    /// 子进程 cwd / 外部 Git 命令不能收到 Windows verbatim 路径。
+    #[cfg(windows)]
+    #[test]
+    fn strip_verbatim_paths_for_external_processes() {
+        assert_eq!(strip_verbatim(Path::new(r"\\?\E:\repo")), PathBuf::from(r"E:\repo"));
+        assert_eq!(
+            strip_verbatim(Path::new(r"\\?\UNC\server\share")),
+            PathBuf::from(r"\\server\share")
+        );
+        assert_eq!(strip_verbatim(Path::new(r"E:\repo")), PathBuf::from(r"E:\repo"));
+    }
 }

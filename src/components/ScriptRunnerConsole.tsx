@@ -59,6 +59,8 @@ interface Props {
   onSelectTerminal?: (terminalId: string) => void;
   onCloseTerminal?: (terminalId: string) => void;
   onOpenTerminal?: () => void;
+  /** 终端右击复制成功后回调，用于在右下角提示。 */
+  onTerminalCopied?: () => void;
 }
 
 function handleOpenExternalUrl(url: string) {
@@ -97,6 +99,7 @@ export const ScriptRunnerConsole = React.memo(function ScriptRunnerConsole({
   onSelectTerminal,
   onCloseTerminal,
   onOpenTerminal,
+  onTerminalCopied,
 }: Props) {
   const terminalActive = Boolean(activeTerminalId && terminals.some((item) => item.terminal_id === activeTerminalId));
   const activeRun = useMemo(
@@ -364,7 +367,7 @@ export const ScriptRunnerConsole = React.memo(function ScriptRunnerConsole({
       {terminalActive && api ? (
         <div className="relative min-h-0 flex-1 overflow-hidden bg-[#1f1f1f]">
           {terminals.map((terminal) => (
-            <TerminalView key={terminal.terminal_id} terminal={terminal} active={terminal.terminal_id === activeTerminalId} api={api} />
+            <TerminalView key={terminal.terminal_id} terminal={terminal} active={terminal.terminal_id === activeTerminalId} api={api} onCopied={onTerminalCopied} />
           ))}
         </div>
       ) : !activeRun ? (
