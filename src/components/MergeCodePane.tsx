@@ -3,11 +3,14 @@ import { minimalSetup, EditorView } from "codemirror";
 import { Compartment, EditorState, Prec, RangeSet, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, GutterMarker, keymap, lineNumbers, gutterLineClass, type DecorationSet } from "@codemirror/view";
 import { detectLanguage, highlightLines } from "../highlighter";
+import { syntaxDecorations } from "../highlight/decorations";
 import { MERGE_LINE_HEIGHT, buildMergeScrollRegions, mergeScrollTarget, type MergeLayout, type MergeScrollAnchor, type MergeSide } from "../utils/mergeLayout";
 import type { MergeTextEdit } from "../utils/mergeModel";
 import type { MergeFragment } from "../utils/mergeDisplay";
 import { mergeColors } from "../utils/mergeAppearance";
 import { MERGE_BOUNDARY_HEIGHT, type MergeBoundary, type MergeGeometry } from "../utils/mergeGeometry";
+import { readCodeViewport } from "../utils/codeMinimap";
+import type { MinimapViewport } from "./DiffMinimap";
 
 function decorationField() {
   const effect = StateEffect.define<DecorationSet>();
@@ -37,6 +40,7 @@ const changeGutters = StateField.define<RangeSet<GutterMarker>>({
   provide: field => gutterLineClass.from(field),
 });
 export interface MergeMetrics {
+  minimapViewport: MinimapViewport;
   frame: number; text: string; fragments: MergeFragment[]; layout: MergeLayout; wrap: boolean; font: string;
   scrollTop: number; documentOffset: number; width: number; viewportHeight: number; geometry: MergeGeometry[];
 }
@@ -100,7 +104,7 @@ export function MergeCodePane({ value, path, editable = false, locked = false, o
       const end = empty ? start : boundary(to - 1, true);
       return { id: fragment.id, start, end, empty };
     });
-    return { frame, text, fragments: current.current.fragments, layout: current.current.layout, wrap: current.current.wrap,
+    return { frame, text, minimapViewport: readCodeViewport(editor), fragments: current.current.fragments, layout: current.current.layout, wrap: current.current.wrap,
       font: editor.defaultCharacterWidth + ":" + editor.defaultLineHeight, scrollTop: editor.scrollDOM.scrollTop,
       documentOffset, width, viewportHeight, geometry };
   };
@@ -156,16 +160,15 @@ export function MergeCodePane({ value, path, editable = false, locked = false, o
         },
       }),
       EditorView.theme({
-        "&": { height: "100%", backgroundColor: "#1e1f22", color: "#bcbec4" },
-        ".cm-scroller": { overflow: "auto", scrollbarWidth: "none", fontFamily: "'JetBrains Mono', 'Cascadia Code', Consolas, monospace", fontSize: "13px", lineHeight: MERGE_LINE_HEIGHT + "px" },
-        ".cm-scroller::-webkit-scrollbar": { display: "none", width: "0", height: "0" },
+        "&": { height: "100%", backgroundColor: "#1f1f1f", color: "#cccccc" },
+        ".cm-scroller": { overflow: "auto", fontFamily: "'JetBrains Mono', 'Cascadia Code', Consolas, monospace", fontSize: "12.5px", lineHeight: MERGE_LINE_HEIGHT + "px" },
+        ".cm-scroller::-webkit-scrollbar": { width: "0", height: "10px" },
         ".cm-content": { padding: "0", minHeight: "0", tabSize: "4" },
         ".cm-line": { minHeight: MERGE_LINE_HEIGHT + "px", lineHeight: MERGE_LINE_HEIGHT + "px", padding: "0 6px", overflowWrap: "anywhere" },
-        ".cm-gutters": { backgroundColor: "#1e1f22", color: "#6f737a", border: "none" },
+        ".cm-gutters": { backgroundColor: "#1f1f1f", color: "#858585", border: "none" },
         ".cm-lineNumbers .cm-gutterElement": { padding: "0 8px 0 5px", minWidth: "32px" },
         ...Object.fromEntries(Object.entries(mergeColors).flatMap(([kind, colors]) => [
           [".merge-" + kind, { backgroundColor: colors.background }],
-          [".merge-word-" + kind, { backgroundColor: colors.word }],
           [".merge-empty-" + kind + "::before", { backgroundColor: colors.border }],
           [".merge-empty-gutter-" + kind + "::before", { backgroundColor: colors.border }],
         ])),
@@ -228,10 +231,6 @@ export function MergeCodePane({ value, path, editable = false, locked = false, o
         decorations.push(Decoration.line({ class: className, attributes: { "data-merge-highlight": String(fragment.id) } }).range(at));
         markers.set(at, new ChangeGutter(className));
       }
-      for (const span of fragment.words[pane]) {
-        const from = Math.max(0, Math.min(span.from, doc.length)), to = Math.min(span.to, doc.length);
-        if (to > from) decorations.push(Decoration.mark({ class: "merge-word-" + fragment.kind }).range(from, to));
-      }
     }
     view.dispatch({ effects: [differences.effect.of(Decoration.set(decorations, true)), gutterEffect.of(RangeSet.of([...markers].map(([at, marker]) => marker.range(at)), true))] });
   }, [value, layout, pane, wrap, fragments]);
@@ -240,19 +239,9 @@ export function MergeCodePane({ value, path, editable = false, locked = false, o
     const view = viewRef.current;
     if (!view) return;
     const doc = view.state.doc;
-    void highlightLines(doc.toString(), detectLanguage(path), "webstorm").then(tokens => {
+    void highlightLines(doc.toString(), detectLanguage(path)).then(tokens => {
       if (cancelled || view.state.doc !== doc) return;
-      const decorations: ReturnType<ReturnType<typeof Decoration.mark>["range"]>[] = [];
-      tokens?.forEach((line, index) => {
-        if (index >= doc.lines) return;
-        let offset = doc.line(index + 1).from;
-        for (const token of line) {
-          const end = Math.min(offset + token.content.length, doc.line(index + 1).to);
-          if (end > offset) decorations.push(Decoration.mark({ attributes: { style: "color:" + (token.color ?? "inherit") + ";font-style:" + ((token.fontStyle ?? 0) & 1 ? "italic" : "normal") + ";font-weight:" + ((token.fontStyle ?? 0) & 2 ? "bold" : "normal") } }).range(offset, end));
-          offset = end;
-        }
-      });
-      view.dispatch({ effects: syntax.effect.of(Decoration.set(decorations, true)) });
+      view.dispatch({ effects: syntax.effect.of(syntaxDecorations(tokens, doc)) });
     });
     return () => { cancelled = true; };
   }, [value, path]);

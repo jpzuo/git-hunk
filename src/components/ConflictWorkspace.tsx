@@ -4,7 +4,9 @@ import { EditorView } from "codemirror";
 import { flushSync } from "react-dom";
 import { MergeCodePane as CodePane, type MergeMetrics, type MergePaneControl, type MergeScroll } from "./MergeCodePane";
 import { MergeConnector } from "./MergeConnector";
-import { buildMergeLayout, type MergeSide } from "../utils/mergeLayout";
+import { buildMergeLayout, mapMergeLine, type MergeSide } from "../utils/mergeLayout";
+import { DiffMinimap, type MinimapLayer } from "./DiffMinimap";
+import { scrollCodeToRatio } from "../utils/codeMinimap";
 import { CodeWrapButton, useCodeWrap } from "../hooks/useCodeWrap";
 import { chooseMergeChange, createMergeSession, editMergeSession, modelForFile, normalizeMergeText, restoreMergeSession,
   type MergeChoice, type MergeSession, type MergeTextEdit } from "../utils/mergeModel";
@@ -88,6 +90,17 @@ function MergeFile({ file, workspace = "", files, onApply, onReload, onClose, on
   const displayedSession = useMemo(() => showBase ? { ...session, text: model.base, ranges: baseSession.ranges } : session, [showBase, session, model.base, baseSession]);
   const fragments = useMemo(() => buildMergeDisplay(model, displayedSession, file.ours_content ?? "", file.theirs_content ?? ""), [model, displayedSession, file.ours_content, file.theirs_content]);
   const layout = useMemo(() => buildMergeLayout(file.ours_content ?? "", resultText, file.theirs_content ?? "", fragments), [file.ours_content, file.theirs_content, resultText, fragments]);
+  const minimapLayers = useMemo<MinimapLayer[]>(() => {
+    const colors = { ours: "#70a5d9", result: "#73c991", theirs: "#c29bdf" };
+    const count = resultText.split("\n").length;
+    return (["ours", "result", "theirs"] as const).map(side => {
+      const position = (line: number) => Math.max(0, Math.min(1, mapMergeLine(layout, side, "result", line) / count));
+      return {
+        markers: fragments.filter(fragment => fragment.pending && fragment.painted[side]).map(fragment => ({
+          from: position(fragment[side].from), to: position(fragment[side].to), color: colors[side],
+        })) };
+    });
+  }, [file.ours_content, file.theirs_content, resultText, layout, fragments]);
   const expected = useRef({ layout, fragments, wrap, texts: { ours: normalizeMergeText(file.ours_content ?? ""), result: resultText, theirs: normalizeMergeText(file.theirs_content ?? "") } });
   expected.current = { layout, fragments, wrap, texts: { ours: normalizeMergeText(file.ours_content ?? ""), result: resultText, theirs: normalizeMergeText(file.theirs_content ?? "") } };
   const generation = useRef(0), appliedFrame = useRef(0), refreshFrame = useRef<number | null>(null);
@@ -301,12 +314,30 @@ function MergeFile({ file, workspace = "", files, onApply, onReload, onClose, on
     {file.binary ? <div className="flex flex-1 flex-col items-center justify-center gap-3 text-[13px] text-[#9da0a8]">
       <span>二进制文件：选择保留的版本</span><div className="flex gap-2"><button className={primary} disabled={busy} onClick={() => void apply("ours")}>接受本地版本</button><button className={primary} disabled={busy} onClick={() => void apply("theirs")}>接受传入版本</button></div>
     </div> : <>
-      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_36px_minmax(0,1fr)_36px_minmax(0,1fr)]">
+      <div className="flex min-h-0 flex-1">
+      <div className="grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)_36px_minmax(0,1fr)_36px_minmax(0,1fr)]">
         {pane("ours", "本地版本", file.ours_content ?? "")}
         <div className="flex min-h-0 flex-col"><div className="h-[26px] shrink-0 border-b border-[#393b40] bg-[#25262a]" /><MergeConnector fragments={fragments} layout={layout} metrics={metrics} side="ours" locked={busy || showBase} onChoose={choose} /></div>
         {pane("result", showBase ? "共同基准版本" : "合并结果", resultText)}
         <div className="flex min-h-0 flex-col"><div className="h-[26px] shrink-0 border-b border-[#393b40] bg-[#25262a]" /><MergeConnector fragments={fragments} layout={layout} metrics={metrics} side="theirs" locked={busy || showBase} onChoose={choose} /></div>
         {pane("theirs", "传入版本", file.theirs_content ?? "")}
+      </div>
+      <div className="grid w-[14px] shrink-0 grid-rows-[26px_minmax(0,1fr)]">
+        <div className="h-[26px] shrink-0 border-b border-l border-[#393b40] bg-[#25262a]"
+          title="蓝色：本地版本 · 绿色：合并结果 · 紫色：传入版本" />
+        <DiffMinimap layers={minimapLayers} viewport={metrics.result?.minimapViewport ?? { from: 0, to: 1 }}
+          label="合并冲突概览尺"
+          onNavigate={ratio => {
+            const view = views.current.result; if (!view) return;
+            scrollCodeToRatio(view, ratio);
+            const anchor = controls.current.result?.anchor(); if (anchor) onScroll(anchor);
+          }}
+          onScrollBy={delta => {
+            const view = views.current.result; if (!view) return;
+            view.scrollDOM.scrollTop += delta;
+            const anchor = controls.current.result?.anchor(); if (anchor) onScroll(anchor);
+          }} />
+      </div>
       </div>
     </>}
     {error && <div role="alert" className="shrink-0 whitespace-pre-wrap border-t border-[#393b40] px-3 py-2 text-[12px] text-[#f48771]">{error}</div>}

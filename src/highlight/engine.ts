@@ -21,8 +21,8 @@ import { WeightedLru } from "../utils/weightedLru";
 import { createHighlighterCore, type HighlighterCore } from "shiki/core";
 import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
 
-/** 普通页面保留 Dark+，合并编辑器使用局部主题。 */
-import { webstormTheme, type HighlightTheme } from "./mergeTheme";
+/** 全局唯一主题：VS Code Dark+（与 VS Code 的 dark_plus 主题同源）。 */
+const THEME = "dark-plus";
 
 /** 单个文件超过此字符数则不做高亮（降级为纯文本渲染，保护主线程响应度）。
  * 80,000 字符约合 2,000~2,500 行，超过此规模走纯文本极速渲染。 */
@@ -68,7 +68,7 @@ async function getHighlighter(): Promise<HighlighterCore | null> {
 
   highlighterPromise = (async () => {
     const hl = await createHighlighterCore({
-      themes: [import("shiki/themes/dark-plus.mjs"), webstormTheme],
+      themes: [import("shiki/themes/dark-plus.mjs")],
       langs: [],
       engine: createJavaScriptRegexEngine(),
     });
@@ -194,7 +194,7 @@ async function loadLanguage(
 
 /** 内容 → 行 token 的缓存，避免重复解析同一份文本。 */
 const tokenCache = new WeightedLru<LineTokens[]>(12 * 1024 * 1024, 100);
-const cacheKey = (lang: string, content: string, theme: HighlightTheme) => JSON.stringify([theme, lang, content]);
+const cacheKey = (lang: string, content: string) => JSON.stringify([lang, content]);
 function putCache(key: string, value: LineTokens[]) {
   const weight =
     key.length * 2 +
@@ -220,12 +220,11 @@ function putCache(key: string, value: LineTokens[]) {
 export async function highlightLines(
   content: string,
   lang: string | null,
-  theme: HighlightTheme = "dark-plus",
 ): Promise<LineTokens[] | null> {
   if (!lang) return null;
   if (content.length > MAX_HIGHLIGHT_CHARS) return null;
 
-  const key = cacheKey(lang, content, theme);
+  const key = cacheKey(lang, content);
   const cached = tokenCache.get(key);
   if (cached) return cached;
 
@@ -238,7 +237,7 @@ export async function highlightLines(
   try {
     const lines = hl.codeToTokensBase(content, {
       lang,
-      theme,
+      theme: THEME,
     });
 
     const result: LineTokens[] = lines.map((tokens) =>

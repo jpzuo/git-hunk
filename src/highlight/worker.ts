@@ -1,9 +1,8 @@
-import type { HighlightTheme } from "./mergeTheme";
 import { highlightLines } from "./engine";
 self.onmessage = async (
-  event: MessageEvent<{ id: number; content: string; lang: string; theme?: HighlightTheme }>,
+  event: MessageEvent<{ id: number; content: string; lang: string }>,
 ) => {
-  const { id, content, lang, theme } = event.data;
-  const tokens = await highlightLines(content, lang, theme);
+  const { id, content, lang } = event.data;
+  const tokens = await highlightLines(content, lang);
   self.postMessage({ id, tokens });
 };

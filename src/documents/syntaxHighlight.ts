@@ -2,6 +2,7 @@ import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { StateEffect, StateField } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 import { detectLanguage, highlightLines } from "../highlighter";
+import { syntaxDecorations } from "../highlight/decorations";
 import { MAX_HIGHLIGHT_CHARS } from "../highlight/languages";
 
 const setSyntax = StateEffect.define<DecorationSet>();
@@ -38,25 +39,11 @@ export function documentSyntaxHighlight(path: string) {
       private async highlight(sequence: number) {
         this.running = true; this.ready = false;
         const doc = this.view.state.doc;
-        const tokens = doc.length > MAX_HIGHLIGHT_CHARS ? null : await highlightLines(doc.toString(), detectLanguage(path), "dark-plus");
+        const tokens = doc.length > MAX_HIGHLIGHT_CHARS ? null : await highlightLines(doc.toString(), detectLanguage(path));
         this.running = false;
         if (!this.destroyed && sequence !== this.sequence && this.ready) void this.highlight(this.sequence);
         if (this.destroyed || sequence !== this.sequence || this.view.state.doc !== doc) return;
-        const marks: ReturnType<ReturnType<typeof Decoration.mark>["range"]>[] = [];
-        tokens?.forEach((tokens, index) => {
-          if (index >= doc.lines) return;
-          const line = doc.line(index + 1);
-          let offset = line.from;
-          for (const token of tokens) {
-            const end = Math.min(offset + token.content.length, line.to);
-            if (end > offset) marks.push(Decoration.mark({
-              class: "document-syntax-token",
-              attributes: { style: `color:${token.color ?? "inherit"};font-style:${(token.fontStyle ?? 0) & 1 ? "italic" : "normal"};font-weight:${(token.fontStyle ?? 0) & 2 ? "bold" : "normal"};text-decoration:${(token.fontStyle ?? 0) & 4 ? "underline" : "none"}` },
-            }).range(offset, end));
-            offset = end;
-          }
-        });
-        this.view.dispatch({ effects: setSyntax.of(Decoration.set(marks, true)) });
+        this.view.dispatch({ effects: setSyntax.of(syntaxDecorations(tokens, doc)) });
       }
       destroy() { this.destroyed = true; clearTimeout(this.timer); }
     }),

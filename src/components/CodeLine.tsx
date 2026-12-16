@@ -2,6 +2,7 @@
 
 import React from "react";
 import type { LineTokens } from "../highlighter";
+import { tokenFontStyle } from "../highlight/tokenStyle";
 
 export interface CodeHighlightRange {
   start: number;
@@ -14,10 +15,6 @@ interface Props {
   fallback: string;
   highlights?: CodeHighlightRange[];
 }
-
-const FONT_ITALIC = 1;
-const FONT_BOLD = 2;
-const FONT_UNDERLINE = 4;
 
 function renderHighlightedSegment(
   text: string,
@@ -111,16 +108,15 @@ export const CodeLine = React.memo(function CodeLine({
         const segStart = cursor;
         cursor += t.content.length;
 
-        const hasStyle = Boolean(t.color || t.fontStyle);
+        const { italic, bold, underline } = tokenFontStyle(t.fontStyle);
+        const hasStyle = Boolean(t.color || italic || bold || underline);
         let style: React.CSSProperties | undefined;
         if (hasStyle) {
           style = {};
           if (t.color) style.color = t.color;
-          if (t.fontStyle) {
-            if (t.fontStyle & FONT_ITALIC) style.fontStyle = "italic";
-            if (t.fontStyle & FONT_BOLD) style.fontWeight = "bold";
-            if (t.fontStyle & FONT_UNDERLINE) style.textDecoration = "underline";
-          }
+          if (italic) style.fontStyle = "italic";
+          if (bold) style.fontWeight = "bold";
+          if (underline) style.textDecoration = "underline";
         }
 
         if (!highlights || highlights.length === 0) {

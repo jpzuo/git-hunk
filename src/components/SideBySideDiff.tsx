@@ -14,6 +14,8 @@ import { FindWidget } from "./FindWidget";
 import { registerFindHandler } from "../utils/findBridge";
 import { IconButton } from "./IconButton";
 import { EditableWorkdirDiff } from "./EditableWorkdirDiff";
+import { DiffMinimap, type MinimapLayer } from "./DiffMinimap";
+import { diffColors } from "../utils/diffAppearance";
 import {
   compileFindRegex,
   DEFAULT_FIND_OPTIONS,
@@ -472,13 +474,10 @@ const ReadOnlyDiff = React.memo(function ReadOnlyDiff({
     syncHorizontal("old", horizontalOffsets.current.old);
     syncHorizontal("new", horizontalOffsets.current.new);
   });
-  const rulerRef = useRef<HTMLDivElement>(null);
   const lastAutoScrolledKeyRef = useRef<string | null>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(600);
   const [contentHeight, setContentHeight] = useState(0);
-  const [draggingRuler, setDraggingRuler] = useState(false);
-  const [rulerHover, setRulerHover] = useState<{ top: number; label: string } | null>(null);
   const rafIdRef = useRef<number | null>(null);
 
   // Diff 内查找状态 (Ctrl+F)
@@ -576,40 +575,6 @@ const ReadOnlyDiff = React.memo(function ReadOnlyDiff({
       }
     });
   }, []);
-
-  const jumpToRulerY = useCallback(
-    (clientY: number) => {
-      const ruler = rulerRef.current;
-      const el = scrollRef.current;
-      if (!ruler || !el || rows.length === 0) return;
-      const rect = ruler.getBoundingClientRect();
-      if (rect.height <= 0) return;
-      const ratio = Math.min(1, Math.max(0, (clientY - rect.top) / rect.height));
-      const total = Math.max(el.scrollHeight, rowLayout.total);
-      const vh = el.clientHeight > 0 ? el.clientHeight : viewportHeight;
-      const targetTop = Math.min(
-        Math.max(0, total - vh),
-        Math.max(0, ratio * total - vh / 2),
-      );
-      el.scrollTop = targetTop;
-      setScrollTop(targetTop);
-    },
-    [rows.length, viewportHeight, rowLayout.total],
-  );
-
-  useEffect(() => {
-    if (!draggingRuler) return;
-    const onMove = (e: MouseEvent) => {
-      jumpToRulerY(e.clientY);
-    };
-    const onUp = () => setDraggingRuler(false);
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
-    return () => {
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
-    };
-  }, [draggingRuler, jumpToRulerY]);
 
   useEffect(() => {
     return () => {
@@ -962,6 +927,20 @@ const ReadOnlyDiff = React.memo(function ReadOnlyDiff({
     </div>
   ) : null;
 
+  const minimapLayers = useMemo<MinimapLayer[]>(() => {
+    const total = Math.max(1, rowLayout.total);
+    const markers = overviewSpans.map(span => ({
+      from: rowLayout.offsets[span.start] / total,
+      to: rowLayout.offsets[span.start + span.count] / total,
+      color: span.kind === "add" ? diffColors.added.border : span.kind === "del" ? diffColors.deleted.border : diffColors.modified.border,
+    }));
+    if (findOpen) for (const [i, match] of diffMatches.slice(0, 400).entries()) markers.push({
+      from: rowLayout.offsets[match.rowIndex] / total, to: rowLayout.offsets[match.rowIndex + 1] / total,
+      color: i === activeMatchIdx ? "#f8c555" : "#3794ff",
+    });
+    return [{ markers }];
+  }, [rows, rowLayout.offsets, rowLayout.total, overviewSpans, findOpen, diffMatches, activeMatchIdx]);
+
   if (loading && !displayPair) {
     return (
       <div className="flex flex-col flex-1 min-h-0 bg-[#1f1f1f]">
@@ -1035,14 +1014,6 @@ const ReadOnlyDiff = React.memo(function ReadOnlyDiff({
     contentHeight,
     rowLayout.total,
   );
-  const thumbTopPct =
-    totalOverviewHeight > 0
-      ? Math.min(100, (scrollTop / totalOverviewHeight) * 100)
-      : 0;
-  const thumbHeightPct =
-    totalOverviewHeight > 0
-      ? Math.max(4, Math.min(100 - thumbTopPct, (viewportHeight / totalOverviewHeight) * 100))
-      : 100;
 
   return (
     <div className="flex flex-col flex-1 min-h-0 bg-[#1f1f1f] relative overflow-hidden">
@@ -1065,7 +1036,7 @@ const ReadOnlyDiff = React.memo(function ReadOnlyDiff({
 
         {/* Diff 内容滚动区 */}
         <div
-          className="flex-1 min-w-0 overflow-auto bg-[#1f1f1f] font-mono text-[12.5px] leading-[20px]"
+          className="diff-vertical-scroll flex-1 min-w-0 overflow-auto bg-[#1f1f1f] font-mono text-[12.5px] leading-[20px]"
           ref={scrollRef}
           onScroll={handleScroll}
         >
@@ -1178,7 +1149,7 @@ const ReadOnlyDiff = React.memo(function ReadOnlyDiff({
                 <div className="grid grid-cols-2 min-h-[20px]">
                   <div
                     className={`flex min-w-0 border-r border-[#2b2b2b] ${
-                      row.left ? "bg-[rgba(255,0,0,0.16)]" : "bg-diff-hatch"
+                      row.left ? "bg-vsc-diff-del" : "bg-diff-hatch"
                     }`}
                   >
                     {row.left && (
@@ -1199,7 +1170,7 @@ const ReadOnlyDiff = React.memo(function ReadOnlyDiff({
                   </div>
                   <div
                     className={`flex min-w-0 ${
-                      row.right ? "bg-[rgba(155,185,85,0.16)]" : "bg-diff-hatch"
+                      row.right ? "bg-vsc-diff-add" : "bg-diff-hatch"
                     }`}
                   >
                     {row.right && (
@@ -1227,100 +1198,15 @@ const ReadOnlyDiff = React.memo(function ReadOnlyDiff({
         {paddingBottom > 0 && <div style={{ height: paddingBottom, flexShrink: 0 }} />}
         </div>
 
-        {/* 右侧变更鸟瞰概览细条 (VS Code Overview Ruler) */}
-        {rows.length > 0 && (
-          <div
-            ref={rulerRef}
-            className="w-[14px] shrink-0 bg-[#181818] border-l border-[#2b2b2b] relative select-none cursor-pointer"
-            onMouseDown={(e) => {
-              if (e.button !== 0) return;
-              e.preventDefault();
-              setDraggingRuler(true);
-              jumpToRulerY(e.clientY);
-            }}
-            onMouseMove={(e) => {
-              const ruler = rulerRef.current;
-              if (!ruler) return;
-              const rect = ruler.getBoundingClientRect();
-              if (rect.height <= 0) return;
-              const ratio = Math.min(1, Math.max(0, (e.clientY - rect.top) / rect.height));
-              const idx = rowLayout.indexAt(ratio * rowLayout.total);
-              const r = rows[idx];
-              const lineNo = r?.right?.no || r?.left?.no || idx + 1;
-              const kindText = r && !r.isContext
-                ? !r.left && r.right
-                  ? " · 新增"
-                  : r.left && !r.right
-                    ? " · 删除"
-                    : " · 修改"
-                : "";
-              setRulerHover({
-                top: Math.max(12, Math.min(rect.height - 14, e.clientY - rect.top)),
-                label: `第 ${lineNo} 行${kindText}`,
-              });
-            }}
-            onMouseLeave={() => setRulerHover(null)}
-          >
-            {/* 变更色块标记 */}
-            {overviewSpans.map((span, idx) => {
-              const topPct = (rowLayout.offsets[span.start] / Math.max(1, rowLayout.total)) * 100;
-              const heightPct = ((rowLayout.offsets[span.start + span.count] - rowLayout.offsets[span.start]) / Math.max(1, rowLayout.total)) * 100;
-              const barColor =
-                span.kind === "add"
-                  ? "bg-[#73c991]/90"
-                  : span.kind === "del"
-                    ? "bg-[#f14c4c]/90"
-                    : "bg-[#e2c08d]/90";
-              return (
-                <div
-                  key={idx}
-                  className={`pointer-events-none absolute left-[2px] right-[2px] rounded-[1px] min-h-[3px] ${barColor}`}
-                  style={{
-                    top: `${topPct}%`,
-                    height: `${heightPct}%`,
-                  }}
-                />
-              );
-            })}
+        {rows.length > 0 && <DiffMinimap layers={minimapLayers}
+          viewport={{ from: scrollTop / totalOverviewHeight, to: Math.min(1, (scrollTop + viewportHeight) / totalOverviewHeight) }}
+          onNavigate={ratio => {
+            const element = scrollRef.current; if (!element) return;
+            element.scrollTop = Math.max(0, Math.min(element.scrollHeight - element.clientHeight, ratio * totalOverviewHeight - element.clientHeight / 2));
+            handleScroll();
+          }}
+          onScrollBy={delta => { if (scrollRef.current) { scrollRef.current.scrollTop += delta; handleScroll(); } }} />}
 
-            {/* 查找命中鸟瞰指示点 */}
-            {findOpen &&
-              diffMatches.slice(0, 400).map((m, i) => {
-                const topPct = (rowLayout.offsets[m.rowIndex] / Math.max(1, rowLayout.total)) * 100;
-                const isActive = i === activeMatchIdx;
-                return (
-                  <div
-                    key={`fm-${m.rowIndex}-${m.side}-${i}`}
-                    className={`pointer-events-none absolute left-[4px] right-[4px] min-h-[2px] rounded-[1px] ${
-                      isActive ? "z-20 min-h-[3px] bg-[#f8c555]" : "z-10 bg-[#3794ff]/90"
-                    }`}
-                    style={{ top: `${topPct}%` }}
-                  />
-                );
-              })}
-
-            {/* 当前视口范围指示框 */}
-            <div
-              className={`pointer-events-none absolute left-0 right-0 bg-white/[0.12] border-y border-white/25 ${
-                draggingRuler ? "" : "transition-[top] duration-75"
-              }`}
-              style={{
-                top: `${thumbTopPct}%`,
-                height: `${thumbHeightPct}%`,
-              }}
-            />
-
-            {/* 悬浮定位提示 */}
-            {rulerHover && (
-              <div
-                className="pointer-events-none absolute right-[18px] z-30 -translate-y-1/2 whitespace-nowrap rounded-[3px] border border-[#454545] bg-[#252526] px-2 py-1 text-[11px] font-sans text-[#cccccc] shadow-[0_4px_12px_rgba(0,0,0,0.55)]"
-                style={{ top: rulerHover.top }}
-              >
-                {rulerHover.label}
-              </div>
-            )}
-          </div>
-        )}
       </div>
 
       {!wrap && <div className="grid shrink-0 grid-cols-2 border-t border-[#2b2b2b] pr-[14px] font-mono text-[12.5px]">

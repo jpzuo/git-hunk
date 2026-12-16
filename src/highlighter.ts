@@ -1,6 +1,5 @@
 /** Syntax tokenization runs off the UI thread; unavailable workers degrade to plain text. */
 import { MAX_HIGHLIGHT_CHARS } from "./highlight/languages";
-import type { HighlightTheme } from "./highlight/mergeTheme";
 import type { LineTokens } from "./highlight/engine";
 export { detectLanguage, isKnownLanguage } from "./highlight/languages";
 export type { Token, LineTokens } from "./highlight/engine";
@@ -52,10 +51,9 @@ function getWorker(): Worker | null {
 export async function highlightLines(
   content: string,
   lang: string | null,
-  theme: HighlightTheme = "dark-plus",
 ): Promise<LineTokens[] | null> {
   if (!lang || content.length > MAX_HIGHLIGHT_CHARS) return null;
-  const key = JSON.stringify([theme, lang, content]);
+  const key = JSON.stringify([lang, content]);
   const existing = inFlight.get(key);
   if (existing) return existing;
   const target = getWorker();
@@ -67,7 +65,7 @@ export async function highlightLines(
       resolve(null);
     }, 10_000);
     pending.set(id, { resolve, timer });
-    target.postMessage({ id, content, lang, theme });
+    target.postMessage({ id, content, lang });
   });
   inFlight.set(key, promise);
   try {

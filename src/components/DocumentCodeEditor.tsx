@@ -12,6 +12,8 @@ import { DEFAULT_FIND_OPTIONS, compileFindRegex, findMatchesInLine, type FindQue
 import { registerFindHandler } from "../utils/findBridge";
 import type { EditorTab } from "../types";
 import type { FileBlameHunk } from "../historyTypes";
+import { EditorDiffMinimap } from "./EditorDiffMinimap";
+import { diffColors } from "../utils/diffAppearance";
 
 const theme = EditorView.theme({
   "&": { height: "100%", backgroundColor: "#1f1f1f", color: "#cccccc" },
@@ -24,6 +26,9 @@ const theme = EditorView.theme({
   ".cm-selectionBackground, &.cm-focused .cm-selectionBackground": { backgroundColor: "#264f78" },
   ".document-find": { backgroundColor: "#765319" },
   ".document-find-active": { backgroundColor: "#a06519", outline: "1px solid #e2c08d" },
+  "&.cm-merge-a .cm-changedLine": { backgroundColor: diffColors.deleted.background },
+  "&.cm-merge-b .cm-changedLine": { backgroundColor: diffColors.added.background },
+  ".cm-insertedLine, .cm-deletedLine": { textDecoration: "none" },
   ".cm-blame-inline": { display: "inline-block", marginLeft: "1.5em", padding: "0 2px", borderRadius: "2px", color: "#747474", fontStyle: "italic", fontSize: "10px", lineHeight: "20px", whiteSpace: "nowrap", cursor: "pointer", userSelect: "none" },
 }, { dark: true });
 const setSearchMarks = StateEffect.define<DecorationSet>();
@@ -91,6 +96,7 @@ export function DocumentCodeEditor({ doc, wrap, original, activeTab, readOnly = 
   const contentVersion = useSyncExternalStore(fn => subscribeDocumentContent(doc.key, fn), () => doc.contentRevision);
   const host = useRef<HTMLDivElement>(null), view = useRef<EditorView | null>(null);
   const leftView = useRef<EditorView | null>(null);
+  const [mergeView, setMergeView] = useState<MergeView | null>(null);
   const configuration = useRef({ wrap: new Compartment(), leftWrap: new Compartment(), syntax: new Compartment(), permission: new Compartment(), blame: new Compartment() });
   const props = useRef({ onSelectLine }); props.current = { onSelectLine };
   const [findOpen, setFindOpen] = useState(false), [focusNonce, setFocusNonce] = useState(0);
@@ -150,12 +156,14 @@ export function DocumentCodeEditor({ doc, wrap, original, activeTab, readOnly = 
     if (original !== undefined) {
       merge = new MergeView({ parent: host.current,
         a: { doc: original.replace(/\r\n/g, "\n"), extensions: [minimalSetup, lineNumbers(), theme, searchMarks, documentSyntaxHighlight(doc.path), EditorState.readOnly.of(true), EditorView.editable.of(false), config.leftWrap.of(wrap ? EditorView.lineWrapping : [])] },
-        b: { doc: doc.normalized, selection, extensions }, gutter: true, highlightChanges: true,
+        b: { doc: doc.normalized, selection, extensions }, gutter: false, highlightChanges: false,
       });
       view.current = merge.b;
       leftView.current = merge.a;
       merge.dom.style.height = "100%";
       merge.dom.style.overflow = "auto";
+      merge.dom.classList.add("diff-vertical-scroll");
+      setMergeView(merge);
     } else view.current = new EditorView({ parent: host.current, state: EditorState.create({doc: doc.normalized, selection, extensions}) });
     const editor = view.current;
     editor.dispatch({annotations: isolateHistory.of("full")});
@@ -163,7 +171,7 @@ export function DocumentCodeEditor({ doc, wrap, original, activeTab, readOnly = 
     void language(doc.path).then(extension => { if (view.current === editor) { editor.dispatch({effects: config.syntax.reconfigure(extension)}); if (merge) merge.a.dispatch({effects: StateEffect.appendConfig.of(extension)}); } }).catch(() => { /* Editing remains available if a language chunk fails to load. */ });
     return () => {
       if (!readOnly && doc.normalized.eq(editor.state.doc)) { doc.state = editor.state; doc.scrollTop = editor.scrollDOM.scrollTop; doc.scrollLeft = editor.scrollDOM.scrollLeft; }
-      view.current = null; leftView.current = null; if (merge) merge.destroy(); else editor.destroy();
+      view.current = null; leftView.current = null; setMergeView(null); if (merge) merge.destroy(); else editor.destroy();
     };
     // Mounts preserve document selection and history across both editor surfaces.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -224,7 +232,10 @@ export function DocumentCodeEditor({ doc, wrap, original, activeTab, readOnly = 
   return <div className="relative min-h-0 flex-1 overflow-hidden">
     <FindWidget open={findOpen} options={options} onOptionsChange={setOptions} totalMatches={matches.length} activeIndex={active} regexError={compiled.error} focusNonce={focusNonce}
       onNext={() => navigate(1)} onPrev={() => navigate(-1)} onClose={() => { setFindOpen(false); setDismissedHighlight(true); view.current?.focus(); }} />
-    <div ref={host} className="h-full min-h-0" />
+    <div className="flex h-full min-h-0">
+      <div ref={host} className="h-full min-h-0 min-w-0 flex-1" />
+      {original !== undefined && mergeView && <EditorDiffMinimap merge={mergeView} />}
+    </div>
     {blameCard && <div className="cm-blame-card absolute z-50 w-[300px] rounded border border-[#454545] bg-[#252526] p-2.5 text-[11px] text-[#cccccc] shadow-xl" style={{top: Math.min(blameCard.top, 260), left: Math.min(blameCard.left, 420)}}>
       <div className="font-medium">{blameCard.hunk.author}{blameCard.hunk.email ? " <" + blameCard.hunk.email + ">" : ""}</div>
       <div className="mt-1 text-[#9d9d9d]">{blameCard.hunk.timestamp ? new Date(blameCard.hunk.timestamp * 1000).toLocaleString() : "未提交"}</div>

@@ -1,4 +1,3 @@
-import { presentableDiff } from "@codemirror/merge";
 import { compareLines } from "./mergeDiff";
 import { mergeChangeKind, type MergeChangeKind } from "./mergeAppearance";
 import type { MergeModel, MergeSession, TextRange } from "./mergeModel";
@@ -77,19 +76,8 @@ export function buildMergeDisplay(model: MergeModel, session: MergeSession, ours
       const theirsChanged = !!change?.theirsChanged && content("theirs") !== resultContent;
       const painted = { ours: pending && oursChanged, result: pending && (oursChanged || theirsChanged), theirs: pending && theirsChanged };
       const absolute = Object.fromEntries(sides.map(side => [side, { from: offsets[side][ranges[side].from], to: offsets[side][ranges[side].to] }])) as Record<MergeSide, TextRange>;
-      const words = Object.fromEntries(sides.map(side => {
-        if (!painted[side] || !change?.baseText) return [side, []];
-        const own = content(side);
-        const peers = side === "result" ? (["ours", "theirs"] as const).filter(peer => painted[peer]) : ["result" as const];
-        let comparisons = peers.map(content).filter(peer => peer !== own);
-        if (!comparisons.length && side !== "result") comparisons = [content(side === "ours" ? "theirs" : "ours")].filter(peer => peer !== own);
-        const spans = comparisons.flatMap(peer => presentableDiff(peer, own, { scanLimit: 2000, timeout: 20 })
-          .filter(diff => diff.toB > diff.fromB).map(diff => ({ from: absolute[side].from + diff.fromB, to: absolute[side].from + diff.toB })))
-          .sort((a, b) => a.from - b.from);
-        const merged: TextRange[] = [];
-        for (const span of spans) { const last = merged[merged.length - 1]; if (last && span.from <= last.to) last.to = Math.max(last.to, span.to); else merged.push({ ...span }); }
-        return [side, merged];
-      })) as Record<MergeSide, TextRange[]>;
+      // Background-only differences do not need character-level comparisons.
+      const words: Record<MergeSide, TextRange[]> = { ours: [], result: [], theirs: [] };
       output.push({ ...ranges, id: output.length, changeIndex, pending, kind: change ? mergeChangeKind(change) : "modified", painted, offsets: absolute, words });
     }
     Object.assign(cursor, ends);
