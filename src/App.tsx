@@ -481,8 +481,10 @@ export default function App() {
 
   const { ensureBranches, ensureStashes, ensureTags, ensureScripts, invalidateLists, branches, setBranches, branchesLoading, loadBranches, stashes, setStashes, stashesLoading, stashesLoaded, loadStashes, tags, setTags, tagsLoading, loadTags, scriptGroups, setScriptGroups, scriptsLoading, loadScripts } = useRepositoryLists(api, handleError);
   const onRunStarted = useCallback(() => { if (nav === "scripts") setActiveTabId(null); }, [nav]);
-  const { scriptRuns, activeRunId, setActiveRunId, handleRunScript, handleStopRun, handleRestartScript, handleClearScriptLogs, handleCloseScriptRunTab } = useScriptRuns(api, handleError, onRunStarted);
+  const { runsForWorkspace, activeRunForWorkspace, setActiveRunForWorkspace, handleRunScript, handleStopRun, handleRestartScript, handleClearScriptLogs, handleCloseScriptRunTab } = useScriptRuns(api, handleError, onRunStarted);
   const terminals = useTerminals(api, repoPath, handleError);
+  const workspaceScriptRuns = runsForWorkspace(repoPath);
+  const activeRunId = activeRunForWorkspace(repoPath);
   useEffect(() => {
     if (activeRunId) terminals.selectScriptRun();
   }, [activeRunId, terminals.selectScriptRun]);
@@ -2931,7 +2933,7 @@ export default function App() {
               : 0;
             const runningCount =
               item.id === "scripts"
-                ? scriptRuns.filter((r) => r.status === "running").length
+                ? workspaceScriptRuns.filter((r) => r.status === "running").length
                 : 0;
             const badge =
               item.id === "changes" && changesCount > 0
@@ -3274,7 +3276,7 @@ export default function App() {
               workdir={repoPath}
               groups={scriptGroups}
               loading={scriptsLoading}
-              runs={scriptRuns}
+              runs={workspaceScriptRuns}
               activeRunId={activeRunId}
               onRefresh={() => void loadScripts()}
               onRunScript={(script) => void handleRunScript(script)}
@@ -3283,7 +3285,7 @@ export default function App() {
                 void handleRestartScript(script, prevId)
               }
               onSelectRun={(runId) => {
-                setActiveRunId(runId);
+                setActiveRunForWorkspace(repoPath, runId);
                 setActiveTabId(null);
               }}
               onOpenConfigFile={(relPath) => openPreviewTab(relPath)}
@@ -3294,7 +3296,7 @@ export default function App() {
               }}
               onOpenTerminal={() => {
                 setActiveTabId(null);
-                setActiveRunId(null);
+                setActiveRunForWorkspace(repoPath, null);
                 void terminals.openTerminal();
               }}
             />
@@ -3392,7 +3394,7 @@ export default function App() {
           ) : (
             <>
               {/* VS Code 风格全局多标签页栏与层级面包屑 */}
-              {(activeTab !== null || nav !== "history") && <EditorTabBar
+              {(activeTab !== null || nav !== "history") && nav !== "scripts" && <EditorTabBar
                 tabs={tabs.map(tab => {
                   const editable = tab.kind === "preview" || (tab.kind === "workdir-diff" && tab.workdirArea !== "staged");
                   const doc = editable && repoPath ? getDocument(repoPath, tab.path) : undefined;
@@ -3596,13 +3598,13 @@ export default function App() {
                   </div>
                 ) : nav === "scripts" ? (
                   <ScriptRunnerConsole
-                    runs={scriptRuns}
+                    runs={workspaceScriptRuns}
                     activeRunId={activeRunId}
                     workspace={repoPath}
                     quickScripts={scriptGroups.flatMap((g) => g.scripts)}
                     onSelectRun={(runId) => {
                       terminals.selectScriptRun();
-                      setActiveRunId(runId);
+                      setActiveRunForWorkspace(repoPath, runId);
                     }}
                     onStopRun={(runId) => void handleStopRun(runId)}
                     onRestartRun={(run) =>
@@ -3618,12 +3620,12 @@ export default function App() {
                     activeTerminalId={terminals.activeTerminalId}
                     api={api}
                     onSelectTerminal={(terminalId) => {
-                      setActiveRunId(null);
+                      setActiveRunForWorkspace(repoPath, null);
                       terminals.selectTerminal(terminalId);
                     }}
                     onCloseTerminal={terminals.closeTerminal}
                     onOpenTerminal={() => {
-                      setActiveRunId(null);
+                      setActiveRunForWorkspace(repoPath, null);
                       void terminals.openTerminal();
                     }}
                     onTerminalCopied={() => showToast("info", "已复制到剪贴板")}

@@ -64,6 +64,8 @@ const documentFiles = new Map<string, string | null>();
 let documentSaveRelease: (() => void) | undefined;
 let statisticsSequence = 0;
 const documentVersion = (content: string | null) => content === null ? "missing" : `version:${content}`;
+const scriptsFixture = query.has("scripts");
+const scriptRunRecords = new Map<string, Record<string, unknown>>();
 function documentContent(workspace: unknown, file: unknown) {
   const key = `${workspace}/${file}`;
   if (!documentFiles.has(key)) documentFiles.set(key, query.has("mixed-eol") ? "\uFEFFone\r\ntwo\nlast" : query.has("documents") ? String(file).endsWith(".md") ? "# Title\n\nHello Markdown\n" : "const next = 2;\n" : query.has("breadcrumbs") ? `preview: ${file}` : query.has("reveal") ? "preview" : "const next = 2;\n");
@@ -111,16 +113,47 @@ Object.assign(window, {
       )
         throw new Error(`Wrong workspace: ${command} ${JSON.stringify(args)}`);
       if (command === "repo_discover") return path;
-      if ((query.has("snapshot") || query.has("documents")) && command === "workspace_activate") {
+      if ((query.has("snapshot") || query.has("documents") || scriptsFixture) && command === "workspace_activate") {
         const target = String(args.path);
         return { workdir: target, repository_id: `${target}/.git`, branch: status.branch, detached: false, summary: { path: target, name: target === path ? "repo" : "other", original_name: "repo", project_name: "repo", branch: status.branch, detached: false, is_active: true, has_changes: false } };
       }
-      if ((query.has("snapshot") || query.has("documents")) && command === "repo_status") return { ...clone(status), workdir: args.workspace };
+      if ((query.has("snapshot") || query.has("documents") || scriptsFixture) && command === "repo_status") return { ...clone(status), workdir: args.workspace };
+      if (scriptsFixture && command === "repo_list_running_scripts") return [...scriptRunRecords.values()].filter((run) =>
+        !args.workspace || run.workspace === args.workspace
+      );
+      if (scriptsFixture && command === "repo_stop_script") {
+        scriptRunRecords.delete(String(args.runId));
+        return null;
+      }
+      if (scriptsFixture && command === "repo_discover_scripts") {
+        return [{
+          key: "node:package.json",
+          ecosystem: "node",
+          source_label: "package.json",
+          source_file: "package.json",
+          cwd: ".",
+          scripts: [{
+            id: "node:.:package.json:dev",
+            name: "dev",
+            ecosystem: "node",
+            source_label: "package.json",
+            source_file: "package.json",
+            cwd: ".",
+            program: "pnpm",
+            args: ["dev"],
+            display_command: "pnpm dev",
+            is_long_running: true,
+          }],
+        }];
+      }
       if (command === "workspace_activate") return {
         workdir: path, repository_id: "/fixture/repo/.git", branch: status.branch, detached: status.detached,
         summary: { path, name: "repo", original_name: "repo", project_name: "repo", branch: status.branch, detached: status.detached, is_active: true, has_changes: null },
       };
-
+      if (scriptsFixture && (command === "workspace_switch" || command === "workspace_open")) {
+        const target = command === "workspace_switch" ? String(args.path) : path;
+        return { ...clone(status), workdir: target };
+      }
       if (
         ["workspace_open", "workspace_switch", "repo_status"].includes(command)
       )
@@ -135,7 +168,7 @@ Object.assign(window, {
             is_active: true,
             has_changes: status.staged.length + status.unstaged.length > 0,
           },
-          ...((query.has("snapshot") || query.has("documents")) && query.has("two-workspaces") ? [{ path: otherPath, name: "other", branch: status.branch, detached: false, is_active: false, has_changes: false }] : []),
+          ...((query.has("snapshot") || query.has("documents") || scriptsFixture) && query.has("two-workspaces") ? [{ path: otherPath, name: "other", branch: status.branch, detached: false, is_active: false, has_changes: false }] : []),
         ];
       if (command === "repo_remotes") return clone(remotes);
       if (command === "repo_remote_options") return {

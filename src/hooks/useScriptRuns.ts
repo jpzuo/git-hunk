@@ -6,6 +6,7 @@ import type {
   ScriptOutputEvent,
   ScriptExitEvent,
 } from "../types";
+import { sameWorkspace, workspaceIdentity } from "../utils/workspaceIdentity";
 import { useTauriEvent } from "./useTauriEvent";
 
 const MAX_SCRIPT_LOG_LINES = 4000;
@@ -49,18 +50,81 @@ function appendScriptChunkToRecord(
   };
 }
 
+function stubScript(runId: string): ScriptItem {
+  return {
+    id: runId,
+    name: runId,
+    ecosystem: "make",
+    source_label: "",
+    source_file: "",
+    cwd: ".",
+    program: "",
+    args: [],
+    display_command: "",
+    is_long_running: false,
+  };
+}
+
 export function useScriptRuns(
   api: RepositoryApi,
   handleError: (error: unknown) => void,
   onRunStarted: () => void,
 ) {
   const [scriptRuns, setScriptRuns] = useState<ScriptRunRecord[]>([]);
-  const [activeRunId, setActiveRunId] = useState<string | null>(null);
+  const [activeByWorkspace, setActiveByWorkspace] = useState<Record<string, string | null>>({});
   const scriptLineSeqRef = useRef(0);
+  const closedRunIds = useRef(new Set<string>());
+
+  const runsForWorkspace = useCallback(
+    (workspace: string | null | undefined) =>
+      workspace
+        ? scriptRuns.filter((run) => run.workspace && sameWorkspace(run.workspace, workspace))
+        : [],
+    [scriptRuns],
+  );
+
+  const pickAdjacentRun = useCallback(
+    (prev: ScriptRunRecord[], removedIndex: number, removeId: string) => {
+      const target = prev[removedIndex];
+      const workspace = target?.workspace ?? "";
+      const siblings = prev.filter(
+        (run) =>
+          run.run_id !== removeId &&
+          run.workspace &&
+          sameWorkspace(run.workspace, workspace),
+      );
+      return siblings[removedIndex] ?? siblings[removedIndex - 1] ?? null;
+    },
+    [],
+  );
+
+  const closeRunRecord = useCallback(
+    (runId: string) => {
+      closedRunIds.current.add(runId);
+      setScriptRuns((prev) => {
+        const idx = prev.findIndex((r) => r.run_id === runId);
+        if (idx === -1) return prev;
+        const target = prev[idx];
+        const next = prev.filter((r) => r.run_id !== runId);
+        if (target?.workspace) {
+          const key = workspaceIdentity(target.workspace);
+          const pick = pickAdjacentRun(prev, idx, runId);
+          setActiveByWorkspace((current) => {
+            if (current[key] !== runId) return current;
+            return { ...current, [key]: pick?.run_id ?? null };
+          });
+        }
+        return next;
+      });
+    },
+    [pickAdjacentRun],
+  );
+
   const handleRunScript = useCallback(
     async (script: ScriptItem) => {
       try {
         const session = await api.runScript(script);
+        closedRunIds.current.delete(session.run_id);
         setScriptRuns((prev) => {
           const existing = prev.find((r) => r.run_id === session.run_id);
           if (existing) {
@@ -95,7 +159,10 @@ export function useScriptRuns(
           };
           return [...prev, created];
         });
-        setActiveRunId(session.run_id);
+        if (session.workspace) {
+          const key = workspaceIdentity(session.workspace);
+          setActiveByWorkspace((prev) => ({ ...prev, [key]: session.run_id }));
+        }
         onRunStarted();
       } catch (e) {
         handleError(e);
@@ -104,15 +171,38 @@ export function useScriptRuns(
     [api, handleError, onRunStarted],
   );
 
+  const setActiveRunForWorkspace = useCallback(
+    (workspace: string | null | undefined, runId: string | null) => {
+      if (!workspace) return;
+      const key = workspaceIdentity(workspace);
+      setActiveByWorkspace((prev) => ({ ...prev, [key]: runId }));
+    },
+    [],
+  );
+
+  const activeRunForWorkspace = useCallback(
+    (workspace: string | null | undefined) => {
+      if (!workspace) return null;
+      const key = workspaceIdentity(workspace);
+      const selected = activeByWorkspace[key] ?? null;
+      if (!selected) return null;
+      const run = scriptRuns.find((item) => item.run_id === selected);
+      if (!run || !run.workspace || !sameWorkspace(run.workspace, workspace)) return null;
+      return run.run_id;
+    },
+    [activeByWorkspace, scriptRuns],
+  );
+
   const handleStopRun = useCallback(
     async (runId: string) => {
       try {
         await api.stopScript(runId);
+        closeRunRecord(runId);
       } catch (e) {
         handleError(e);
       }
     },
-    [api, handleError],
+    [api, closeRunRecord, handleError],
   );
 
   const handleRestartScript = useCallback(
@@ -121,10 +211,11 @@ export function useScriptRuns(
         try {
           await api.stopScript(prevRunId);
         } catch {}
+        closeRunRecord(prevRunId);
       }
       await handleRunScript(script);
     },
-    [api, handleRunScript],
+    [api, closeRunRecord, handleRunScript],
   );
 
   const handleClearScriptLogs = useCallback((runId: string) => {
@@ -137,26 +228,18 @@ export function useScriptRuns(
 
   const handleCloseScriptRunTab = useCallback(
     (runId: string) => {
-      setScriptRuns((prev) => {
-        const target = prev.find((r) => r.run_id === runId);
-        if (target?.status === "running") {
-          void api.stopScript(runId).catch(() => {});
-        }
-        const idx = prev.findIndex((r) => r.run_id === runId);
-        const next = prev.filter((r) => r.run_id !== runId);
-        setActiveRunId((cur) => {
-          if (cur !== runId) return cur;
-          const pick = next[idx] ?? next[idx - 1] ?? null;
-          return pick ? pick.run_id : null;
-        });
-        return next;
-      });
+      const target = scriptRuns.find((r) => r.run_id === runId);
+      if (target?.status === "running") {
+        void api.stopScript(runId).catch(() => {});
+      }
+      closeRunRecord(runId);
     },
-    [api],
+    [api, closeRunRecord, scriptRuns],
   );
 
   useTauriEvent<ScriptOutputEvent>("script://output", (event) => {
     const { run_id, stream, chunk, workspace } = event.payload;
+    if (closedRunIds.current.has(run_id)) return;
     const safeStream = stream === "stderr" ? "stderr" : "stdout";
     setScriptRuns((prev) => {
       const idx = prev.findIndex((r) => r.run_id === run_id);
@@ -167,18 +250,7 @@ export function useScriptRuns(
             run_id,
             workspace: workspace ?? "",
             workdir: "",
-            script: {
-              id: run_id,
-              name: run_id,
-              ecosystem: "make",
-              source_label: "",
-              source_file: "",
-              cwd: ".",
-              program: "",
-              args: [],
-              display_command: "",
-              is_long_running: false,
-            },
+            script: stubScript(run_id),
             status: "running",
             exit_code: null,
             started_at: Math.floor(Date.now() / 1000),
@@ -200,6 +272,7 @@ export function useScriptRuns(
   });
   useTauriEvent<ScriptExitEvent>("script://exit", (event) => {
     const { run_id, workspace, exit_code, success, stopped_by_user } = event.payload;
+    if (closedRunIds.current.has(run_id)) return;
     setScriptRuns((prev) => {
       const nextStatus = stopped_by_user
         ? "stopped"
@@ -244,18 +317,7 @@ export function useScriptRuns(
             run_id,
             workspace: workspace ?? "",
             workdir: "",
-            script: {
-              id: run_id,
-              name: run_id,
-              ecosystem: "make",
-              source_label: "",
-              source_file: "",
-              cwd: ".",
-              program: "",
-              args: [],
-              display_command: "",
-              is_long_running: false,
-            },
+            script: stubScript(run_id),
             status: nextStatus,
             exit_code,
             started_at: Math.floor(Date.now() / 1000),
@@ -267,10 +329,12 @@ export function useScriptRuns(
       return prev.map((r) => (r.run_id === run_id ? finishRecord(r) : r));
     });
   });
+
   return {
     scriptRuns,
-    activeRunId,
-    setActiveRunId,
+    runsForWorkspace,
+    activeRunForWorkspace,
+    setActiveRunForWorkspace,
     handleRunScript,
     handleStopRun,
     handleRestartScript,
