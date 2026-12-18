@@ -130,7 +130,7 @@ test("real quit checks all drafts and cancellation never invokes the quit comman
 test("update install is cancelled before the backend receives an install request", async ({page}) => {
   await openFile(page); await replace(page, "update draft");
   await page.getByRole("button", {name: "命令面板 Ctrl+Shift+P", exact: true}).click();
-  await page.getByPlaceholder("搜索操作，例如：合并分支、拉取、提交…").fill("app.showAbout"); await page.keyboard.press("Enter");
+  await page.getByPlaceholder("搜索操作…").fill("app.showAbout"); await page.keyboard.press("Enter");
   await page.getByRole("button", {name: "检查更新", exact: true}).click();
   await page.getByRole("dialog").getByRole("button", {name: "下载并安装", exact: true}).click();
   const question = page.getByRole("dialog", {name: "安装更新前保存所有工作区的修改？", exact: true});

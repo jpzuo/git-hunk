@@ -357,7 +357,7 @@ describe("push and publish", () => {
     expect(failure.actions?.map((action) => action.label)).toContain("打开仓库管理");
   });
 
-  it("offers a fetch-then-retry instead of forcing when a push is rejected", async () => {
+  it("retries only the normal push when a push is rejected, without escalating to sync", async () => {
     const api = makeApi();
     api.applyPush.mockResolvedValue({
       outcome: "rejected",
@@ -370,9 +370,15 @@ describe("push and publish", () => {
       await actions.push();
     });
     const failure = calls.find((call) => call.kind === "error")!;
-    expect(failure.actions?.map((action) => action.label)).toContain("拉取后重试");
+    const retry = failure.actions?.find((action) => action.label === "重试");
+    expect(retry).toBeDefined();
+    expect(failure.actions?.map((action) => action.label)).not.toContain("拉取后重试");
     expect(api.preparePush).toHaveBeenCalledTimes(1);
     expect(api.preparePush.mock.calls[0][2]).toBe("normal");
+    await act(async () => { await (retry as unknown as { run: () => Promise<void> }).run(); });
+    expect(api.sync).not.toHaveBeenCalled();
+    expect(api.preparePush).toHaveBeenCalledTimes(2);
+    expect(api.applyPush).toHaveBeenCalledTimes(2);
   });
 });
 

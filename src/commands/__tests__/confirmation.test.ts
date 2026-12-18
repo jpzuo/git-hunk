@@ -55,14 +55,50 @@ describe("destructive command confirmation", () => {
     const run = vi.fn();
     const registry = new CommandRegistry();
     registry.register({
+      id: "git.cleanAll",
+      aliases: ["legacy.cleanAll"],
+      title: "Clean",
+      category: "Git",
+      run,
+    });
+    await registry.execute("legacy.cleanAll", { repoPath: "/repo" } as CommandContext);
+    expect(confirm).toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
+  });
+});
+
+describe("reversible commands run without a confirmation dialog", () => {
+  it.each([
+    "git.undoCommit",
+    "git.abortOperation",
+    "git.mergeAbort",
+    "git.rebaseAbort",
+    "git.cherryPickAbort",
+    "git.commitAmend",
+    "git.commitAllAmend",
+  ])("%s executes directly and leaves the next step to the result", async (id) => {
+    confirm.mockClear();
+    const run = vi.fn();
+    const registry = new CommandRegistry();
+    registry.register({ id, title: id, category: "Git", run });
+    await registry.execute(id, { repoPath: "/repo" } as CommandContext);
+    expect(run).toHaveBeenCalledOnce();
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it("still confirms an amend alias through its primary id policy", async () => {
+    confirm.mockClear();
+    const run = vi.fn();
+    const registry = new CommandRegistry();
+    registry.register({
       id: "git.commitAmend",
-      aliases: ["legacy.amend"],
+      aliases: ["git.commitStagedAmend"],
       title: "Amend",
       category: "Git",
       run,
     });
-    await registry.execute("legacy.amend", { repoPath: "/repo" } as CommandContext);
-    expect(confirm).toHaveBeenCalled();
-    expect(run).not.toHaveBeenCalled();
+    await registry.execute("git.commitStagedAmend", { repoPath: "/repo" } as CommandContext);
+    expect(run).toHaveBeenCalledOnce();
+    expect(confirm).not.toHaveBeenCalled();
   });
 });

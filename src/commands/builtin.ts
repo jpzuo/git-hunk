@@ -52,7 +52,7 @@ export function buildCommands(): Command[] {
     {
       id: "git.abortOperation", paletteGroup: "branches", title: "Git: Abort Current Operation (中止当前操作)", category: "Git",
       keywords: ["abort", "中止操作"], enabled: requireRepo,
-      run: async ctx => { const api = createApi(ctx.repoPath); await api.abortOperation(); await ctx.refresh(); await ctx.reloadHistory(); },
+      run: async ctx => { const api = createApi(ctx.repoPath); await api.abortOperation(); await ctx.refresh(); await ctx.reloadHistory(); const text = "已中止当前 Git 操作并恢复状态"; if (ctx.notify) ctx.notify({ kind: "info", text, source: ctx.repoPath, actions: [{ label: "查看变更", run: () => ctx.showView("changes") }] }); else ctx.showToast?.("info", text); },
     },
     // -------------------------------------------------------------------------
     // 1. Git: 提交 (Commit)
@@ -62,8 +62,14 @@ export function buildCommands(): Command[] {
       aliases: ["git.commitStaged"],
       title: "Git: Commit Staged (提交已暂存)",
       category: "Git",
-      keywords: ["commit", "ci", "提交", "提交已暂存", "commit staged", "提交暂存", "提交暂存区", "Git: Commit (提交)"],
+      keywords: ["commit", "ci", "提交", "提交已暂存", "commit staged", "提交暂存", "提交暂存区", "Git: Commit (提交)", "amend", "commit amend", "修改上一次提交", "重写提交", "commit staged amend", "修改已暂存提交", "暂存amend", "commit all", "全部提交", "暂存并提交", "提交所有", "commit all amend", "全部修改提交", "全部amend"],
+      detail: ctx => {
+        const staged = ctx.status?.staged.length ?? 0;
+        const total = staged + (ctx.status?.unstaged.length ?? 0) + (ctx.status?.untracked.length ?? 0);
+        return `已暂存 ${staged} 个 · 全部更改 ${total} 个 · 面板内可切换范围与 Amend`;
+      },
       enabled: requireRepo,
+      paletteLayer: true,
       run: async (ctx) => {
         const api = createApi(ctx.repoPath);
         const msg = ctx.getCommitMessage().trim();
@@ -88,6 +94,8 @@ export function buildCommands(): Command[] {
       category: "Git",
       keywords: ["amend", "commit amend", "修改上一次提交", "重写提交", "commit staged amend", "修改已暂存提交", "暂存amend"],
       enabled: requireRepo,
+      hiddenInPalette: true,
+      paletteLayer: true,
       run: async (ctx) => {
         const api = createApi(ctx.repoPath);
         const msg = ctx.getCommitMessage().trim();
@@ -111,6 +119,8 @@ export function buildCommands(): Command[] {
       category: "Git",
       keywords: ["commit all", "全部提交", "暂存并提交", "提交所有"],
       enabled: requireChanges,
+      hiddenInPalette: true,
+      paletteLayer: true,
       run: async (ctx) => {
         const api = createApi(ctx.repoPath);
         const msg = ctx.getCommitMessage().trim();
@@ -136,6 +146,8 @@ export function buildCommands(): Command[] {
       category: "Git",
       keywords: ["commit all amend", "全部修改提交", "全部amend"],
       enabled: requireRepo,
+      hiddenInPalette: true,
+      paletteLayer: true,
       run: async (ctx) => {
         const api = createApi(ctx.repoPath);
         const msg = ctx.getCommitMessage().trim();
@@ -174,10 +186,12 @@ export function buildCommands(): Command[] {
         await ctx.refresh();
         await ctx.reloadHistory();
         ctx.showView("changes");
-        ctx.showToast?.(
-          "info",
-          "已撤消上次提交 (保留所有代码并退回暂存区)",
-        );
+        const text = "已撤消上次提交 (保留所有代码并退回暂存区)";
+        if (ctx.notify) {
+          ctx.notify({ kind: "info", text, source: ctx.repoPath, actions: [{ label: "查看变更", run: () => ctx.showView("changes") }] });
+        } else {
+          ctx.showToast?.("info", text);
+        }
       },
     },
 
@@ -282,7 +296,9 @@ export function buildCommands(): Command[] {
         const res = await api.abortMerge();
         await ctx.refresh();
         await ctx.reloadHistory();
-        ctx.showToast?.("info", res.stdout.trim() || "已中止当前合并并恢复状态");
+        const text = res.stdout.trim() || "已中止当前合并并恢复状态";
+        if (ctx.notify) ctx.notify({ kind: "info", text, source: ctx.repoPath, actions: [{ label: "查看变更", run: () => ctx.showView("changes") }] });
+        else ctx.showToast?.("info", text);
       },
     },
     {
@@ -296,7 +312,9 @@ export function buildCommands(): Command[] {
         const res = await api.abortRebase();
         await ctx.refresh();
         await ctx.reloadHistory();
-        ctx.showToast?.("info", res.stdout.trim() || "已中止当前变基并恢复状态");
+        const text = res.stdout.trim() || "已中止当前变基并恢复状态";
+        if (ctx.notify) ctx.notify({ kind: "info", text, source: ctx.repoPath, actions: [{ label: "查看变更", run: () => ctx.showView("changes") }] });
+        else ctx.showToast?.("info", text);
       },
     },
     {
@@ -310,7 +328,9 @@ export function buildCommands(): Command[] {
         const res = await api.abortCherryPick();
         await ctx.refresh();
         await ctx.reloadHistory();
-        ctx.showToast?.("info", res.stdout.trim() || "已中止当前拣选并恢复状态");
+        const text = res.stdout.trim() || "已中止当前拣选并恢复状态";
+        if (ctx.notify) ctx.notify({ kind: "info", text, source: ctx.repoPath, actions: [{ label: "查看变更", run: () => ctx.showView("changes") }] });
+        else ctx.showToast?.("info", text);
       },
     },
 
@@ -330,45 +350,61 @@ export function buildCommands(): Command[] {
       id: "git.pull", paletteGroup: "remote",
       title: "Git: Pull (拉取)",
       category: "Git",
-      keywords: ["pull", "拉取", "更新", "git pull"],
-      detail: () => "按当前上游拉取并使用同步策略偏好整合",
+      keywords: ["pull", "拉取", "更新", "git pull", "pull rebase", "拉取变基", "变基拉取", "pull --rebase", "pull ff only", "仅快进拉取", "pull advanced", "拉取高级", "指定远端拉取", "选择来源分支"],
+      detail: ctx => ctx.status?.upstream
+        ? `${ctx.status.upstream} → ${ctx.status.branch ?? "当前分支"} · 可在面板内改选来源与策略`
+        : "面板内可选远端、来源分支与合并 / Rebase / 仅快进策略",
       enabled: requireRepo,
+      paletteLayer: true,
       run: ctx => ctx.pullChanges?.(),
     },
     {
       id: "git.pullRebase", paletteGroup: "remote", title: "Git: Pull (Rebase) (变基拉取)", category: "Git",
       keywords: ["pull rebase", "拉取变基", "变基拉取", "pull --rebase"],
       detail: () => "按当前上游拉取并变基整合",
+      hiddenInPalette: true,
+      paletteLayer: true,
       run: ctx => ctx.pullChanges?.("rebase"),
     },
     {
       id: "git.pullFastForward", paletteGroup: "remote", title: "Git: Pull (Fast Forward Only) (仅快进拉取)", category: "Git",
       keywords: ["pull ff only", "仅快进拉取"],
       detail: () => "仅当能快进时整合，分叉则停止",
+      hiddenInPalette: true,
+      paletteLayer: true,
       run: ctx => ctx.pullChanges?.("ff_only"),
     },
     {
       id: "git.push", paletteGroup: "remote", title: "Git: Push (推送)", category: "Git",
-      keywords: ["push", "推送", "上传代码", "git push"],
-      detail: () => "按当前上游推送；无上游时自动转发布",
+      keywords: ["push", "推送", "上传代码", "git push", "push force", "Git: Push (Force)", "强制推送", "force with lease", "git push -f", "push advanced", "推送高级", "指定远端推送", "新建远端分支"],
+      detail: ctx => ctx.status?.branch
+        ? `${ctx.status.branch} → ${ctx.status.upstream ?? "远端新分支"} · 可在面板内改选目标与更多选项`
+        : "面板内可选远端、目标分支与更多选项（含 force-with-lease 强推）",
+      paletteLayer: true,
       run: ctx => ctx.pushChanges?.(),
     },
     {
       id: "git.pushForce", paletteGroup: "remote", title: "Git: Push (Force with Lease) (强制推送，检查远端版本)", category: "Git",
       keywords: ["push force", "Git: Push (Force)", "强制推送", "force with lease", "git push -f"],
       detail: () => "核对远端当前版本后再确认覆盖",
+      hiddenInPalette: true,
+      paletteLayer: true,
       run: ctx => ctx.pushForce?.(),
     },
     {
       id: "git.pullAdvanced", paletteGroup: "remote", title: "Git: Pull (Advanced)… (指定远端与策略拉取…)", category: "Git",
       keywords: ["pull advanced", "拉取高级", "指定远端拉取", "选择来源分支"],
       detail: () => "需要指定远端、来源分支或先看预览时使用",
+      hiddenInPalette: true,
+      paletteLayer: true,
       run: ctx => ctx.openRemoteWorkflow?.("pull"),
     },
     {
       id: "git.pushAdvanced", paletteGroup: "remote", title: "Git: Push (Advanced)… (指定远端与目标分支推送…)", category: "Git",
       keywords: ["push advanced", "推送高级", "指定远端推送", "新建远端分支"],
       detail: () => "需要指定远端、目标分支或新建远端分支时使用",
+      hiddenInPalette: true,
+      paletteLayer: true,
       run: ctx => ctx.openRemoteWorkflow?.("push"),
     },
     {
@@ -415,8 +451,10 @@ export function buildCommands(): Command[] {
       id: "git.stash", paletteGroup: "stash",
       title: "Git: Stash (储藏已跟踪文件)",
       category: "Git",
-      keywords: ["stash", "储藏", "保存工作区", "git stash"],
+      keywords: ["stash", "储藏", "保存工作区", "git stash", "stash include untracked", "储藏包括未跟踪", "包含未跟踪", "stash -u", "stash keep index", "储藏保留暂存", "保留暂存区", "keep-index"],
+      detail: () => "面板内可选储藏说明、包含未跟踪文件与保留暂存区",
       enabled: requireChanges,
+      paletteLayer: true,
       run: async (ctx) => {
         const api = createApi(ctx.repoPath);
         await api.stashSave("stashed from command palette", false, false);
@@ -435,6 +473,8 @@ export function buildCommands(): Command[] {
         "stash -u",
       ],
       enabled: requireChanges,
+      hiddenInPalette: true,
+      paletteLayer: true,
       run: async (ctx) => {
         const api = createApi(ctx.repoPath);
         await api.stashSave("stashed from command palette", true, false);
@@ -448,6 +488,8 @@ export function buildCommands(): Command[] {
       category: "Git",
       keywords: ["stash keep index", "储藏保留暂存", "保留暂存区", "keep-index"],
       enabled: requireChanges,
+      hiddenInPalette: true,
+      paletteLayer: true,
       run: async (ctx) => {
         const api = createApi(ctx.repoPath);
         await api.stashSave("stashed from command palette", false, true);
@@ -462,6 +504,7 @@ export function buildCommands(): Command[] {
       category: "Git",
       keywords: ["stash pop", "弹出储藏", "恢复储藏", "应用并丢弃储藏", "stash pop latest", "弹出最新储藏", "恢复最新"],
       enabled: requireRepo,
+      hiddenInPalette: true,
       run: async (ctx) => {
         const api = createApi(ctx.repoPath);
         await api.stashPop(0);
@@ -476,6 +519,7 @@ export function buildCommands(): Command[] {
       keywords: ["stash apply latest", "应用最新储藏", "apply stash"],
       detail: () => "仅取最新的一条记录",
       enabled: requireRepo,
+      hiddenInPalette: true,
       run: async (ctx) => {
         const api = createApi(ctx.repoPath);
         await api.stashApply(0);
@@ -487,9 +531,10 @@ export function buildCommands(): Command[] {
       id: "git.stashApply", paletteGroup: "stash",
       title: "Git: Stash Apply… (应用指定储藏)",
       category: "Git",
-      keywords: ["stash apply", "应用储藏", "选择储藏", "apply stash record"],
-      detail: () => "在 Stash 列表中选择一条记录应用",
+      keywords: ["stash apply", "应用储藏", "选择储藏", "apply stash record", "stash pop", "弹出储藏", "恢复储藏", "stash pop latest", "应用最新储藏", "apply stash"],
+      detail: ctx => ctx.stashCount != null ? `${ctx.stashCount} 条储藏记录可选` : "在面板内选择储藏记录",
       enabled: requireRepo,
+      paletteLayer: true,
       run: async (ctx) => {
         if (!ctx.requestPick) {
           ctx.showToast?.("error", "当前无法打开选择器");
@@ -526,8 +571,9 @@ export function buildCommands(): Command[] {
       title: "Git: Stash Drop… (删除指定储藏)",
       category: "Git",
       keywords: ["stash drop", "删除储藏", "删除储藏记录", "drop stash record"],
-      detail: () => "在 Stash 列表中选择一条记录删除",
+      detail: () => "在面板内选择储藏记录并确认删除；不可恢复",
       enabled: requireRepo,
+      paletteLayer: true,
       run: async (ctx) => {
         if (!ctx.requestPick) {
           ctx.showToast?.("error", "当前无法打开选择器");
@@ -554,6 +600,14 @@ export function buildCommands(): Command[] {
           ctx.showToast?.("error", "储藏记录序号无效");
           return;
         }
+        const target = stashes.find(stash => stash.index === index);
+        if (ctx.confirm && !await ctx.confirm({
+          title: "删除这条储藏？",
+          workspace: ctx.repoPath ?? "",
+          paths: [`${target?.name ?? `stash@{${index}}`}: ${target?.message ?? ""}`],
+          detail: "将永久删除该储藏记录，无法通过 Git 恢复。",
+          itemLabel: "储藏记录",
+        })) return;
         const result = await api.stashDrop(index);
         await ctx.refresh();
         ctx.showToast?.("info", result.stdout.trim() || `已丢弃 stash@{${index}}`);
@@ -863,7 +917,9 @@ export function buildCommands(): Command[] {
       title: "Git: Manage Branches... (切换、创建、重命名或删除分支…)",
       category: "Git",
       keywords: ["branches", "分支管理", "分支列表"],
+      detail: ctx => ctx.status?.branch ? `当前分支 ${ctx.status.branch}` : undefined,
       enabled: requireRepo,
+      paletteLayer: true,
       run: (ctx) => {
         ctx.openBranchQuickPick?.("manage");
       },
@@ -879,6 +935,8 @@ export function buildCommands(): Command[] {
         keywords: ["delete branch", "删除分支", "移除分支"] },
     ] as const).map(({ id, mode, title, keywords }): Command => ({
       id, title, category: "Git", paletteGroup: "branches", keywords: [...keywords], enabled: requireRepo,
+      detail: ctx => ctx.status?.branch ? `当前分支 ${ctx.status.branch}` : undefined,
+      paletteLayer: true,
       run: ctx => ctx.openBranchQuickPick?.(mode),
     })),
     {

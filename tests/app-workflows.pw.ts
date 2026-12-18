@@ -20,7 +20,7 @@ async function calls(page: Page, command: string) {
 
 async function paletteCommand(page: Page, id: string) {
   await page.getByRole("button", { name: "命令面板 Ctrl+Shift+P", exact: true }).click();
-  await page.getByPlaceholder("搜索操作，例如：合并分支、拉取、提交…").fill(id);
+  await page.getByPlaceholder("搜索操作…").fill(id);
 }
 
 test("commit statistics uses the history scope and inclusive local dates", async ({ page }) => {
@@ -171,7 +171,7 @@ test("a deliberately different-name upstream does not require republication", as
   // 需要指定远端/目标分支的场景仍走高级表单。
   await paletteCommand(page, "git.pushAdvanced");
   await page.locator('[id="command-option-git.pushAdvanced"]').click();
-  const dialog = page.getByRole("dialog", { name: "Push 推送", exact: true });
+  const dialog = page.getByRole("group", { name: "Push 推送", exact: true });
   await expect(dialog.getByLabel("目标分支", { exact: true })).toHaveValue("main");
   await expect(dialog.getByLabel("推送成功后设置上游")).not.toBeChecked();
 });
@@ -222,18 +222,23 @@ test("the command palette commits the visible message and clears it after succes
   await input.fill("commit from palette");
   await page.getByRole("button", { name: "命令面板 Ctrl+Shift+P", exact: true }).click();
   await page
-    .getByPlaceholder("搜索操作，例如：合并分支、拉取、提交…")
+    .getByPlaceholder("搜索操作…")
     .fill("Git: Commit Staged");
   await page
     .getByText("提交已暂存", { exact: true })
     .click();
+  const layer = page.locator('[data-palette-action="git.commit"]');
+  const layerInput = layer.getByPlaceholder("消息 (Ctrl+Enter 提交)");
+  await expect(layerInput).toHaveValue("commit from palette");
+  await layerInput.press("Control+Enter");
   await expect
     .poll(async () => (await calls(page, "repo_commit")).length)
     .toBe(1);
   expect((await calls(page, "repo_commit"))[0].args.message).toContain(
     "commit from palette",
   );
-  await expect(input).toHaveValue("");
+  await expect(page.locator("[data-palette-result='success']")).toContainText("已提交");
+  await expect(page.getByPlaceholder("消息 (Ctrl+Enter 提交)")).toHaveValue("");
 });
 
 for (const { id, title, command, options } of [
@@ -253,8 +258,12 @@ for (const { id, title, command, options } of [
   test(`the palette executes ${id} with its displayed scope`, async ({ page }) => {
     await openChanges(page, "?changed&multiple");
     await page.getByRole("button", { name: "命令面板 Ctrl+Shift+P", exact: true }).click();
-    await page.getByPlaceholder("搜索操作，例如：合并分支、拉取、提交…").fill(id);
+    await page.getByPlaceholder("搜索操作…").fill(id);
     await page.getByText(title.match(/[（(]([^()（）]*[一-龥][^()（）]*)[)）]$/)?.[1] ?? title, { exact: true }).click();
+    if (id.startsWith("git.stash")) {
+      const layer = page.locator('[data-palette-action="' + id + '"]');
+      await layer.locator('button[type="submit"]').click();
+    }
     await expect.poll(async () => (await calls(page, command)).length).toBe(1);
     expect((await calls(page, command))[0].args).toMatchObject({
       workspace: "/fixture/repo", ...options,
@@ -266,10 +275,12 @@ test("an old commit ID finds one primary command without staging other changes",
   await openChanges(page, "?staged&changed");
   await page.getByPlaceholder("消息 (Ctrl+Enter 提交)").fill("only staged");
   await page.getByRole("button", { name: "命令面板 Ctrl+Shift+P", exact: true }).click();
-  await page.getByPlaceholder("搜索操作，例如：合并分支、拉取、提交…").fill("git.commitStaged");
+  await page.getByPlaceholder("搜索操作…").fill("git.commitStaged");
   const primary = page.getByText("提交已暂存", { exact: true });
   await expect(primary).toHaveCount(1);
   await primary.click();
+  const layer = page.locator('[data-palette-action="git.commit"]');
+  await layer.getByPlaceholder("消息 (Ctrl+Enter 提交)").press("Control+Enter");
   await expect.poll(async () => (await calls(page, "repo_commit")).length).toBe(1);
   expect(await calls(page, "repo_stage_paths")).toHaveLength(0);
 });
@@ -277,9 +288,9 @@ test("an old commit ID finds one primary command without staging other changes",
 test("a failed publication stays retryable, while unborn, detached and remote-less branches cannot publish", async ({ page }) => {
   await openChanges(page, "?push-error");
   await page.getByRole("button", { name: "发布分支", exact: true }).click();
-  // 远端拒绝发布时提供拉取后重试，不自动强推。
+  // 远端拒绝发布时只提供重试，不自动强推或隐式转成同步。
   await expect(page.getByText(/发布分支失败/)).toBeVisible();
-  await expect(page.getByRole("button", { name: "拉取后重试", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "重试", exact: true })).toBeVisible();
 
   await openChanges(page, "?unborn");
   await expect(page.getByRole("button", { name: "发布分支", exact: true })).toBeDisabled();
@@ -298,20 +309,30 @@ test("declining a destructive command from the palette leaves Git unchanged", as
   await openChanges(page, "?changed&decline");
   await page.getByRole("button", { name: "命令面板 Ctrl+Shift+P", exact: true }).click();
   await page
-    .getByPlaceholder("搜索操作，例如：合并分支、拉取、提交…")
+    .getByPlaceholder("搜索操作…")
     .fill("Discard All Changes");
   await page.keyboard.press("Enter");
-  await expect
-    .poll(async () => (await calls(page, "plugin:dialog|message")).length)
-    .toBe(1);
+  const confirm = page.locator("[data-palette-confirm]");
+  await expect(confirm).toBeVisible();
+  await expect(confirm).toContainText("file.ts");
+  await expect(confirm).toContainText("丢弃");
+  // 默认焦点在取消，Esc 只取消确认，不执行也不关闭面板。
+  await page.keyboard.press("Escape");
   expect(await calls(page, "repo_discard_all_changes")).toHaveLength(0);
+  expect(await calls(page, "plugin:dialog|message")).toHaveLength(0);
+  await expect(page.getByRole("dialog", { name: "命令面板", exact: true })).toBeVisible();
+
+  await page.getByRole("option", { name: /放弃所有更改/ }).click();
+  await page.locator("[data-palette-confirm]").getByRole("button", { name: "确认执行", exact: true }).click();
+  await expect.poll(async () => (await calls(page, "repo_discard_all_changes")).length).toBe(1);
+  expect(await calls(page, "plugin:dialog|message")).toHaveLength(0);
 });
 
 
 test("the palette explains an empty index and blocks commit by keyboard", async ({ page }) => {
   await openChanges(page);
   await page.getByRole("button", { name: "命令面板 Ctrl+Shift+P", exact: true }).click();
-  await page.getByPlaceholder("搜索操作，例如：合并分支、拉取、提交…").fill("git.commitStaged");
+  await page.getByPlaceholder("搜索操作…").fill("git.commitStaged");
   const command = page.locator('[id="command-option-git.commit"]');
   await expect(command).toBeDisabled();
   await expect(command).toContainText("暂存区为空");
@@ -326,7 +347,7 @@ test("the palette explains an empty index and blocks commit by keyboard", async 
 test("the palette explains missing Stash records and running tasks", async ({ page }) => {
   await openChanges(page);
   await page.getByRole("button", { name: "命令面板 Ctrl+Shift+P", exact: true }).click();
-  const input = page.getByPlaceholder("搜索操作，例如：合并分支、拉取、提交…");
+  const input = page.getByPlaceholder("搜索操作…");
   await input.fill("git.stashPop");
   const pop = page.getByRole("option", { name: /弹出最新储藏/ });
   await expect(pop).toBeDisabled();
@@ -345,7 +366,7 @@ test("the palette blocks continue until merge conflicts are staged", async ({ pa
     state.unstaged[0].status = "conflicted";
   });
   await page.getByRole("button", { name: "命令面板 Ctrl+Shift+P", exact: true }).click();
-  await page.getByPlaceholder("搜索操作，例如：合并分支、拉取、提交…").fill("git.continueOperation");
+  await page.getByPlaceholder("搜索操作…").fill("git.continueOperation");
   const command = page.getByRole("option", { name: /继续合并/ });
   await expect(command).toBeDisabled();
   await expect(command).toContainText("请先解决并暂存所有冲突文件");

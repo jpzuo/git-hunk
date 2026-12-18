@@ -42,6 +42,13 @@ const remotes: RemoteInfo[] = query.has("no-remote")
         ? [{ name: "upstream", url: "/local/upstream.git", push_url: null }]
         : []),
     ];
+const stashFixture: Array<{ index: number; name: string; message: string; oid: string; timestamp: number }> =
+  query.has("stashed")
+    ? [
+        { index: 0, name: "stash@{0}", message: "wip latest", oid: "c".repeat(40), timestamp: 1700000000 },
+        { index: 1, name: "stash@{1}", message: "wip older", oid: "d".repeat(40), timestamp: 1699000000 },
+      ]
+    : [];
 const calls: Array<{ command: string; args: Record<string, unknown> }> = [];
 /** 资源管理器 fixture 的可变目录树：写操作会就地更新，读到的是最新状态。 */
 const explorerEntries: Array<{ name: string; path: string; is_dir: boolean; is_markdown: boolean; is_image: boolean; size: number }> = [
@@ -266,6 +273,44 @@ Object.assign(window, {
         status.has_head = true;
         return { oid: "commit1", short_oid: "commit1", summary: args.message };
       }
+      if (command === "repo_amend") {
+        if (query.has("commit-error")) throw new Error("blocked-by-hook");
+        status.staged = [];
+        status.has_head = true;
+        return { oid: "amend1", short_oid: "amend1", summary: args.message };
+      }
+      if (command === "repo_undo_commit") {
+        if (!status.staged.length) status.staged = [{ ...change, area: "staged" }];
+        return { success: true, stdout: "HEAD is now at commit0", stderr: "" };
+      }
+      if (command === "repo_discard_all_changes") {
+        status.staged = []; status.unstaged = []; status.untracked = [];
+        return { success: true, stdout: "", stderr: "" };
+      }
+      if (command === "repo_stash_save") {
+        stashFixture.unshift({ index: 0, name: "stash@{0}", message: String(args.message ?? ""), oid: "c".repeat(40), timestamp: 1700000000 });
+        stashFixture.forEach((item, i) => { item.index = i; item.name = `stash@{${i}}`; });
+        status.staged = []; status.unstaged = []; status.untracked = [];
+        return { success: true, stdout: "Saved working directory", stderr: "" };
+      }
+      if (command === "repo_stash_apply" || command === "repo_stash_pop" || command === "repo_stash_drop") {
+        if (query.has("stash-error")) throw new Error("stash failed");
+        if (command !== "repo_stash_apply") stashFixture.splice(Number(args.index), 1);
+        return { success: true, stdout: command === "repo_stash_pop" ? "Popped" : command === "repo_stash_drop" ? "Dropped" : "Applied", stderr: "" };
+      }
+      if (command === "repo_stash_clear") { stashFixture.length = 0; return { success: true, stdout: "", stderr: "" }; }
+      if (command === "repo_branch_checkout") { status.branch = String(args.name); return { success: true, stdout: `Switched to branch '${args.name}'`, stderr: "" }; }
+      if (command === "repo_branch_create" || command === "repo_branch_rename") return null;
+      if (command === "repo_branch_delete") return { success: true, stdout: `Deleted branch ${args.name}`, stderr: "" };
+      if (command === "repo_discard_paths" || command === "repo_discard_file") {
+        const paths = command === "repo_discard_paths" ? (args.paths as string[]) : [String(args.path)];
+        status.unstaged = status.unstaged.filter(file => !paths.includes(file.path));
+        return null;
+      }
+      if (command === "repo_abort_operation" || command === "repo_abort_merge" || command === "repo_abort_rebase" || command === "repo_abort_cherry_pick") {
+        status.operation = null;
+        return { success: true, stdout: "aborted", stderr: "" };
+      }
       if (command === "repo_workdir_file_pair" || (query.has("snapshot") && command === "repo_commit_file_pair"))
         return {
           path: String(args.path),
@@ -449,15 +494,15 @@ Object.assign(window, {
             ahead: 0,
             behind: 0,
           },
-          ...(query.has("merge") ? [
-            { name: "topic", is_head: false, is_remote: false, upstream: null, target_oid: "topic12345678", target_summary: "topic", ahead: 0, behind: 0 },
+          ...(query.has("merge") || query.has("branches") ? [
+            ...(status.branch !== "topic" ? [{ name: "topic", is_head: false, is_remote: false, upstream: null, target_oid: "topic12345678", target_summary: "topic", ahead: 0, behind: 0 }] : []),
             { name: "origin/topic", is_head: false, is_remote: true, upstream: null, target_oid: "topic12345678", target_summary: "remote topic", ahead: 0, behind: 0 },
           ] : []),
         ];
+      if (command === "repo_stashes") return clone(stashFixture);
       if (
         [
           "catalog_list",
-          "repo_stashes",
           "repo_tags",
           "repo_discover_scripts",
           "repo_read_dir",

@@ -83,7 +83,6 @@ function describeError(error: unknown): string {
   return raw.replace(/^(state error:\s*|git error:\s*)/i, "").trim();
 }
 
-const PUSH_REJECTED = /rejected|non-fast-forward|fetch first|\[remote rejected\]/i;
 const PAUSED_OUTCOMES = new Set(["conflicted", "rebase_paused", "needs_commit"]);
 
 export function useRemoteActions(deps: RemoteActionDeps): RemoteActionApi {
@@ -155,9 +154,8 @@ export function useRemoteActions(deps: RemoteActionDeps): RemoteActionApi {
             }
           },
         });
-      } else if (PUSH_REJECTED.test(message) && retry.current.sync) {
-        actions.push({ label: "拉取后重试", run: () => retry.current.sync!() });
       } else if (onRetry) {
+        // 普通 Push 被拒时只重试 Push，不隐式升级成 Sync / 强推。
         actions.push({ label: "重试", run: onRetry });
       }
       if (!deps.onResolveConflicts && deps.onOpenCatalog && /remote|远端/i.test(message)) {
@@ -355,7 +353,7 @@ export function useRemoteActions(deps: RemoteActionDeps): RemoteActionApi {
             detail: summarize(result.stdout),
           });
         } catch (error) {
-          await reportFailure(handle, "推送", error, () => retry.current.sync!());
+          await reportFailure(handle, "推送", error, () => retry.current.push!());
         }
       }),
     [afterSuccess, api, branch, deps, guard, notify, reportFailure, workdir],

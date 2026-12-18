@@ -14,7 +14,7 @@ async function calls(page: Page, command: string) {
 
 async function runCommand(page: Page, id: string) {
   await page.getByRole("button", { name: "命令面板 Ctrl+Shift+P", exact: true }).click();
-  await page.getByPlaceholder("搜索操作，例如：合并分支、拉取、提交…").fill(id);
+  await page.getByPlaceholder("搜索操作…").fill(id);
   await page.locator('[id="command-option-' + id + '"]').click();
 }
 
@@ -52,11 +52,11 @@ test("the advanced pull form still supports an explicit remote, source and strat
   await page.goto("/tests/fixtures/app.html?published");
   await runCommand(page, "git.pullAdvanced");
 
-  const pull = page.getByRole("dialog", { name: "Pull 拉取", exact: true });
+  const pull = page.getByRole("group", { name: "Pull 拉取", exact: true });
   await expect(pull).toBeVisible();
   await pull.getByLabel("远端", { exact: true }).selectOption("origin");
   await pull.getByLabel("来源分支", { exact: true }).fill("main");
-  await pull.getByRole("button", { name: "获取并预览", exact: true }).click();
+  await pull.getByRole("button", { name: "先预览", exact: true }).click();
   await expect(pull.getByText("将 origin/main 拉入 feature/publish", { exact: true })).toBeVisible();
   await pull.getByLabel("整合策略", { exact: true }).selectOption("rebase");
   await pull.getByRole("button", { name: "确认整合", exact: true }).click();
@@ -65,19 +65,74 @@ test("the advanced pull form still supports an explicit remote, source and strat
   await pull.getByRole("button", { name: "完成", exact: true }).click();
 });
 
-test("a forced push shows the remote version before overwriting", async ({ page }) => {
+test("a safe pull runs prepare and integration in one action without a preview step", async ({
+  page,
+}) => {
+  await page.goto("/tests/fixtures/app.html?published");
+  await runCommand(page, "git.pullAdvanced");
+
+  const pull = page.getByRole("group", { name: "Pull 拉取", exact: true });
+  await expect(pull).toBeVisible();
+  await pull.getByLabel("远端", { exact: true }).selectOption("origin");
+  await pull.getByLabel("来源分支", { exact: true }).fill("main");
+  await pull.getByRole("button", { name: "拉取", exact: true }).click();
+
+  await expect(pull.getByText("Rebase 成功", { exact: true })).toBeVisible();
+  expect(await calls(page, "repo_pull_prepare")).toHaveLength(1);
+  expect(await calls(page, "repo_pull_apply")).toHaveLength(1);
+});
+
+test("a safe push runs prepare and push in one action without a preview step", async ({ page }) => {
+  await page.goto("/tests/fixtures/app.html?published");
+  await runCommand(page, "git.pushAdvanced");
+
+  const push = page.getByRole("group", { name: "Push 推送", exact: true });
+  await expect(push).toBeVisible();
+  await push.getByRole("button", { name: "推送", exact: true }).click();
+
+  await expect(push.getByText("远端推送已成功", { exact: true })).toBeVisible();
+  expect(await calls(page, "repo_push_prepare")).toHaveLength(1);
+  expect(await calls(page, "repo_push_apply")).toHaveLength(1);
+});
+
+test("an unsafe fast-forward pull stops at the plan so the strategy can be changed", async ({
+  page,
+}) => {
+  await page.goto("/tests/fixtures/app.html?published");
+  await runCommand(page, "git.pullAdvanced");
+
+  const pull = page.getByRole("group", { name: "Pull 拉取", exact: true });
+  await expect(pull).toBeVisible();
+  await pull.getByLabel("整合策略", { exact: true }).selectOption("ff_only");
+  await pull.getByRole("button", { name: "拉取", exact: true }).click();
+
+  await expect(pull.getByText("分支已分叉，请选择普通合并或 Rebase", { exact: true })).toBeVisible();
+  expect(await calls(page, "repo_pull_apply")).toHaveLength(0);
+  await pull.getByLabel("整合策略", { exact: true }).selectOption("merge");
+  await pull.getByRole("button", { name: "确认整合", exact: true }).click();
+  await expect(pull.getByText("Rebase 成功", { exact: true })).toBeVisible();
+  expect(await calls(page, "repo_pull_apply")).toHaveLength(1);
+});
+
+test("a forced push shows the remote version inside the panel before overwriting", async ({ page }) => {
   await page.goto("/tests/fixtures/app.html?published");
   await runCommand(page, "git.pushForce");
+
+  const push = page.getByRole("group", { name: "Push 强推（版本检查）", exact: true });
+  await expect(push).toBeVisible();
+  await push.getByRole("button", { name: "查询并预览", exact: true }).click();
+  await expect(push.getByText(/远端版本：remote12/)).toBeVisible();
+  expect(await calls(page, "repo_push_apply")).toHaveLength(0);
+  await push.getByRole("button", { name: "确认版本检查强推", exact: true }).click();
 
   await expect.poll(async () => (await calls(page, "repo_push_apply")).length).toBe(1);
   expect((await calls(page, "repo_push_prepare"))[0].args).toMatchObject({ mode: "force" });
   expect((await calls(page, "repo_push_apply"))[0].args).toMatchObject({
     plan: { mode: "force", remote_oid: "remote123456" },
   });
-  const confirm = await calls(page, "plugin:dialog|message");
-  expect(confirm).toHaveLength(1);
-  expect(String(confirm[0].args.message)).toContain("远端当前版本");
-  await expect(page.getByText(/已强制推送/)).toBeVisible();
+  // 强推确认在面板内完成，不再弹系统原生窗口。
+  expect(await calls(page, "plugin:dialog|message")).toHaveLength(0);
+  await expect(push.getByText("远端推送已成功", { exact: true })).toBeVisible();
 });
 
 test("a sync conflict stops before pushing and offers conflict resolution", async ({ page }) => {
@@ -117,4 +172,49 @@ test("several remotes ask which one to publish to and publish nothing on cancel"
   await picker.getByRole("button", { name: "upstream", exact: true }).click();
   await expect.poll(async () => (await calls(page, "repo_publish_branch")).length).toBe(1);
   expect((await calls(page, "repo_publish_branch"))[0].args).toMatchObject({ remote: "upstream" });
+});
+
+test("the main pull entry exposes strategies and runs prepare and apply in two interactions", async ({ page }) => {
+  await page.goto("/tests/fixtures/app.html?published");
+  await page.getByRole("button", { name: "命令面板 Ctrl+Shift+P", exact: true }).click();
+  await page.getByPlaceholder("搜索操作…").fill("git.pull");
+  await page.keyboard.press("Enter");
+  const pull = page.getByRole("group", { name: "Pull 拉取", exact: true });
+  await expect(pull).toBeVisible();
+  await expect(pull.getByLabel("整合策略", { exact: true })).toBeVisible();
+  const submit = pull.getByRole("button", { name: "拉取", exact: true });
+  await expect(submit).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => (await calls(page, "repo_pull_apply")).length).toBe(1);
+  expect(await calls(page, "repo_pull_prepare")).toHaveLength(1);
+  await expect(pull.getByText("Rebase 成功", { exact: true })).toBeVisible();
+});
+
+test("the main push entry runs prepare and apply in two interactions without a preview page", async ({ page }) => {
+  await page.goto("/tests/fixtures/app.html?published");
+  await page.getByRole("button", { name: "命令面板 Ctrl+Shift+P", exact: true }).click();
+  await page.getByPlaceholder("搜索操作…").fill("git.push");
+  await page.keyboard.press("Enter");
+  const push = page.getByRole("group", { name: "Push 推送", exact: true });
+  await expect(push).toBeVisible();
+  const submit = push.getByRole("button", { name: "推送", exact: true });
+  await expect(submit).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => (await calls(page, "repo_push_apply")).length).toBe(1);
+  expect(await calls(page, "repo_push_prepare")).toHaveLength(1);
+  await expect(push.getByText("远端推送已成功", { exact: true })).toBeVisible();
+});
+
+test("force push is an option inside the push entry, not a separate command row", async ({ page }) => {
+  await page.goto("/tests/fixtures/app.html?published");
+  await page.getByRole("button", { name: "命令面板 Ctrl+Shift+P", exact: true }).click();
+  await page.getByPlaceholder("搜索操作…").fill("强制推送");
+  const options = page.getByRole("listbox").getByRole("option");
+  await expect(options).toHaveCount(1);
+  await expect(options.first()).toContainText("推送");
+  await options.first().click();
+  const layer = page.locator('[data-palette-action="git.push"]');
+  await layer.getByText("更多选项", { exact: true }).click();
+  await layer.getByLabel("强制推送（force-with-lease）").check();
+  await expect(layer.getByRole("button", { name: "查询并预览", exact: true })).toBeVisible();
 });

@@ -93,18 +93,20 @@ describe("command identity and compatibility", () => {
   });
 
   it.each([
-    ["git.commitStaged", "git.commit", "commit staged", "commit"],
-    ["git.commitStagedAmend", "git.commitAmend", "修改已暂存提交", "amend"],
-    ["git.stashPopLatest", "git.stashPop", "stash pop latest", "stashPop"],
-  ] as const)("resolves, searches and executes old ID %s", async (alias, id, query, action) => {
+    ["git.commitStaged", "git.commit", "commit staged", "commit", "git.commit"],
+    ["git.commitStagedAmend", "git.commitAmend", "修改已暂存提交", "amend", "git.commit"],
+    ["git.stashPopLatest", "git.stashPop", "stash pop latest", "stashPop", "git.stashApply"],
+  ] as const)("resolves, searches and executes old ID %s", async (alias, id, query, action, queryTargetId) => {
     const { registry, ctx } = setup();
     const primary = registry.get(id);
     expect(registry.get(alias)).toBe(primary);
     expect(registry.all().some((cmd) => cmd.id === alias)).toBe(false);
-    for (const search of [alias, query]) {
+    const queryTarget = registry.get(queryTargetId)!;
+    for (const [search, target] of [[alias, primary], [query, queryTarget]] as const) {
       const matches = matchCommands(registry.all(), search, ctx);
-      expect(matches.some((match) => match.command === primary)).toBe(true);
-      expect(matches.filter((match) => match.command.id === id)).toHaveLength(1);
+      expect(matches.some((match) => match.command === target), search).toBe(true);
+      expect(matches.some((match) => match.command.id === alias)).toBe(false);
+      expect(matches.filter((match) => match.command.id === target!.id)).toHaveLength(1);
     }
     await registry.execute(alias, ctx);
     expect(api[action]).toHaveBeenCalledOnce();
@@ -233,7 +235,7 @@ describe("commit scope", () => {
 
 describe("Git command availability", () => {
   it.each([
-    ["git.commit", { staged: [] }, "暂存区为空"],
+    ["git.commit", { staged: [], unstaged: [], untracked: [] }, "暂存区为空"],
     ["git.unstageAll", { staged: [] }, "暂存区为空"],
     ["git.stageAll", { unstaged: [], untracked: [] }, "没有待暂存"],
     ["git.stageAllTracked", { unstaged: [] }, "已跟踪"],
@@ -300,6 +302,14 @@ describe("Git command availability", () => {
     ctx.status = { ...ctx.status!, operation };
     expect(registry.get("git.continueOperation")!.enabled!(ctx)).toBe(true);
     expect(registry.get("git.abortOperation")!.enabled!(ctx)).toBe(true);
+  });
+
+  it("lets the main commit entry open when only unstaged changes exist so all-changes stays reachable", () => {
+    const { registry, ctx } = setup();
+    ctx.status = { ...ctx.status!, staged: [] } as RepoStatus;
+    ctx.hasChanges = true;
+    expect(registry.get("git.commit")!.enabled!(ctx)).toBe(true);
+    expect(registry.get("git.commitAmend")!.enabled!(ctx)).toBe(true);
   });
 
   it("allows an empty-diff merge commit and a message-only amend", () => {
