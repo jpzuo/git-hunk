@@ -4,7 +4,7 @@ test("merge selects a source and executes directly from search and branch manage
   await page.goto("/tests/fixtures/app.html?merge");
   await expect(page.getByRole("button", { name: "工作区", exact: true })).toBeVisible();
   await page.keyboard.press("Control+Shift+P");
-  await page.getByPlaceholder("搜索操作，例如：合并分支、拉取、提交…").fill("git.mergeBranch");
+  await page.getByPlaceholder("搜索操作…").fill("git.mergeBranch");
   await page.getByRole("option", { name: /合并分支到当前分支/ }).click();
   const dialog = page.getByRole("dialog", { name: "合并分支到当前分支", exact: true });
   await expect(dialog.getByLabel("合并方式")).toHaveCount(0);

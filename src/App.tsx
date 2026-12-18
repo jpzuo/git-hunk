@@ -44,7 +44,7 @@ import { useRemoteActions, type RemoteActionApi } from "./hooks/useRemoteActions
 import { mergeWorkspaceLabels, pendingWorkspace, SESSION_LABELS } from "./utils/workspaceSession";
 import { isGitOperationRunning, subscribeGitOperations } from "./utils/gitOperationState";
 import { createApi, GitHunkError, type RepositoryApi } from "./api";
-import { confirmGitAction } from "./commands/confirmation";
+import { confirmGitAction, type ConfirmHandler } from "./commands/confirmation";
 import { ActionCancelledError, isCancelledAction } from "./utils/actionErrors";
 import { sameWorkspace } from "./utils/workspaceIdentity";
 import { requestFind } from "./utils/findBridge";
@@ -54,7 +54,20 @@ import { CommandRegistry } from "./commands/registry";
 import { buildCommands } from "./commands/builtin";
 import { useCommandKeybindings } from "./commands/keybindings";
 import { buildMenuEntries } from "./commands/menus";
-import { CommandPalette } from "./components/CommandPalette";
+import { CommandPalette, type ActionLayerApi } from "./components/CommandPalette";
+import {
+  PaletteBranchLayer,
+  PaletteCommitLayer,
+  PaletteFilePickerLayer,
+  PaletteRemoteLayer,
+  PaletteStashApplyLayer,
+  PaletteStashSaveLayer,
+  branchModeForCommand,
+  commitPresetForCommand,
+  fileActionForCommand,
+  remoteActionForCommand,
+  stashSaveDefaults,
+} from "./components/PaletteActionLayers";
 import { NotificationCenter } from "./components/NotificationCenter";
 import { GitOutputDialog } from "./components/GitOutputDialog";
 import { QuickPick } from "./components/QuickPick";
@@ -1930,13 +1943,21 @@ export default function App() {
 
   // ---------------- 命令注册 ----------------
 
-  const applyFileAction = useCallback(async (action: FileAction, files: GitFileTarget[]) => {
+  const applyFileAction = useCallback(async (action: FileAction, files: GitFileTarget[], confirm?: ConfirmHandler) => {
     const paths = files.map(file => file.path);
     if (action === "stage") await api.stagePaths(paths);
     else if (action === "unstage") await api.unstagePaths(paths);
     else {
-      if (!await confirmGitAction(repoPath!, "丢弃所选文件更改？", paths,
-        "将丢弃所选文件的未暂存修改，并删除所选未跟踪文件；已暂存内容保留。")) throw new ActionCancelledError();
+      const accepted = confirm
+        ? await confirm({
+            title: "丢弃所选文件更改？",
+            workspace: repoPath ?? "",
+            paths,
+            detail: "将丢弃所选文件的未暂存修改，并删除所选未跟踪文件；已暂存内容保留。",
+          })
+        : await confirmGitAction(repoPath!, "丢弃所选文件更改？", paths,
+          "将丢弃所选文件的未暂存修改，并删除所选未跟踪文件；已暂存内容保留。");
+      if (!accepted) throw new ActionCancelledError();
       const tracked = files.filter(file => file.area === "unstaged").map(file => file.path);
       const untracked = files.filter(file => file.area === "untracked").map(file => file.path);
       if (tracked.length) await api.discardPaths(tracked);
@@ -1945,9 +1966,14 @@ export default function App() {
     await reloadAfterStaging();
   }, [api, repoPath, reloadAfterStaging]);
 
-  const applyHunkAction = useCallback(async (action: FileAction, hunk: GitHunkTarget) => {
-    if (action === "discard" && !await confirmGitAction(repoPath!, "丢弃此变更块？", [hunk.path],
-      `仅丢弃当前显示的第 ${hunk.index + 1} 个变更块。此操作无法撤销。`)) throw new ActionCancelledError();
+  const applyHunkAction = useCallback(async (action: FileAction, hunk: GitHunkTarget, confirm?: ConfirmHandler) => {
+    if (action === "discard") {
+      const detail = `仅丢弃当前显示的第 ${hunk.index + 1} 个变更块。此操作无法撤销。`;
+      const accepted = confirm
+        ? await confirm({ title: "丢弃此变更块？", workspace: repoPath ?? "", paths: [hunk.path], detail })
+        : await confirmGitAction(repoPath!, "丢弃此变更块？", [hunk.path], detail);
+      if (!accepted) throw new ActionCancelledError();
+    }
     const actions = { stage: api.stageHunk, unstage: api.unstageHunk, discard: api.discardHunk };
     await actions[action](hunk.path, hunk.index, hunk.expectedVersion);
     setCurrentHunk(null);
@@ -2017,6 +2043,13 @@ export default function App() {
       findInFile: () => requestFind(),
       openGitOutput: () => setGitOutputOpen(true),
       requestPick,
+      confirm: request => confirmGitAction(
+        request.workspace ?? repoPath ?? "",
+        request.title,
+        request.paths ?? [],
+        request.detail ?? "此操作无法撤销。",
+        request.itemLabel ?? "文件",
+      ),
       notify: input => notify(input),
       openRemoteWorkflow,
       hasChanges,
@@ -2801,6 +2834,149 @@ export default function App() {
       run: onSync,
     };
   }, [needsPublish, onPull, onPush, onSync, status]);
+
+  // ---------------- 命令面板参数层接线 ----------------
+
+  const layerBranchAction = async (task: () => Promise<void>) => {
+    await task();
+    await reloadAfterBranchChange();
+  };
+  const layerCheckoutBranch = (name: string) => layerBranchAction(async () => { await api.checkoutBranch(name); });
+  const layerCreateBranch = (name: string, checkoutImmediately: boolean) => layerBranchAction(async () => {
+    await api.createBranch(name);
+    if (checkoutImmediately) await api.checkoutBranch(name);
+  });
+  const layerRenameBranch = (oldName: string, newName: string) => layerBranchAction(async () => { await api.renameBranch(oldName, newName); });
+  const layerDeleteBranch = (name: string, force: boolean, deleteRemote?: boolean) => layerBranchAction(async () => {
+    await api.deleteBranch(name, force, Boolean(deleteRemote));
+  });
+  const closePaletteTo = (view: "history" | "stash" | "changes") => {
+    setPaletteOpen(false);
+    if (view === "changes") setNav("changes");
+    else ctx.showView(view);
+  };
+  const renderPaletteAction = (commandId: string, layerApi: ActionLayerApi) => {
+    const branchMode = branchModeForCommand(commandId);
+    if (branchMode) return <PaletteBranchLayer
+      key={commandId}
+      api={layerApi}
+      mode={branchMode}
+      branches={branches}
+      currentBranch={status?.branch ?? null}
+      loading={branchesLoading}
+      refresh={loadBranches}
+      onCheckout={layerCheckoutBranch}
+      onCreateBranch={layerCreateBranch}
+      onCreateAndCheckout={name => layerCreateBranch(name, true)}
+      onRenameBranch={layerRenameBranch}
+      onDeleteBranch={layerDeleteBranch}
+      onMergeBranch={sourceRef => {
+        setPaletteOpen(false);
+        if (repoPath && status?.branch) setMergeDialog({ workspace: repoPath, client: api, targetBranch: status.branch, sourceRef });
+      }}
+      mergeDisabledReason={gitCommandAvailability("git.mergeBranch", ctx)}
+      onShowHistory={() => closePaletteTo("history")}
+    />;
+    if (commitPresetForCommand(commandId) && status) return <PaletteCommitLayer
+      key={commandId}
+      commandId={commandId}
+      api={layerApi}
+      status={status}
+      commitMessage={commitMessage}
+      onMessageChange={value => setCommitMessage(value)}
+      noVerify={noVerify}
+      onNoVerifyChange={setNoVerify}
+      runCommit={async ({ message, scope, amend, noVerify: skipVerify }) => {
+        if (!message.trim()) throw new Error("请输入提交信息");
+        // 写操作前重读状态：面板停留期间仓库可能已经变化。
+        const current = await api.status();
+        if (!api.isCurrent()) throw new ActionCancelledError();
+        if ([...current.staged, ...current.unstaged].some(file => file.status === "conflicted")) {
+          throw new Error("存在未解决的冲突文件，请先解决并暂存");
+        }
+        if (amend) {
+          if (current.has_head === false) throw new Error("仓库尚无提交，无法修改上次提交");
+          if (current.operation) throw new Error("当前 Git 操作尚未完成，请使用继续或中止操作");
+        } else {
+          if (current.operation && current.operation !== "merge") throw new Error("当前 Git 操作尚未完成，请使用继续或中止操作");
+          if (current.operation !== "merge") {
+            if (scope === "staged" && !current.staged.length) throw new Error("暂存区为空，请先暂存更改");
+            if (scope === "all" && !current.staged.length && !current.unstaged.length && !current.untracked.length) {
+              throw new Error("当前没有可提交的更改");
+            }
+          }
+        }
+        if (scope === "all") {
+          const paths = [...current.unstaged, ...current.untracked].map(file => file.path);
+          if (paths.length) await api.stagePaths(paths);
+        }
+        const result = amend
+          ? await api.amend(message, { noVerify: skipVerify })
+          : await api.commit(message, { noVerify: skipVerify });
+        setNoVerify(false);
+        setCommitMessage("");
+        await reloadAfterCommit();
+        return result;
+      }}
+      onShowHistory={() => closePaletteTo("history")}
+    />;
+    const fileAction = fileActionForCommand(commandId);
+    if (fileAction && status) return <PaletteFilePickerLayer
+      key={commandId}
+      action={fileAction}
+      api={layerApi}
+      files={fileActionCandidates(status, fileAction)}
+      onApply={(chosen, confirm) => applyFileAction(fileAction, chosen, confirm)}
+    />;
+    if (stashSaveDefaults(commandId)) return <PaletteStashSaveLayer
+      key={commandId}
+      commandId={commandId}
+      api={layerApi}
+      hasChanges={hasChanges}
+      onSave={async (message, includeUntracked, keepIndex) => {
+        if (!repoPath) return false;
+        try {
+          await api.stashSave(message, includeUntracked, keepIndex);
+          await reloadAfterStashChange();
+          return true;
+        } catch (error) {
+          handleError(error);
+          return false;
+        }
+      }}
+      onShowStashes={() => closePaletteTo("stash")}
+    />;
+    if (commandId === "git.stashApply" || commandId === "git.stashDrop") return <PaletteStashApplyLayer
+      key={commandId}
+      commandId={commandId}
+      api={layerApi}
+      stashes={stashes}
+      loading={stashesLoading}
+      refresh={loadStashes}
+      onAction={async (index, action) => {
+        if (action === "apply") await api.stashApply(index);
+        else if (action === "pop") await api.stashPop(index);
+        else await api.stashDrop(index);
+        await reloadAfterStashChange();
+      }}
+      onShowChanges={() => closePaletteTo("changes")}
+    />;
+    const remoteAction = remoteActionForCommand(commandId);
+    if (remoteAction && status?.workdir && status.branch) return <PaletteRemoteLayer
+      key={`${commandId}:${status.workdir}`}
+      api={layerApi}
+      action={remoteAction}
+      workspace={status.workdir}
+      targetBranch={status.branch}
+      client={api}
+      activeWorkspace={repoPath}
+      onUpdated={() => { void reloadAfterWrite().catch(handleError); }}
+      onResolve={() => { setPaletteOpen(false); setNav("changes"); void openConflictWorkspace(); }}
+      onShowChanges={() => closePaletteTo("changes")}
+      onOpenOrigin={async () => { await openWorkspace(status.workdir, true); setPaletteOpen(false); }}
+    />;
+    return null;
+  };
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#1f1f1f] text-[#cccccc]">
@@ -3964,6 +4140,7 @@ export default function App() {
         onClose={() => setPaletteOpen(false)}
         onError={(m) => showToast("error", m)}
         onInspectCommand={id => { if (status && id.startsWith("git.stash")) void ensureStashes(); }}
+        renderAction={renderPaletteAction}
       />
       {worktreeDialog && <CreateWorktreeDialog
         workspace={worktreeDialog.workspace}

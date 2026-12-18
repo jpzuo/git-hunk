@@ -1,39 +1,41 @@
 # 命令行为清单
 
-更新日期：2026-12-04。对应 [命令面板计划 CP-01](./COMMAND_PALETTE_PLAN.md)。当前为 67 个主命令、5 个兼容 ID；分支切换、创建、重命名、删除已恢复为独立命令，分别打开对应步骤；新增当前文件、多选文件和当前 Hunk 的 9 个操作命令。其余兼容 ID 执行时使用主命令的可用性检查与危险操作确认。
+更新日期：2026-12-18。对应 [命令面板计划 CP-01](./COMMAND_PALETTE_PLAN.md) 与 [命令面板简化方案](./COMMAND_PALETTE_OPTIMIZATION.md)。当前为 67 个主命令、5 个兼容 ID；分支切换、创建、重命名、删除继续按步骤打开（命令面板内嵌；旧 ID 仍可从菜单、快捷键与显式输入执行）；新增当前文件、多选文件和当前 Hunk 的 9 个操作命令。其余兼容 ID 执行时使用主命令的可用性检查与危险操作确认。
+
+2026-12-18 收敛后：提交、储藏创建、Pull、Push 的平级变体在命令面板中隐藏（`hiddenInPalette`，显式 ID 仍可直达），选项收进主入口的参数层；旧 ID、别名、关键词与快捷键保持可用。
 
 | 主命令 ID | 实际动作与范围 | 兼容 ID / 说明 |
 | --- | --- | --- |
-| `git.commit` | 使用提交草稿提交当前暂存区，不自动暂存其他文件 | `git.commitStaged`；展示“提交已暂存” |
-| `git.commitAmend` | 使用暂存内容和草稿修改上次提交，不自动暂存其他文件 | `git.commitStagedAmend`；保留确认 |
-| `git.commitAll` | 暂存全部未暂存及未跟踪文件，再提交 | 已暂存内容也参与提交 |
-| `git.commitAllAmend` | 暂存全部未暂存及未跟踪文件，再修改上次提交 | 保留确认 |
-| `git.undoCommit` | 撤销最后一次提交并保留更改 | 不等于丢弃文件；保留确认 |
+| `git.commit` | 面板内打开提交消息层（嵌入 ConventionalCommitForm），可选「仅已暂存 / 全部更改」与 Amend；`Ctrl+Enter` 提交，写前重读状态 | `git.commitStaged`；没有消息时不再只跳侧栏 |
+| `git.commitAmend` | 主入口内 Amend 选项的兼容入口；打开同一消息层并预设 Amend，已推送的 HEAD 会按 C 档在面板内再确认一次 | `git.commitStagedAmend`；已从普通搜索隐藏，显式 ID 仍直达 |
+| `git.commitAll` | 兼容入口：面板内打开提交消息层并预设「全部更改」，先暂存全部未暂存及未跟踪文件再提交 | 已从普通搜索隐藏，显式 ID 仍直达 |
+| `git.commitAllAmend` | 兼容入口：面板内预设「全部更改 + Amend」 | 已从普通搜索隐藏，显式 ID 仍直达 |
+| `git.undoCommit` | 撤销最后一次提交并保留更改；直接执行，不再弹确认，通知提供「查看变更」下一步 | 不等于丢弃文件；内容保留在暂存区 |
 | `git.stageAll` | 暂存未暂存及未跟踪文件 | 不执行提交 |
 | `git.stageAllTracked` | 仅暂存已跟踪文件的未暂存更改 | 不包含未跟踪文件 |
 | `git.stageAllUntracked` | 仅暂存未跟踪文件 | 不包含已跟踪文件的修改 |
 | `git.unstageAll` | 取消暂存全部文件 | 不丢弃工作区内容 |
-| `git.stageCurrentFile`、`git.unstageCurrentFile`、`git.discardCurrentFile` | 操作当前工作区文件或预览文件对应的变更区域 | 丢弃仅处理未暂存修改或未跟踪文件，保留已暂存内容 |
-| `git.stageFiles`、`git.unstageFiles`、`git.discardFiles` | 打开文件多选窗口，按路径筛选、勾选后执行 | 不默认选中全部；丢弃前列出文件范围 |
-| `git.stageCurrentHunk`、`git.unstageCurrentHunk`、`git.discardCurrentHunk` | 操作在工作区 Diff 中点击选定的变更块 | 绑定文件、区域和预览版本；丢弃前确认 |
-| `git.cleanAll` | 放弃已暂存、未暂存更改并清理未跟踪文件 | 保留范围确认 |
-| `git.cleanUntracked` | 仅清理未跟踪文件 | 保留范围确认 |
+| `git.stageCurrentFile`、`git.unstageCurrentFile`、`git.discardCurrentFile` | 操作当前工作区文件或预览文件对应的变更区域；丢弃在面板内确认并展示真实文件范围 | 丢弃仅处理未暂存修改或未跟踪文件，保留已暂存内容 |
+| `git.stageFiles`、`git.unstageFiles`、`git.discardFiles` | 面板内嵌文件选择层，按路径筛选、勾选后执行；丢弃前在面板内列出文件范围确认 | 不默认选中全部 |
+| `git.stageCurrentHunk`、`git.unstageCurrentHunk`、`git.discardCurrentHunk` | 操作在工作区 Diff 中点击选定的变更块；丢弃在面板内确认 | 绑定文件、区域和预览版本 |
+| `git.cleanAll` | 放弃已暂存、未暂存更改并清理未跟踪文件 | 保留范围确认（面板内一层，列出真实文件） |
+| `git.cleanUntracked` | 仅清理未跟踪文件 | 保留范围确认（面板内一层，列出真实文件） |
 | `git.fetch` | 从 Git 默认远端提取；显式不修剪 | `all=false, prune=false` |
 | `git.fetchPrune` | 从 Git 默认远端提取并修剪该远端失效的跟踪引用 | `all=false, prune=true` |
 | `git.fetchAll` | 从全部远端提取；显式不修剪 | `all=true, prune=false` |
-| `git.pull` | 打开来源选择，默认普通合并；获取后核对固定提交再整合 | 不依赖 `pull.rebase` 默认配置 |
-| `git.pullRebase` | 打开相同表单，默认 Rebase | 包含待重放 merge commit 时改选普通合并 |
-| `git.pullFastForward` | 打开相同表单，默认仅快进 | 分叉时不整合，可原地修改策略 |
-| `git.push` | 明确 remote/目标分支，查询版本、确认后单分支推送 | 不自动提交或改变已有上游 |
-| `git.pushForce` | 确认目标及其实际版本，使用显式 OID lease 推送 | 不叠加旧通用确认；拒绝后不自动刷新 lease 重试 |
+| `git.pull` | 面板内嵌远端表单：可选远端、来源分支和普通合并 / Rebase / 仅快进策略；安全路径直接 prepare → apply，不强制预览；同步在目标未变时自动接续 Push | `git.pullRebase`、`git.pullFastForward`、`git.pullAdvanced` 已从普通搜索隐藏，显式 ID 仍打开预设表单 |
+| `git.pullRebase` | 兼容入口：打开同一表单并预设 Rebase | 待重放历史含合并提交时在表单内停下改选 |
+| `git.pullFastForward` | 兼容入口：打开同一表单并预设仅快进 | 分叉时在表单内停下改选 |
+| `git.push` | 面板内嵌远端表单：可选远端、目标分支、设置上游与「更多选项」中的强制推送（force-with-lease）；安全路径直接 prepare → apply | `git.pushForce`、`git.pushAdvanced` 已从普通搜索隐藏，显式 ID 仍打开预设表单 |
+| `git.pushForce` | 兼容入口：打开推送表单并预设 force-with-lease；先在面板内显示远端与本地 OID 再确认覆盖 | 不叠加系统确认；拒绝后不自动刷新 lease 重试 |
 | `git.publishBranch` | 复用 Push 表单，默认同名目标及设置上游 | 允许不同名目标，仅在远端成功后设置上游 |
 | `git.pushTags` | 推送全部本地标签 | 与管理器中推送单个标签区分 |
-| `git.stash` | 储藏已跟踪文件的更改，不保留暂存区，不包含未跟踪文件 | `includeUntracked=false, keepIndex=false` |
-| `git.stashIncludeUntracked` | 储藏已跟踪和未跟踪文件，不保留暂存区 | `includeUntracked=true, keepIndex=false` |
-| `git.stashKeepIndex` | 储藏已跟踪文件的更改，保留暂存区，不包含未跟踪文件 | `includeUntracked=false, keepIndex=true`；暂存内容仍记录在 Stash 中 |
-| `git.stashPop` | 应用最新 Stash，成功后移除记录 | `git.stashPopLatest` |
-| `git.stashApplyLatest` | 应用最新 Stash，保留记录 | 与 Pop 区分 |
-| `git.stashDropAll` | 清空全部 Stash | 保留确认 |
+| `git.stash` | 面板内嵌储藏表单：默认说明可留空直接保存，可勾选包含未跟踪、保留暂存区 | `git.stashIncludeUntracked`、`git.stashKeepIndex` 已从普通搜索隐藏，显式 ID 仍以对应选项打开表单 |
+| `git.stashPop` | 应用最新 Stash，成功后移除记录 | `git.stashPopLatest`；已从普通搜索隐藏，主入口 `git.stashApply` 内可切换弹出 |
+| `git.stashApplyLatest` | 应用最新 Stash，保留记录 | 已从普通搜索隐藏，显式 ID 仍生效 |
+| `git.stashApply` | 普通搜索里的主入口：面板内列出储藏记录，默认应用（保留记录），可切换弹出；仓库错误留在层内 | 与 Pop 区分可逆性 |
+| `git.stashDrop` | 面板内选择储藏记录并确认删除，展示 `stash@{n}: 说明` 范围 | 删除不可恢复，保留确认 |
+| `git.stashDropAll` | 清空全部 Stash | 保留确认（面板内一层，列出全部记录） |
 | `git.stashView` | 打开 Stash 列表 | 不直接修改 Stash |
 | `git.viewBranches` | 打开通用分支管理器；搜索仅选择已有分支，创建需显式进入表单 | 不再承载分支动作的兼容 ID |
 | `git.checkout` | 选择已有本地/远程分支并切换 | `Ctrl+B`；输入简称不再自动创建分支 |
@@ -44,8 +46,8 @@
 | `git.viewTags` | 打开标签管理器，用户在其中查看、检出、删除或推送标签 | `git.deleteTag`；原删除入口未直接执行删除，合并展示 |
 | `git.cancelOperation` | 请求取消正在执行的 Git 任务 | 与中止 Git 操作状态区分 |
 | `git.continueOperation` | 继续当前 merge/rebase/cherry-pick 等操作 | 上下文启用条件在 CP-03/CP-18 完善 |
-| `git.abortOperation` | 根据当前 Git 状态中止操作 | 保留确认 |
-| `git.mergeAbort`、`git.rebaseAbort`、`git.cherryPickAbort` | 分别调用对应操作的中止实现 | 保留为针对特定状态的动作，各自有确认 |
+| `git.abortOperation` | 根据当前 Git 状态中止操作，直接执行并在通知里给出「查看变更」 | 中止为恢复性动作，免确认 |
+| `git.mergeAbort`、`git.rebaseAbort`、`git.cherryPickAbort` | 分别调用对应操作的中止实现，直接执行并在通知里给出下一步 | 针对特定状态的动作，免确认 |
 | `git.revealInSideBar` | 切换到变更视图 | 不执行 Git 写操作 |
 | `git.viewHistory` | 切换到提交历史视图 | 不修改分支或提交 |
 | `git.viewFiles` | 切换到文件目录视图 | 不修改文件 |

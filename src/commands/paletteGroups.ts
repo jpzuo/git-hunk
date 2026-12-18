@@ -1,4 +1,4 @@
-import { AppWindow, Archive, Blocks, Clock, Files, GitBranch, GitCommitHorizontal, List, Search, Tags, Terminal, Upload, Wrench } from "lucide-react";
+import { AppWindow, Archive, Blocks, Files, GitBranch, GitCommitHorizontal, List, Search, Tags, Terminal, Upload, Wrench } from "lucide-react";
 
 /** 展示分类独立于旧 category；命令 ID 与菜单调用不受影响。 */
 export const paletteGroups = [
@@ -15,17 +15,11 @@ export const paletteGroups = [
   { id: "other", label: "其他", icon: Wrench },
 ] as const;
 
-/** 精简左侧入口；其余分组的命令仍可从全部命令和搜索访问。 */
-export const paletteSidebarGroups = paletteGroups.filter(group =>
-  !["files", "changes", "stash", "tags", "scripts", "app"].includes(group.id));
-
 export type PaletteGroupId = (typeof paletteGroups)[number]["id"];
-export type PaletteCategoryId = PaletteGroupId | "recent" | "all";
+/** 分类不再常驻侧栏；默认全局搜索，分类只作为可选过滤。 */
+export type PaletteCategoryId = PaletteGroupId | "all";
 
-export const paletteShortcuts = [
-  { id: "recent", label: "最近使用", icon: Clock },
-  { id: "all", label: "全部命令", icon: List },
-] as const;
+export const paletteFilterShortcut = { id: "all", label: "全部命令", icon: List } as const;
 
 export const commonCommandIds = [
   "workspace.open", "workspace.catalog", "git.revealInSideBar", "git.commit",

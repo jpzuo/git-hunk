@@ -15,22 +15,31 @@ export function fileActionCandidates(status: RepoStatus, action: FileAction): Gi
   ];
 }
 
+const areaNames = { staged: "已暂存", unstaged: "未暂存", untracked: "未跟踪" } as const;
+
 export function buildFileCommands(): Command[] {
   return actions.flatMap(({ action, name, english }): Command[] => [
     {
       id: `git.${action}CurrentFile`, title: `Git: ${english} Current File (${name}当前文件)`, category: "Git", paletteGroup: "changes",
       keywords: [`${name}当前文件`, `${name}文件`, `${action} current file`],
-      run: ctx => ctx.applyFileAction!(action, [ctx.activeFile!]),
+      detail: ctx => ctx.activeFile ? `${ctx.activeFile.path} · ${areaNames[ctx.activeFile.area]}` : undefined,
+      // 丢弃是不可逆动作：留在面板内展示真实文件范围并确认。
+      paletteConfirm: action === "discard",
+      run: ctx => ctx.applyFileAction!(action, [ctx.activeFile!], ctx.confirm),
     },
     {
       id: `git.${action}Files`, title: `Git: ${english} Files... (选择文件并${name}…)`, category: "Git", paletteGroup: "changes",
       keywords: [`${name}所选文件`, `${name}多个文件`, `选择文件并${name}`, `${action} files`, "多选文件"],
+      detail: ctx => ctx.status ? `${fileActionCandidates(ctx.status, action).length} 个可${name}文件` : undefined,
+      paletteLayer: true,
       run: ctx => ctx.openFileActionPicker!(action),
     },
     {
       id: `git.${action}CurrentHunk`, title: `Git: ${english} Current Hunk (${name}当前变更块)`, category: "Git", paletteGroup: "changes",
       keywords: [`${name}当前变更块`, `${name}当前hunk`, `${action} current hunk`, "局部修改"],
-      run: ctx => ctx.applyHunkAction!(action, ctx.activeHunk!),
+      detail: ctx => ctx.activeHunk ? `${ctx.activeHunk.path} · 第 ${ctx.activeHunk.index + 1} 个变更块` : undefined,
+      paletteConfirm: action === "discard",
+      run: ctx => ctx.applyHunkAction!(action, ctx.activeHunk!, ctx.confirm),
     },
   ]);
 }

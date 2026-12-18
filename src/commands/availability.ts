@@ -73,9 +73,13 @@ export function gitCommandAvailability(id: string, ctx: CommandContext): string 
   if (id === "git.commit" || id === "git.commitAll") {
     if (conflicts) return "请先解决并暂存所有冲突文件";
     if (operation && operation !== "merge") return "当前 Git 操作尚未完成，请使用继续或中止操作";
-    // 合并提交允许暂存区无差异；普通提交仍须有可提交内容。
-    if (operation !== "merge" && (id === "git.commit" ? !status.staged.length : !changes)) {
-      return id === "git.commit" ? "暂存区为空，请先暂存更改" : "当前没有可提交的更改";
+    // 合并提交允许暂存区无差异；主提交入口在面板内可选「全部更改」，所以有任何变更即可进入。
+    if (operation !== "merge") {
+      if (id === "git.commit") {
+        if (!changes) return "暂存区为空，请先暂存更改，或改选「全部更改」";
+      } else if (!changes) {
+        return "当前没有可提交的更改";
+      }
     }
   }
   if (["git.commitAmend", "git.commitAllAmend", "git.undoCommit"].includes(id)) {

@@ -9,7 +9,7 @@
 import type { ReactNode } from "react";
 import type { PaletteGroupId } from "./paletteGroups";
 import type { BranchActionMode, CommitOptions, FileAction, GitFileTarget, GitHunkTarget, NotificationInput, PullStrategy, RepoStatus, RemoteAction } from "../types";
-import { confirmGitCommand } from "./confirmation";
+import { confirmGitCommand, type ConfirmHandler } from "./confirmation";
 import { recentCommandIds, recordCommandUse } from "./mru";
 
 export interface CommandContext {
@@ -25,8 +25,10 @@ export interface CommandContext {
   operationRunning?: boolean;
   activeFile?: GitFileTarget;
   activeHunk?: GitHunkTarget;
-  applyFileAction?: (action: FileAction, files: GitFileTarget[]) => Promise<void>;
-  applyHunkAction?: (action: FileAction, hunk: GitHunkTarget) => Promise<void>;
+  applyFileAction?: (action: FileAction, files: GitFileTarget[], confirm?: ConfirmHandler) => Promise<void>;
+  applyHunkAction?: (action: FileAction, hunk: GitHunkTarget, confirm?: ConfirmHandler) => Promise<void>;
+  /** 容器注入的确认入口；缺省时使用系统确认框。 */
+  confirm?: ConfirmHandler;
   openFileActionPicker?: (action: FileAction) => void;
   /** 执行前重新读取仓库状态；保留本次操作绑定的工作区。 */
   revalidate?: (ctx: CommandContext, commandId: string) => Promise<CommandContext>;
@@ -154,6 +156,10 @@ export interface Command {
   revalidate?: boolean;
   /** 是否在命令面板中展示；false 时仅能通过 ID 显式输入匹配。 */
   hiddenInPalette?: boolean;
+  /** 需要在面板内展开参数层（分支选择、提交消息等），而不是关闭面板再跳窗口。 */
+  paletteLayer?: boolean;
+  /** 需要留在面板内完成确认（执行前展示真实范围），不能先关面板再弹窗。 */
+  paletteConfirm?: boolean;
   /** 所属界面菜单，例如 "scm" / "commit"，供面板菜单复用同一份命令定义。 */
   menu?: Array<"scm" | "commit" | "branch">;
   /** 命令面板第二行补充说明，例如执行范围。 */
@@ -209,7 +215,9 @@ export class CommandRegistry {
       }
       if (cmd.revalidate && ctx.revalidate) ctx = await ctx.revalidate(ctx, cmd.id);
       check();
-      if (!await confirmGitCommand(cmd.id, cmd.title, ctx.repoPath)) return;
+      if (ctx.confirm) {
+        if (!await confirmGitCommand(cmd.id, cmd.title, ctx.repoPath, ctx.confirm)) return;
+      } else if (!await confirmGitCommand(cmd.id, cmd.title, ctx.repoPath)) return;
       // 确认框打开期间，仓库状态可能已发生变化。
       if (cmd.revalidate && ctx.revalidate) ctx = await ctx.revalidate(ctx, cmd.id);
       check();

@@ -7,6 +7,8 @@ import { IconButton } from "./IconButton";
 interface Props {
   open: boolean;
   mode?: BranchActionMode;
+  /** 内嵌在命令面板等容器里：不再自带遮罩，Esc 交回容器处理。 */
+  embedded?: boolean;
   branches: BranchInfo[];
   currentBranch: string | null;
   loading?: boolean;
@@ -19,6 +21,8 @@ interface Props {
   onDeleteBranch?: (name: string, force: boolean, deleteRemote?: boolean) => Promise<void>;
   onMergeBranch?: (sourceRef: string) => void;
   mergeDisabledReason?: string;
+  /** 内嵌时由容器展示结果；提供后成功不再直接关闭。 */
+  onDone?: (message: string) => void;
 }
 
 type ScopeTab = "all" | "local" | "remote";
@@ -31,9 +35,9 @@ const buttonClass = `${buttonBase} bg-[#313131] text-[#cccccc]`;
 const primaryClass = `${buttonBase} bg-[#0078d4] text-white`;
 
 export function BranchQuickPick({
-  open, mode = "manage", branches, currentBranch, loading = false,
+  open, mode = "manage", embedded = false, branches, currentBranch, loading = false,
   onClose, onRefresh, onCheckout, onCreateBranch, onCreateAndCheckout, onRenameBranch, onDeleteBranch,
-  onMergeBranch, mergeDisabledReason,
+  onMergeBranch, mergeDisabledReason, onDone,
 }: Props) {
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState<ScopeTab>("all");
@@ -127,11 +131,12 @@ export function BranchQuickPick({
     setDeleteRemote(false);
     setError(null);
   };
+  const done = (message: string) => { if (onDone) onDone(message); else onClose(); };
   const selectBranch = (branch: BranchInfo) => {
     if (blocked) return;
     if (mode === "rename") beginRename(branch);
     else if (mode === "delete") beginDelete(branch);
-    else void execute(() => onCheckout(branch.name), onClose);
+    else void execute(() => onCheckout(branch.name), () => done(`已切换到分支 ${branch.name}`));
   };
   const back = () => {
     if (busy) return;
@@ -143,9 +148,12 @@ export function BranchQuickPick({
   };
   const nameIncomplete = creating ? !newName.trim()
     : renamingBranch ? !renameInput.trim() || renameInput.trim() === renamingBranch.name : false;
-  const finishEdit = () => {
+  const finishEdit = (message: string) => {
+    if (onDone) { onDone(message); return; }
     if (mode !== "manage") onClose();
     else {
+      setCreating(false);
+      setNewName("");
       setRenamingBranch(null);
       setDeletingBranch(null);
     }
@@ -155,22 +163,27 @@ export function BranchQuickPick({
     if (nameIncomplete) return;
     if (creating) {
       const name = newName.trim();
-      void execute(() => onCreateBranch
-        ? onCreateBranch(name, checkoutImmediately) : onCreateAndCheckout(name), onClose);
+      void execute(
+        () => onCreateBranch ? onCreateBranch(name, checkoutImmediately) : onCreateAndCheckout(name),
+        () => finishEdit(checkoutImmediately ? `已创建并切换到分支 ${name}` : `已创建分支 ${name}`),
+      );
     } else if (renamingBranch && onRenameBranch) {
-      void execute(() => onRenameBranch(renamingBranch.name, renameInput.trim()), finishEdit);
+      const next = renameInput.trim();
+      void execute(() => onRenameBranch(renamingBranch.name, next), () => finishEdit(`分支已重命名为 ${next}`));
     } else if (deletingBranch && onDeleteBranch) {
-      void execute(() => onDeleteBranch(deletingBranch.name, forceDelete, deleteRemote && !!targetRemoteForDelete), finishEdit);
+      void execute(() => onDeleteBranch(deletingBranch.name, forceDelete, deleteRemote && !!targetRemoteForDelete), () => finishEdit(`已删除分支 ${deletingBranch.name}`));
     }
   };
 
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center pt-[48px] bg-black/50"
-      onMouseDown={() => { if (!busy) onClose(); }}>
-      <div role="dialog" aria-modal="true" aria-label={titles[mode]} aria-busy={busy}
-        className="w-[620px] max-w-[92vw] bg-[#252526] border border-[#454545] rounded-[6px] shadow-[0_12px_36px_rgba(0,0,0,0.7)] overflow-hidden flex flex-col text-[#cccccc]"
+    <div className={embedded ? "contents" : "fixed inset-0 z-50 flex items-start justify-center pt-[48px] bg-black/50"}
+      onMouseDown={() => { if (!busy && !embedded) onClose(); }}>
+      <div role={embedded ? "group" : "dialog"} aria-modal={embedded ? undefined : true} aria-label={titles[mode]} aria-busy={busy}
+        className={embedded
+          ? "flex min-h-0 w-full flex-1 flex-col overflow-hidden text-[#cccccc]"
+          : "w-[620px] max-w-[92vw] bg-[#252526] border border-[#454545] rounded-[6px] shadow-[0_12px_36px_rgba(0,0,0,0.7)] overflow-hidden flex flex-col text-[#cccccc]"}
         onMouseDown={e => e.stopPropagation()}
         onKeyDown={e => {
           if (e.nativeEvent.isComposing || e.keyCode === 229) {
@@ -179,6 +192,8 @@ export function BranchQuickPick({
             return;
           }
           if (e.key === "Escape") {
+            // 内嵌在面板里时：子表单 Esc 回分支列表；列表层 Esc 交回宿主返回搜索。
+            if (embedded && !formOpen) return;
             e.preventDefault(); e.stopPropagation();
             if (!busy) { if (formOpen) back(); else onClose(); }
           }
@@ -263,7 +278,7 @@ export function BranchQuickPick({
               ))}</div>}
             <span>↑↓ 选择 · Enter {mode === "rename" || mode === "delete" ? "下一步" : "切换"}</span>
           </div>
-          <div id={listId} role="listbox" aria-label="分支列表" ref={listRef} className="max-h-[400px] overflow-y-auto py-1">
+          <div id={listId} role="listbox" aria-label="分支列表" ref={listRef} className={embedded ? "min-h-0 flex-1 overflow-y-auto py-1" : "max-h-[400px] overflow-y-auto py-1"}>
             {filtered.map((branch, index) => (
               <div key={`${branch.is_remote}:${branch.name}`} id={`${listId}-${index}`} role="option"
                 aria-selected={index === activeIndex} aria-disabled={blocked} data-index={index}
