@@ -91,10 +91,6 @@
   }
 }
 
-/* Diff navigation is provided by the minimap; horizontal scrolling stays visible. */
-.diff-vertical-scroll { scrollbar-width: none; }
-.diff-vertical-scroll::-webkit-scrollbar { width: 0; height: 10px; }
-
 @layer base {
   html,
   body,

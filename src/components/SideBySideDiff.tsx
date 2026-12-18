@@ -403,6 +403,7 @@ const ReadOnlyDiff = React.memo(function ReadOnlyDiff({
   area,
   activeTab = null,
   workdir = null,
+  isActive = true,
   onStageHunk,
   onUnstageHunk,
   onDiscardHunk,
@@ -530,7 +531,9 @@ const ReadOnlyDiff = React.memo(function ReadOnlyDiff({
   }, [activeTab?.id, displayPair]);
 
   useLayoutEffect(() => {
-    if (loading || !scrollIdentity || !displayPair || displayPair.binary || displayPair.truncated) {
+    // Inactive panes stay mounted; do not auto-scroll them when their
+    // `activeTab` prop clears, or switching back would lose scroll position.
+    if (!isActive || loading || !scrollIdentity || !displayPair || displayPair.binary || displayPair.truncated) {
       return;
     }
     const el = scrollRef.current;
@@ -551,7 +554,7 @@ const ReadOnlyDiff = React.memo(function ReadOnlyDiff({
     if (el.clientHeight > 0) setViewportHeight(el.clientHeight);
     if (el.scrollHeight > 0) setContentHeight(el.scrollHeight);
     lastAutoScrolledKeyRef.current = scrollIdentity;
-  }, [loading, scrollIdentity, displayPair, rows.length, firstChangeIndex, viewportHeight, rowLayout.offsets, rowLayout.total]);
+  }, [isActive, loading, scrollIdentity, displayPair, rows.length, firstChangeIndex, viewportHeight, rowLayout.offsets, rowLayout.total]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -1043,7 +1046,8 @@ const ReadOnlyDiff = React.memo(function ReadOnlyDiff({
 
         {/* Diff 内容滚动区 */}
         <div
-          className="diff-vertical-scroll flex-1 min-w-0 overflow-auto bg-[#1f1f1f] font-mono text-[12.5px] leading-[20px]"
+          data-diff-scroller="readonly"
+          className="flex-1 min-w-0 overflow-auto bg-[#1f1f1f] font-mono text-[12.5px] leading-[20px]"
           ref={scrollRef}
           onScroll={handleScroll}
         >

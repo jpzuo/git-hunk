@@ -6,6 +6,27 @@ import "../../src/index.css";
 const query = new URLSearchParams(location.search);
 const path = "/fixture/repo";
 const otherPath = "/fixture/other";
+const LONG_DIFF_LINES = 260;
+const longOldLines = Array.from({ length: LONG_DIFF_LINES }, (_, index) => `export const value${index + 1} = ${index + 1};`);
+const longNewLines = [...longOldLines];
+const longChangedLines = [4, 210];
+for (const line of longChangedLines) longNewLines[line - 1] = `export const updated${line} = ${line};`;
+const longOldContent = `${longOldLines.join("\n")}\n`;
+const longNewContent = `${longNewLines.join("\n")}\n`;
+const longHunks = longChangedLines.map((line, index) => ({
+  index,
+  header: `@@ -${line} +${line} @@`,
+  old_start: line,
+  old_lines: 1,
+  new_start: line,
+  new_lines: 1,
+  additions: 1,
+  deletions: 1,
+  lines: [
+    { kind: "deletion", content: longOldLines[line - 1], old_lineno: line, new_lineno: null, no_newline: false },
+    { kind: "addition", content: longNewLines[line - 1], old_lineno: null, new_lineno: line, no_newline: false },
+  ],
+}));
 const change: ChangedFile = {
   path: "file.ts",
   old_path: null,
@@ -68,7 +89,7 @@ const scriptsFixture = query.has("scripts");
 const scriptRunRecords = new Map<string, Record<string, unknown>>();
 function documentContent(workspace: unknown, file: unknown) {
   const key = `${workspace}/${file}`;
-  if (!documentFiles.has(key)) documentFiles.set(key, query.has("mixed-eol") ? "\uFEFFone\r\ntwo\nlast" : query.has("documents") ? String(file).endsWith(".md") ? "# Title\n\nHello Markdown\n" : "const next = 2;\n" : query.has("breadcrumbs") ? `preview: ${file}` : query.has("reveal") ? "preview" : "const next = 2;\n");
+  if (!documentFiles.has(key)) documentFiles.set(key, query.has("longdiff") ? longNewContent : query.has("mixed-eol") ? "\uFEFFone\r\ntwo\nlast" : query.has("documents") ? String(file).endsWith(".md") ? "# Title\n\nHello Markdown\n" : "const next = 2;\n" : query.has("breadcrumbs") ? `preview: ${file}` : query.has("reveal") ? "preview" : "const next = 2;\n");
   return documentFiles.get(key)!;
 }
 const diskDocument = (workspace: unknown, file: unknown) => { const content = documentContent(workspace, file); return {path: String(file), content, version: documentVersion(content), exists: content !== null, read_only_reason: null}; };
@@ -271,18 +292,18 @@ Object.assign(window, {
           path: String(args.path),
           old_path: null,
           status: "modified",
-          old_content: "const old = 1;\n",
-          new_content: command === "repo_workdir_file_pair" ? documentContent(args.workspace, args.path) ?? "" : "const next = 2;\n",
+          old_content: query.has("longdiff") ? longOldContent : "const old = 1;\n",
+          new_content: query.has("longdiff") ? longNewContent : command === "repo_workdir_file_pair" ? documentContent(args.workspace, args.path) ?? "" : "const next = 2;\n",
           old_exists: true,
           new_exists: true,
           binary: false,
           truncated: false,
           version_token: "displayed-version",
-          additions: 1,
-          deletions: 1,
+          additions: query.has("longdiff") ? longHunks.length : 1,
+          deletions: query.has("longdiff") ? longHunks.length : 1,
           conflict_blocks: [],
           conflict_working_content: null,
-          hunks: [
+          hunks: query.has("longdiff") ? longHunks : [
             {
               index: 0,
               header: "@@ -1 +1 @@",

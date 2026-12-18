@@ -30,7 +30,7 @@ export function WorkdirDiffTabs({ tabs, activeId, render }: {
       {tabs.filter((tab) => live.has(tab.id)).map((tab) => {
         const active = tab.id === activeId;
         return (
-          <div key={tab.id} aria-hidden={!active} className={`absolute inset-0 ${active ? "" : "invisible pointer-events-none"}`}>
+          <div key={tab.id} aria-hidden={!active} className={`absolute inset-0 flex min-h-0 min-w-0 flex-col ${active ? "" : "invisible pointer-events-none"}`}>
             {render(tab)}
           </div>
         );

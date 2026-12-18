@@ -30,8 +30,17 @@ describe("WorkdirDiffTabs", () => {
     await mount(tabs, "a", rendered);
     const paneA = host.querySelector('[data-pane="a"]')!;
     const paneB = host.querySelector('[data-pane="b"]')!;
-    expect(paneA.parentElement!.className).not.toContain("invisible");
-    expect(paneB.parentElement!.className).toContain("invisible");
+    const wrappers = [paneA.parentElement!, paneB.parentElement!];
+    expect(wrappers[0].className).not.toContain("invisible");
+    expect(wrappers[1].className).toContain("invisible");
+    // Both the visible and hidden panes must constrain their child's flex height
+    // so every mounted diff keeps a bounded, scrollable viewport.
+    for (const wrapper of wrappers) {
+      expect(wrapper.className).toContain("flex");
+      expect(wrapper.className).toContain("flex-col");
+      expect(wrapper.className).toContain("min-h-0");
+      expect(wrapper.className).toContain("min-w-0");
+    }
 
     await mount(tabs, "b", rendered);
     expect(host.querySelector('[data-pane="a"]')).toBe(paneA);

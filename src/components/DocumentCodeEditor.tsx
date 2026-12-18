@@ -165,15 +165,21 @@ export function DocumentCodeEditor({ doc, wrap, original, activeTab, isActive = 
       leftView.current = merge.a;
       merge.dom.style.height = "100%";
       merge.dom.style.overflow = "auto";
-      merge.dom.classList.add("diff-vertical-scroll");
+      merge.dom.dataset.diffScroller = "merge";
       setMergeView(merge);
     } else view.current = new EditorView({ parent: host.current, state: EditorState.create({doc: doc.normalized, selection, extensions}) });
     const editor = view.current;
+    // MergeView scrolls as one document; its CodeMirror views expand to their
+    // full height and do not own vertical scroll state.
+    const verticalScroller = merge ? merge.dom : editor.scrollDOM;
+    const rememberScroll = () => { if (!readOnly) doc.scrollTop = verticalScroller.scrollTop; };
     editor.dispatch({annotations: isolateHistory.of("full")});
-    editor.scrollDOM.scrollTop = doc.scrollTop; editor.scrollDOM.scrollLeft = doc.scrollLeft;
+    verticalScroller.scrollTop = doc.scrollTop; editor.scrollDOM.scrollLeft = doc.scrollLeft;
+    verticalScroller.addEventListener("scroll", rememberScroll, { passive: true });
     void language(doc.path).then(extension => { if (view.current === editor) { editor.dispatch({effects: config.syntax.reconfigure(extension)}); if (merge) merge.a.dispatch({effects: StateEffect.appendConfig.of(extension)}); } }).catch(() => { /* Editing remains available if a language chunk fails to load. */ });
     return () => {
-      if (!readOnly && doc.normalized.eq(editor.state.doc)) { doc.state = editor.state; doc.scrollTop = editor.scrollDOM.scrollTop; doc.scrollLeft = editor.scrollDOM.scrollLeft; }
+      verticalScroller.removeEventListener("scroll", rememberScroll);
+      if (!readOnly && doc.normalized.eq(editor.state.doc)) { doc.state = editor.state; doc.scrollTop = verticalScroller.scrollTop; doc.scrollLeft = editor.scrollDOM.scrollLeft; }
       view.current = null; leftView.current = null; setMergeView(null); if (merge) merge.destroy(); else editor.destroy();
     };
     // Mounts preserve document selection and history across both editor surfaces.
