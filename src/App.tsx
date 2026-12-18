@@ -1192,6 +1192,9 @@ export default function App() {
 
   const switchWorkspace = useCallback(async (path: string) => {
     if (status?.workdir && sameWorkspace(path, status.workdir)) return;
+    // The scripts view has no file tab to restore. Keep it active when moving
+    // between workspaces so its per-workspace run list remains visible.
+    const keepScriptsView = nav === "scripts";
     startup.stop();
     const request = ++activationRequest.current;
     statusRequest.current++;
@@ -1200,14 +1203,17 @@ export default function App() {
     setWorkspaces([{ ...old, restore_state: "opening" }]);
     try {
       const info = await api.activateWorkspace(path);
-      if (request === activationRequest.current) adoptWorkspace(info, path);
+      if (request === activationRequest.current) {
+        adoptWorkspace(info, path);
+        if (keepScriptsView) setNav("scripts");
+      }
     } catch (error) {
       if (!isCancelledAction(error) && request === activationRequest.current) {
         replaceWorkspaceLabels(workspacesRef.current.map(item => sameWorkspace(item.path, path) ? { ...item, restore_state: "unavailable", restore_error: String(error) } : item));
         handleError(error);
       }
     } finally { if (request === activationRequest.current) setLoading(false); }
-  }, [api, status?.workdir, startup.stop, saveCurrentWorkspaceState, setWorkspaces, adoptWorkspace, replaceWorkspaceLabels, handleError]);
+  }, [api, status?.workdir, nav, startup.stop, saveCurrentWorkspaceState, setWorkspaces, adoptWorkspace, replaceWorkspaceLabels, handleError]);
 
   const closeWorkspace = useCallback(async (path: string) => {
     try { if (!await guardDocuments(dirtyDocuments(path))) return; } catch (cause) { handleError(cause); return; }

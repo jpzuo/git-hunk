@@ -109,7 +109,7 @@ Object.assign(window, {
           "repo_list_running_scripts",
           "repo_stop_script",
         ].includes(command) &&
-        args.workspace !== path && !((query.has("snapshot") || query.has("documents")) && args.workspace === otherPath)
+        args.workspace !== path && !((query.has("snapshot") || query.has("documents") || scriptsFixture) && args.workspace === otherPath)
       )
         throw new Error(`Wrong workspace: ${command} ${JSON.stringify(args)}`);
       if (command === "repo_discover") return path;

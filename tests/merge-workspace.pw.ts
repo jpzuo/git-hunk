@@ -21,7 +21,7 @@ test("three panes stay continuous through resolving, editing, undo, resize and s
   await expect(page.locator(".cm-activeLine")).toHaveCount(0);
   await expect(page.locator(".cm-editor").nth(1)).not.toContainText("<<<<<<<");
   // Syntax decorations must come back from the real highlighter worker.
-  await expect(page.locator('.cm-line span[style*="color:"]').first()).toBeVisible();
+  await expect(page.locator(".cm-line .document-syntax-token").first()).toBeVisible();
   await page.getByRole("button", { name: "下一个未处理块" }).click();
   await expectContinuous(page);
   await expect(page.locator('svg g[data-merge-fragment] > path:first-child')).toHaveCount(2);

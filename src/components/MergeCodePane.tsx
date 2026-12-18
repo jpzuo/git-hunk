@@ -83,6 +83,9 @@ export function MergeCodePane({ value, path, editable = false, locked = false, o
     return { origin: pane, line, fraction };
   };
   const readMetrics = (editor: EditorView, frame: number): MergeMetrics => {
+    // Flush CodeMirror's pending height map before projecting connector endpoints.
+    // Wrapped lines can otherwise expose the previous frame's document offset.
+    editor.requestMeasure();
     const documentOffset = editor.documentTop - editor.scrollDOM.getBoundingClientRect().top;
     const viewportHeight = editor.scrollDOM.clientHeight, width = editor.scrollDOM.clientWidth;
     const text = editor.state.doc.toString();
@@ -161,7 +164,7 @@ export function MergeCodePane({ value, path, editable = false, locked = false, o
       }),
       EditorView.theme({
         "&": { height: "100%", backgroundColor: "#1f1f1f", color: "#cccccc" },
-        ".cm-scroller": { overflow: "auto", fontFamily: "'JetBrains Mono', 'Cascadia Code', Consolas, monospace", fontSize: "12.5px", lineHeight: MERGE_LINE_HEIGHT + "px" },
+        ".cm-scroller": { overflow: "auto", scrollbarWidth: "none", fontFamily: "'JetBrains Mono', 'Cascadia Code', Consolas, monospace", fontSize: "12.5px", lineHeight: MERGE_LINE_HEIGHT + "px" },
         ".cm-scroller::-webkit-scrollbar": { width: "0", height: "10px" },
         ".cm-content": { padding: "0", minHeight: "0", tabSize: "4" },
         ".cm-line": { minHeight: MERGE_LINE_HEIGHT + "px", lineHeight: MERGE_LINE_HEIGHT + "px", padding: "0 6px", overflowWrap: "anywhere" },
