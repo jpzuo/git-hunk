@@ -63,7 +63,10 @@ function terminal(terminalId: string): TerminalRecord {
     workspace: "/proj/a",
     cwd: "/proj/a",
     title: "终端 1",
-    output: "",
+    chunks: [],
+    outputLength: 0,
+    outputVersion: 0,
+    trimmedChunks: 0,
     status: "running",
     exit_code: null,
   };
