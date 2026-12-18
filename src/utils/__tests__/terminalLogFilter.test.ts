@@ -7,6 +7,25 @@ function line(id: number, text: string, stream: ScriptLogLine["stream"] = "stdou
 }
 
 describe("filterTerminalNoiseLines", () => {
+  it("resumes from a previous warning-block state so appended lines can be filtered incrementally", () => {
+    const head = [line(1, "WARNING: Sass @import rules are deprecated"), line(2, "  ╷")];
+    const first = filterTerminalNoiseLines(head);
+    expect(first.hiddenCount).toBe(2);
+    expect(first.inWarningBlock).toBe(true);
+
+    const tail = [line(3, "1 │ @import 'vars';"), line(4, "done"), line(5, "[info] rebuilt")];
+    const resumed = filterTerminalNoiseLines(tail, { inWarningBlock: first.inWarningBlock });
+    const whole = filterTerminalNoiseLines([...head, ...tail]);
+    expect(resumed.lines.map(l => l.id)).toEqual(whole.lines.map(l => l.id));
+    expect(first.hiddenCount + resumed.hiddenCount).toBe(whole.hiddenCount);
+  });
+
+  it("uses the cached plain text instead of re-stripping ANSI escapes", () => {
+    const spy = { plain: "\x1b[31mred\x1b[0m" };
+    const cached = [{ id: 1, stream: "stdout" as const, text: spy.plain, plain: "ERROR: boom" }];
+    expect(filterTerminalNoiseLines(cached).lines).toHaveLength(1);
+  });
+
   it("filters warnings, Sass continuation blocks, and info noise while keeping errors and URLs", () => {
     const input: ScriptLogLine[] = [
       line(1, "> pnpm run dev", "system"),

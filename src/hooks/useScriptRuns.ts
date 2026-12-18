@@ -7,6 +7,7 @@ import type {
   ScriptExitEvent,
 } from "../types";
 import { useTauriEvent } from "./useTauriEvent";
+import { stripAnsiCodes } from "../utils/terminalLogFilter";
 
 const MAX_SCRIPT_LOG_LINES = 4000;
 
@@ -32,6 +33,7 @@ function appendScriptChunkToRecord(
         id: allocLineId(),
         stream,
         text: partial,
+        plain: stripAnsiCodes(partial),
       });
       partial = "";
     }

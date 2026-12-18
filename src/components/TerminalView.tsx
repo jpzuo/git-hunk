@@ -4,6 +4,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import type { TerminalRecord } from "../hooks/useTerminals";
 import type { RepositoryApi } from "../api";
+import { consumeTerminalOutput, type ConsumedOutput } from "../utils/terminalOutput";
 
 interface Props {
   terminal: TerminalRecord;
@@ -16,7 +17,7 @@ interface Props {
 export function TerminalView({ terminal, active, api, onCopied }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const xtermRef = useRef<Terminal | null>(null);
-  const outputRef = useRef("");
+  const consumedRef = useRef<ConsumedOutput | null>(null);
   const writeQueue = useRef(Promise.resolve());
 
   useEffect(() => {
@@ -55,32 +56,26 @@ export function TerminalView({ terminal, active, api, onCopied }: Props) {
         .catch(() => {});
     });
     resize();
-    if (terminal.output) {
-      term.write(terminal.output);
-      outputRef.current = terminal.output;
-    }
+    consumedRef.current = consumeTerminalOutput(terminal, null, text => term.write(text), () => {});
 
     return () => {
       observer.disconnect();
       dataSubscription.dispose();
       term.dispose();
       xtermRef.current = null;
-      outputRef.current = "";
+      consumedRef.current = null;
     };
+    // The record captured here only seeds the initial scrollback; later output
+    // arrives through the outputVersion effect below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, api, terminal.terminal_id]);
 
   useEffect(() => {
     const term = xtermRef.current;
-    if (!term) return;
-    if (terminal.output.startsWith(outputRef.current)) {
-      const delta = terminal.output.slice(outputRef.current.length);
-      if (delta) term.write(delta);
-    } else {
-      term.reset();
-      term.write(terminal.output);
-    }
-    outputRef.current = terminal.output;
-  }, [terminal.output]);
+    const consumed = consumedRef.current;
+    if (!term || !consumed) return;
+    consumedRef.current = consumeTerminalOutput(terminal, consumed, text => term.write(text), () => term.reset());
+  }, [terminal.outputVersion]);
 
   useEffect(() => {
     if (!active) return;

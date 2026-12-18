@@ -91,8 +91,8 @@ async function language(path: string): Promise<Extension> {
     default: return [];
   }
 }
-interface Props { doc: DocumentModel; wrap: boolean; original?: string; activeTab?: EditorTab | null; readOnly?: boolean; onSelectLine?: (line: number) => void; blame?: FileBlameHunk[]; blameEnabled?: boolean; onOpenCommit?: (oid: string) => void }
-export function DocumentCodeEditor({ doc, wrap, original, activeTab, readOnly = false, onSelectLine, blame = [], blameEnabled = true, onOpenCommit }: Props) {
+interface Props { doc: DocumentModel; wrap: boolean; original?: string; activeTab?: EditorTab | null; isActive?: boolean; readOnly?: boolean; onSelectLine?: (line: number) => void; blame?: FileBlameHunk[]; blameEnabled?: boolean; onOpenCommit?: (oid: string) => void }
+export function DocumentCodeEditor({ doc, wrap, original, activeTab, isActive = true, readOnly = false, onSelectLine, blame = [], blameEnabled = true, onOpenCommit }: Props) {
   const contentVersion = useSyncExternalStore(fn => subscribeDocumentContent(doc.key, fn), () => doc.contentRevision);
   const host = useRef<HTMLDivElement>(null), view = useRef<EditorView | null>(null);
   const leftView = useRef<EditorView | null>(null);
@@ -139,7 +139,10 @@ export function DocumentCodeEditor({ doc, wrap, original, activeTab, readOnly = 
       EditorView.contentAttributes.of({ "aria-label": original === undefined ? "文件内容编辑器" : "工作区内容编辑器" }),
       EditorView.updateListener.of(update => {
         if (!readOnly) {
-          for (const transaction of update.transactions) updateDocument(doc, transaction, transaction.state.field(rawField));
+          // Selection/viewport/focus transactions carry no text change; skip them.
+          if (update.docChanged) for (const transaction of update.transactions) {
+            if (transaction.docChanged) updateDocument(doc, transaction, transaction.state.field(rawField));
+          }
           doc.state = update.state;
         }
         if (update.selectionSet) {
@@ -174,8 +177,18 @@ export function DocumentCodeEditor({ doc, wrap, original, activeTab, readOnly = 
       view.current = null; leftView.current = null; setMergeView(null); if (merge) merge.destroy(); else editor.destroy();
     };
     // Mounts preserve document selection and history across both editor surfaces.
+    // `original` is deliberately not a dependency: baseline updates are applied in place below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doc.key, doc.generation, original, readOnly]);
+  }, [doc.key, doc.generation, original !== undefined, readOnly]);
+  // A refreshed baseline only replaces the read-only side's text; both editor
+  // instances, the undo history and the selection of the editable side stay alive.
+  useEffect(() => {
+    const merge = mergeView;
+    if (!merge || original === undefined) return;
+    const text = original.replace(/\r\n/g, "\n");
+    if (merge.a.state.doc.length === text.length && merge.a.state.doc.toString() === text) return;
+    merge.a.dispatch({ changes: { from: 0, to: merge.a.state.doc.length, insert: text } });
+  }, [original, mergeView]);
   useEffect(() => {
     view.current?.dispatch({ effects: configuration.current.wrap.reconfigure(wrap ? EditorView.lineWrapping : []) });
     leftView.current?.dispatch({ effects: configuration.current.leftWrap.reconfigure(wrap ? EditorView.lineWrapping : []) });
@@ -198,6 +211,7 @@ export function DocumentCodeEditor({ doc, wrap, original, activeTab, readOnly = 
     const match = matches[next]; if (match) (match.side === "left" ? leftView.current : view.current)?.dispatch({effects: EditorView.scrollIntoView(match.from, {y: "center"})});
   };
   useEffect(() => {
+    if (!isActive) return;
     if (!readOnly) registerFindHandler(openFind);
     const onKey = (event: KeyboardEvent) => {
       if ((event.target as HTMLElement)?.closest('[role="dialog"], .modal-backdrop') || event.isComposing) return;

@@ -27,8 +27,8 @@ import {
 } from "lucide-react";
 import { IconButton } from "./IconButton";
 import { parseAnsiLine, type AnsiSegment } from "../utils/ansi";
-import { filterTerminalNoiseLines, stripAnsiCodes } from "../utils/terminalLogFilter";
-import type { ScriptItem, ScriptRunRecord } from "../types";
+import { filterTerminalNoiseLines, stripAnsiCodes, type LogFilterState } from "../utils/terminalLogFilter";
+import type { ScriptItem, ScriptLogLine, ScriptRunRecord } from "../types";
 import { sameWorkspace } from "../utils/workspaceIdentity";
 import type { RepositoryApi } from "../api";
 import type { TerminalRecord } from "../hooks/useTerminals";
@@ -68,6 +68,58 @@ function handleOpenExternalUrl(url: string) {
     window.open(url, "_blank", "noopener,noreferrer");
   });
 }
+
+/** One log line; memoized so appended output only parses and renders the new lines. */
+const ScriptLogRow = React.memo(function ScriptLogRow({ line }: { line: ScriptLogLine }) {
+  const segs = parseAnsiLine(line.text);
+  const grouped: Array<{ url?: string; items: AnsiSegment[] }> = [];
+  for (const seg of segs) {
+    const prev = grouped[grouped.length - 1];
+    if (seg.url && prev && prev.url === seg.url) {
+      prev.items.push(seg);
+    } else {
+      grouped.push({ url: seg.url, items: [seg] });
+    }
+  }
+  const renderSegSpan = (seg: AnsiSegment, key: number) => {
+    const style: React.CSSProperties = {};
+    if (seg.style.fg) style.color = seg.style.fg;
+    if (seg.style.bold) style.fontWeight = 600;
+    if (seg.style.dim) style.opacity = 0.7;
+    if (!seg.url && seg.style.underline) style.textDecoration = "underline";
+    return (
+      <span key={key} style={style}>
+        {seg.text}
+      </span>
+    );
+  };
+  return (
+    <div className={`whitespace-pre-wrap break-all ${line.stream === "system" ? "text-[#868686] italic" : ""}`}>
+      {grouped.length === 0
+        ? " "
+        : grouped.map((grp, gi) =>
+            grp.url ? (
+              <a
+                key={gi}
+                href={grp.url}
+                className="cursor-pointer text-[#4ec9b0] underline decoration-1 underline-offset-2 hover:text-[#75beff] hover:brightness-125"
+                title={`在默认浏览器打开 ${grp.url}`}
+                onClick={(e) => {
+                  e.preventDefault();
+                  handleOpenExternalUrl(grp.url!);
+                }}
+              >
+                {grp.items.map((it, ii) => renderSegSpan(it, ii))}
+              </a>
+            ) : (
+              <React.Fragment key={gi}>
+                {grp.items.map((it, ii) => renderSegSpan(it, ii))}
+              </React.Fragment>
+            ),
+          )}
+    </div>
+  );
+});
 
 function RunStatusDot({ status }: { status: ScriptRunRecord["status"] }) {
   if (status === "running") {
@@ -114,6 +166,9 @@ export const ScriptRunnerConsole = React.memo(function ScriptRunnerConsole({
   const logContainerRef = useRef<HTMLDivElement>(null);
   const runTabsRef = useRef<HTMLDivElement>(null);
 
+  // Noise filtering is incremental: lines are append-only, so the result for the
+  // already-processed prefix (and its warning-block state) is reused on every chunk.
+  const noiseCache = useRef<{ runId: string; count: number; last: ScriptLogLine | undefined; lines: ScriptLogLine[]; hiddenCount: number; state: LogFilterState } | null>(null);
   const { displayedLines, hiddenNoiseCount } = useMemo(() => {
     if (!activeRun) return { displayedLines: [], hiddenNoiseCount: 0 };
     const all = activeRun.partial_line
@@ -123,14 +178,34 @@ export const ScriptRunnerConsole = React.memo(function ScriptRunnerConsole({
             id: -1,
             stream: "stdout" as const,
             text: activeRun.partial_line,
+            plain: stripAnsiCodes(activeRun.partial_line),
           },
         ]
       : activeRun.lines;
 
-    const base = hideNoise ? filterTerminalNoiseLines(all) : { lines: all, hiddenCount: 0 };
+    let base: { lines: ScriptLogLine[]; hiddenCount: number };
+    if (!hideNoise) {
+      base = { lines: all, hiddenCount: 0 };
+    } else {
+      const cached = noiseCache.current;
+      const reusable = cached && cached.runId === activeRun.run_id && cached.count <= activeRun.lines.length
+        && activeRun.lines[cached.count - 1] === cached.last;
+      if (reusable) {
+        const tail = filterTerminalNoiseLines(activeRun.lines.slice(cached.count), cached.state);
+        base = { lines: [...cached.lines, ...tail.lines], hiddenCount: cached.hiddenCount + tail.hiddenCount };
+        if (!activeRun.partial_line) {
+          noiseCache.current = { runId: activeRun.run_id, count: activeRun.lines.length, last: activeRun.lines[activeRun.lines.length - 1], lines: base.lines, hiddenCount: base.hiddenCount, state: { inWarningBlock: tail.inWarningBlock } };
+        }
+      } else {
+        const full = filterTerminalNoiseLines(activeRun.lines);
+        noiseCache.current = { runId: activeRun.run_id, count: activeRun.lines.length, last: activeRun.lines[activeRun.lines.length - 1], lines: full.lines, hiddenCount: full.hiddenCount, state: { inWarningBlock: full.inWarningBlock } };
+        const tail = activeRun.partial_line ? filterTerminalNoiseLines([all[all.length - 1]], full) : { lines: [], hiddenCount: 0 };
+        base = { lines: [...full.lines, ...tail.lines], hiddenCount: full.hiddenCount + tail.hiddenCount };
+      }
+    }
     const q = logFilter.trim().toLowerCase();
     const filtered = q
-      ? base.lines.filter((l) => stripAnsiCodes(l.text).toLowerCase().includes(q))
+      ? base.lines.filter((l) => (l.plain ?? stripAnsiCodes(l.text)).toLowerCase().includes(q))
       : base.lines;
     return {
       displayedLines: filtered,
@@ -170,7 +245,7 @@ export const ScriptRunnerConsole = React.memo(function ScriptRunnerConsole({
 
   const handleCopyAll = useCallback(() => {
     if (!activeRun) return;
-    const plain = displayedLines.map((l) => stripAnsiCodes(l.text)).join("\n");
+    const plain = displayedLines.map((l) => l.plain ?? stripAnsiCodes(l.text)).join("\n");
     void navigator.clipboard.writeText(plain);
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1800);
@@ -406,63 +481,7 @@ export const ScriptRunnerConsole = React.memo(function ScriptRunnerConsole({
                   : "暂无日志输出"}
           </div>
         ) : (
-          displayedLines.map((line) => {
-            const segs = parseAnsiLine(line.text);
-            const grouped: Array<{ url?: string; items: AnsiSegment[] }> = [];
-            for (const seg of segs) {
-              const prev = grouped[grouped.length - 1];
-              if (seg.url && prev && prev.url === seg.url) {
-                prev.items.push(seg);
-              } else {
-                grouped.push({ url: seg.url, items: [seg] });
-              }
-            }
-
-            const renderSegSpan = (seg: AnsiSegment, key: number) => {
-              const style: React.CSSProperties = {};
-              if (seg.style.fg) style.color = seg.style.fg;
-              if (seg.style.bold) style.fontWeight = 600;
-              if (seg.style.dim) style.opacity = 0.7;
-              if (!seg.url && seg.style.underline) style.textDecoration = "underline";
-              return (
-                <span key={key} style={style}>
-                  {seg.text}
-                </span>
-              );
-            };
-
-            return (
-              <div
-                key={line.id}
-                className={`whitespace-pre-wrap break-all ${
-                  line.stream === "system" ? "text-[#868686] italic" : ""
-                }`}
-              >
-                {grouped.length === 0
-                  ? " "
-                  : grouped.map((grp, gi) =>
-                      grp.url ? (
-                        <a
-                          key={gi}
-                          href={grp.url}
-                          className="cursor-pointer text-[#4ec9b0] underline decoration-1 underline-offset-2 hover:text-[#75beff] hover:brightness-125"
-                          title={`在默认浏览器打开 ${grp.url}`}
-                          onClick={(e) => {
-                            e.preventDefault();
-                            handleOpenExternalUrl(grp.url!);
-                          }}
-                        >
-                          {grp.items.map((it, ii) => renderSegSpan(it, ii))}
-                        </a>
-                      ) : (
-                        <React.Fragment key={gi}>
-                          {grp.items.map((it, ii) => renderSegSpan(it, ii))}
-                        </React.Fragment>
-                      ),
-                    )}
-              </div>
-            );
-          })
+          displayedLines.map((line) => <ScriptLogRow key={line.id} line={line} />)
         )}
       </div>}
     </div>

@@ -26,13 +26,22 @@ export function stripAnsiCodes(text: string): string {
 export interface LogFilterOutput {
   lines: ScriptLogLine[];
   hiddenCount: number;
+  /** Whether the last processed line opened a warning block (continuation lines follow). */
+  inWarningBlock: boolean;
+}
+
+export interface LogFilterState {
+  inWarningBlock: boolean;
 }
 
 /** 过滤终端日志中的警告类与信息类噪声，同时保护真实报错、服务地址与核心构建摘要。 */
-export function filterTerminalNoiseLines(lines: ScriptLogLine[]): LogFilterOutput {
+export function filterTerminalNoiseLines(
+  lines: ScriptLogLine[],
+  state: LogFilterState = { inWarningBlock: false },
+): LogFilterOutput {
   const kept: ScriptLogLine[] = [];
   let hiddenCount = 0;
-  let inWarningBlock = false;
+  let inWarningBlock = state.inWarningBlock;
 
   for (const line of lines) {
     if (line.stream === "system") {
@@ -40,7 +49,7 @@ export function filterTerminalNoiseLines(lines: ScriptLogLine[]): LogFilterOutpu
       continue;
     }
 
-    const plain = stripAnsiCodes(line.text);
+    const plain = line.plain ?? stripAnsiCodes(line.text);
     const trimmed = plain.trim();
 
     if (trimmed.length === 0) {
@@ -80,5 +89,5 @@ export function filterTerminalNoiseLines(lines: ScriptLogLine[]): LogFilterOutpu
     kept.push(line);
   }
 
-  return { lines: kept, hiddenCount };
+  return { lines: kept, hiddenCount, inWarningBlock };
 }

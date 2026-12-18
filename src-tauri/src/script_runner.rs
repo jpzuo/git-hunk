@@ -6,6 +6,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use tauri::{AppHandle, Emitter};
 
@@ -144,13 +145,26 @@ fn spawn_output_reader<R: Read + Send + 'static>(
     run_id: String,
     workspace: String,
     stream_name: &'static str,
+    reader: R,
+) {
+    spawn_batched_output(app, "script://output", reader, move |chunk| ScriptOutputEvent {
+        run_id: run_id.clone(),
+        workspace: workspace.clone(),
+        stream: stream_name.to_string(),
+        chunk,
+    });
+}
+
+/// Reads `reader` to EOF and pushes its decoded text as micro-batched events
+/// (35ms / 16KB, whichever comes first). Shared by the script console and the
+/// terminal so neither emits one IPC event per small PTY read.
+pub fn spawn_batched_output<R: Read + Send + 'static, E: serde::Serialize + Clone + Send + 'static>(
+    app: AppHandle,
+    event: &'static str,
     mut reader: R,
+    make_event: impl Fn(String) -> E + Send + 'static,
 ) {
     use std::sync::mpsc;
-    use std::time::{Duration, Instant};
-
-    const FLUSH_INTERVAL: Duration = Duration::from_millis(35);
-    const FLUSH_MAX_BYTES: usize = 16 * 1024;
 
     let (tx, rx) = mpsc::sync_channel::<String>(64);
 
@@ -179,49 +193,47 @@ fn spawn_output_reader<R: Read + Send + 'static>(
     });
 
     // 批发送线程：按 35ms / 16KB 微批合并 IPC 推送，避免构建刷屏时触发前端渲染风暴
-    std::thread::spawn(move || {
-        let mut batch = String::new();
-        let mut last_flush = Instant::now();
+    std::thread::spawn(move || batch_stream(rx, |chunk| {
+        let _ = app.emit(event, make_event(chunk));
+    }));
+}
 
-        let emit_batch = |buf: &mut String| {
-            if buf.is_empty() {
-                return;
-            }
-            let chunk = std::mem::take(buf);
-            let _ = app.emit(
-                "script://output",
-                ScriptOutputEvent {
-                    run_id: run_id.clone(),
-                    workspace: workspace.clone(),
-                    stream: stream_name.to_string(),
-                    chunk,
-                },
-            );
-        };
+const FLUSH_INTERVAL: Duration = Duration::from_millis(35);
+const FLUSH_MAX_BYTES: usize = 16 * 1024;
 
-        loop {
-            let wait = FLUSH_INTERVAL.saturating_sub(last_flush.elapsed());
-            match rx.recv_timeout(wait) {
-                Ok(part) => {
-                    batch.push_str(&part);
-                    if batch.len() >= FLUSH_MAX_BYTES || last_flush.elapsed() >= FLUSH_INTERVAL {
-                        emit_batch(&mut batch);
-                        last_flush = Instant::now();
-                    }
-                }
-                Err(mpsc::RecvTimeoutError::Timeout) => {
-                    if !batch.is_empty() {
-                        emit_batch(&mut batch);
-                    }
+/// Combines small chunks read within `FLUSH_INTERVAL` into one `emit` call;
+/// a batch reaching `FLUSH_MAX_BYTES` is flushed immediately. Flushes the
+/// remainder when the channel closes.
+fn batch_stream(rx: std::sync::mpsc::Receiver<String>, mut emit: impl FnMut(String)) {
+    use std::time::Instant;
+    use std::sync::mpsc::RecvTimeoutError;
+
+    let mut batch = String::new();
+    let mut last_flush = Instant::now();
+    loop {
+        let wait = FLUSH_INTERVAL.saturating_sub(last_flush.elapsed());
+        match rx.recv_timeout(wait) {
+            Ok(part) => {
+                batch.push_str(&part);
+                if batch.len() >= FLUSH_MAX_BYTES || last_flush.elapsed() >= FLUSH_INTERVAL {
+                    emit(std::mem::take(&mut batch));
                     last_flush = Instant::now();
                 }
-                Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    emit_batch(&mut batch);
-                    break;
+            }
+            Err(RecvTimeoutError::Timeout) => {
+                if !batch.is_empty() {
+                    emit(std::mem::take(&mut batch));
                 }
+                last_flush = Instant::now();
+            }
+            Err(RecvTimeoutError::Disconnected) => {
+                if !batch.is_empty() {
+                    emit(batch);
+                }
+                break;
             }
         }
-    });
+    }
 }
 
 /// 选出要终止的进程，并就地标记为「用户主动停止」。
@@ -456,6 +468,34 @@ pub fn build_shell_command(command_line: &str, cwd: &Path) -> Command {
 mod tests {
     use super::*;
     use std::sync::atomic::AtomicBool;
+
+    #[test]
+    fn batch_stream_merges_small_chunks_within_the_flush_interval() {
+        let (tx, rx) = std::sync::mpsc::sync_channel::<String>(64);
+        let emitted = Arc::new(Mutex::new(Vec::<String>::new()));
+        let sink = Arc::clone(&emitted);
+        let worker = std::thread::spawn(move || {
+            batch_stream(rx, |chunk| sink.lock().unwrap().push(chunk));
+        });
+        // Three quick reads inside one interval become a single event.
+        for part in ["a", "b", "c"] {
+            tx.send(part.to_string()).unwrap();
+        }
+        std::thread::sleep(Duration::from_millis(80));
+        // A later read after the interval is its own event, and a large chunk is
+        // flushed immediately without waiting for the timer and without merging
+        // with the preceding small read.
+        tx.send("d".to_string()).unwrap();
+        std::thread::sleep(Duration::from_millis(80));
+        tx.send("x".repeat(FLUSH_MAX_BYTES)).unwrap();
+        drop(tx);
+        worker.join().unwrap();
+        let batches = emitted.lock().unwrap().clone();
+        assert_eq!(batches.len(), 3, "{batches:?}");
+        assert_eq!(batches[0], "abc");
+        assert_eq!(batches[1], "d");
+        assert_eq!(batches[2].len(), FLUSH_MAX_BYTES);
+    }
 
     fn entry(run_id: &str, workspace: &str, pid: u32) -> (String, RunningProcess) {
         (

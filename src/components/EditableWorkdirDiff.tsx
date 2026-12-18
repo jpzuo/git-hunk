@@ -28,6 +28,6 @@ export function EditableWorkdirDiff(props: ComponentProps<typeof SideBySideDiff>
     <DocumentStatus doc={doc} />
     <div className="grid grid-cols-2 border-b border-[#333] text-[11px] text-[#9d9d9d]"><span className="px-3 py-1">暂存版本 · 只读</span><span className="px-3 py-1">工作区 · {doc.disk.read_only_reason || "可编辑"}</span></div>
     {!doc.disk.exists && !doc.dirty ? <div className="p-5 text-[12px] text-[#e2c08d]">工作区文件已被删除</div> : doc.disk.content === null && !doc.dirty ? <div className="p-5 text-[12px] text-[#e2c08d]">{doc.disk.read_only_reason}</div> :
-      <DocumentCodeEditor doc={doc} wrap={wrap} original={pair.old_content} activeTab={activeTab} readOnly={Boolean(doc.disk.read_only_reason)} />}
+      <DocumentCodeEditor doc={doc} wrap={wrap} original={pair.old_content} activeTab={activeTab} isActive={props.isActive ?? true} readOnly={Boolean(doc.disk.read_only_reason)} />}
   </div>;
 }

@@ -61,6 +61,8 @@ import { QuickPick } from "./components/QuickPick";
 import { GitFileActionPicker } from "./components/GitFileActionPicker";
 import { fileActionCandidates } from "./commands/fileActions";
 import { SideBySideDiff, CommitList, BranchQuickPick, CreateWorktreeDialog, MergeBranchDialog, PullDialog, PushDialog, RepositoriesPanel, ScriptsPanel, ScriptRunnerConsole, StashReviewPage, UpdateDialog } from "./components/DeferredPanels";
+import { WorkdirDiffTabs } from "./components/WorkdirDiffTabs";
+import { createRefreshCounters, createRefreshScheduler, type RefreshDomain } from "./hooks/refreshScheduler";
 import { gitCommandAvailability } from "./commands/availability";
 import { SourceControlPanel } from "./components/SourceControlPanel";
 import { IconButton } from "./components/IconButton";
@@ -102,6 +104,7 @@ import type {
   GitHunkTarget,
   RepoStatus,
   SearchHighlightSpec,
+  BranchInfo,
   StageArea,
   StashInfo,
   TagInfo,
@@ -114,6 +117,7 @@ import type {
   ConflictMergeData,
   FilePair,
   HistoryCommit,
+  CommitPage,
 } from "./historyTypes";
 
 const ConflictWorkspace = lazy(() =>
@@ -432,8 +436,19 @@ export default function App() {
   // ---------------- 其他 ----------------
   const [paletteOpen, setPaletteOpen] = useState(false);
   const busyRef = useRef(false);
-  /** 最近一次写操作触发后台刷新的时间，用于抑制 watcher 的重复全量刷新。 */
-  const writeRefreshAt = useRef(0);
+  const refreshLoaders = useRef<Record<RefreshDomain, () => Promise<unknown>> | null>(null);
+  const refreshError = useRef((error: unknown) => { void error; });
+  const refreshCounts = useMemo(() => createRefreshCounters(), []);
+  const refreshScheduler = useMemo(() => createRefreshScheduler<RefreshDomain, Record<RefreshDomain, () => Promise<unknown>>>({
+    status: () => refreshLoaders.current!.status(),
+    history: () => refreshLoaders.current!.history(),
+    branches: () => refreshLoaders.current!.branches(),
+    stashes: () => refreshLoaders.current!.stashes(),
+    tags: () => refreshLoaders.current!.tags(),
+  }, {
+    onError: (_domain, error) => refreshError.current(error),
+    onLoaded: domain => refreshCounts.hit(domain),
+  }), []);
 
   const repoPath = activeWorkspacePath;
   const operationRunning = useSyncExternalStore(
@@ -1525,87 +1540,67 @@ export default function App() {
     [api, tabs, activeTabId, workdirSelection],
   );
 
+  // 写后刷新统一经过调度器：同一 tick 内的重复请求按领域合并，在途刷新会吸收
+  // 期间的新失效（最多补跑一轮），避免一次操作触发多次 status/history 计算。
+  refreshError.current = handleError;
+  refreshLoaders.current = {
+    status: async () => {
+      const st = await refreshStatus(true);
+      await syncWorkdirTabs(st);
+      return st;
+    },
+    history: () => loadHistory(0, false),
+    branches: () => loadBranches(),
+    stashes: () => loadStashes(),
+    tags: () => loadTags(),
+  };
+
   /** 暂存/取消暂存/丢弃专用极速局部刷新：仅刷新 status 与当前文件对比，不打扰 history/branches/stashes/tags */
   const reloadAfterStaging = useCallback(
     async (_targetPath?: string) => {
-      const st = await refreshStatus(true);
-      await syncWorkdirTabs(st);
+      await refreshScheduler.invalidate("status");
     },
-    [refreshStatus, syncWorkdirTabs],
+    [refreshScheduler],
   );
 
   /** 提交/修改提交/撤销提交后刷新：刷新 status + 当前对比 + history */
   const reloadAfterCommit = useCallback(async () => {
-    const [st, page] = await Promise.all([
-      refreshStatus(true),
-      loadHistory(0, false),
-      loadBranches(),
-    ]);
-    await syncWorkdirTabs(st);
-    if (page?.commits[0]) {
-      void loadCommitDetail(page.commits[0].oid, false);
-    }
-  }, [refreshStatus, syncWorkdirTabs, loadHistory, loadCommitDetail, loadBranches]);
+    const { history: page } = await refreshScheduler.invalidate("status", "history", "branches");
+    const first = (page as CommitPage | null | undefined)?.commits[0];
+    if (first) void loadCommitDetail(first.oid, false);
+  }, [refreshScheduler, loadCommitDetail]);
 
   /** 分支切换/创建/重命名后刷新：刷新 status + branches + history */
   const reloadAfterBranchChange = useCallback(async () => {
-    const [st, branchList] = await Promise.all([refreshStatus(true), loadBranches()]);
+    const { branches: branchList } = await refreshScheduler.invalidate("status", "branches");
     let effectiveScope = historyBranchScope;
     if (
       effectiveScope !== "HEAD" &&
       effectiveScope !== "__ALL__" &&
-      !branchList.some((b) => b.name === effectiveScope)
+      !(branchList as BranchInfo[] | undefined)?.some((b) => b.name === effectiveScope)
     ) {
       effectiveScope = "HEAD";
       setHistoryBranchScope("HEAD");
     }
-    const [page] = await Promise.all([
-      loadHistory(0, false, effectiveScope),
-      syncWorkdirTabs(st),
-    ]);
-    if (page?.commits[0]) {
-      void loadCommitDetail(page.commits[0].oid, false);
-    }
-  }, [
-    refreshStatus,
-    syncWorkdirTabs,
-    loadBranches,
-    loadHistory,
-    loadCommitDetail,
-    historyBranchScope,
-  ]);
+    const { history: page } = await refreshScheduler.invalidate("history");
+    const first = (page as CommitPage | null | undefined)?.commits[0];
+    if (first) void loadCommitDetail(first.oid, false);
+  }, [refreshScheduler, loadCommitDetail, historyBranchScope]);
 
-  /** Stash 保存/弹出/应用/丢弃后刷新：刷新 status + stashes */
+  /** Stash 保存/弹出/应用/丢弃后刷新：刷新 status（含当前文件对比）+ stashes */
   const reloadAfterStashChange = useCallback(async () => {
-    await Promise.all([refreshStatus(true), loadStashes()]);
-    if (workdirSelection) {
-      void reloadAfterStaging();
-    }
-  }, [refreshStatus, loadStashes, reloadAfterStaging, workdirSelection]);
+    await refreshScheduler.invalidate("status", "stashes");
+  }, [refreshScheduler]);
 
   /** 标签创建/删除/推送后刷新：刷新 tags */
   const reloadAfterTagChange = useCallback(async () => {
-    await loadTags();
-  }, [loadTags]);
+    await refreshScheduler.invalidate("tags");
+  }, [refreshScheduler]);
 
-  /** 全量操作后刷新兜底：状态 + 当前 diff + 历史 + 分支/stash/tag/remote。 */
+  /** 全量操作后刷新兜底：状态 + 当前 diff + 历史 + 分支/stash/tag。 */
   const reloadAfterWrite = useCallback(async () => {
-    const [st] = await Promise.all([
-      refresh(),
-      loadHistory(0, false),
-      loadBranches(),
-      loadStashes(),
-      loadTags(),
-    ]);
-    await syncWorkdirTabs(st);
-  }, [
-    refresh,
-    syncWorkdirTabs,
-    loadHistory,
-    loadBranches,
-    loadStashes,
-    loadTags,
-  ]);
+    await refreshScheduler.invalidate("status", "history", "branches", "stashes", "tags");
+  }, [refreshScheduler]);
 
   // Restore one identity only; the hook owns a single task across StrictMode subscriptions.
   const startupAccepted = useRef(false);
@@ -1707,11 +1702,10 @@ export default function App() {
     await refreshDocuments(status?.workdir);
     invalidateLists();
     setExplorerRefreshNonce(n => n + 1);
-    // 刚由写操作触发过后台刷新：跳过第二次全量刷新，避免全屏 loading 与重复 status/history。
-    if (Date.now() - writeRefreshAt.current < 1500) return;
-    const st = await refresh();
-    await syncWorkdirTabs(st);
-    if (nav === "history") { await loadHistory(0, false); void loadBranches(); void loadTags(); }
+    // 刚由写操作刷新过（以其完成时刻计）：写操作自己产生的文件事件不再触发第二次 status。
+    const domains: RefreshDomain[] = Date.now() - refreshScheduler.lastCompleted("status") < 1500 ? [] : ["status"];
+    if (nav === "history") domains.push("history", "branches", "tags");
+    await refreshScheduler.invalidate(...domains);
     if (reposDropdownOpenRef.current) void loadCatalog();
   }, async () => {
     invalidateLists();
@@ -2375,7 +2369,6 @@ export default function App() {
 
   /** 命令完成后把刷新放到后台执行：立即返回给调用方（弹窗得以关闭），busy 保持到刷新结束以抑制 watcher 重复刷新。 */
   const runInBackground = (reload: () => Promise<void>) => {
-    writeRefreshAt.current = Date.now();
     busyRef.current = true;
     void reload().catch(() => {}).finally(() => {
       busyRef.current = false;
@@ -3456,72 +3449,79 @@ export default function App() {
                     onShowToast={showToast}
                   />
                 ) : activeTab.kind === "workdir-diff" ? (
-                  <SideBySideDiff
-                    key={activeTab.id}
-                    pair={tabPairs[activeTab.id] ?? (workdirPair?.path === activeTab.path ? workdirPair : null)}
-                    loading={!!tabLoadingMap[activeTab.id] || (diffLoading && !tabPairs[activeTab.id])}
-                    area={activeTab.workdirArea || selectedArea}
-                    activeTab={activeTab}
-                    workdir={repoPath}
-                    selectedHunkIndex={commandHunk?.index}
-                    onSelectHunk={(index, expectedVersion) => setCurrentHunk({
-                      tabId: activeTab.id, path: activeTab.path, area: activeTab.workdirArea!, index, expectedVersion,
-                    })}
-                    onStageHunk={
-                      (activeTab.workdirArea || selectedArea) === "unstaged"
-                        ? (i) => void onStageHunk(i)
-                        : undefined
-                    }
-                    onUnstageHunk={
-                      (activeTab.workdirArea || selectedArea) === "staged"
-                        ? (i) => void onUnstageHunk(i)
-                        : undefined
-                    }
-                    onDiscardHunk={
-                      (activeTab.workdirArea || selectedArea) === "unstaged"
-                        ? (i) => void onDiscardHunk(i)
-                        : undefined
-                    }
-                    onStageFile={
-                      (activeTab.workdirArea || selectedArea) === "unstaged"
-                        ? () => void onStageFile(activeTab.path)
-                        : undefined
-                    }
-                    onOpenConflictWorkspace={() => void openConflictWorkspace()}
-                    onResolveConflict={async (blockIndex, expectedStartLine, resolution) => {
-                      // 与合并工作区共用同一个后端入口：解决该块后如果文件内已
-                      // 没有冲突标记，就顺手暂存，让文件离开冲突状态。
-                      await api.resolveConflict(
-                        activeTab.path,
-                        blockIndex,
-                        expectedStartLine,
-                        resolution,
-                      );
-                      const pair = await api.workdirFilePair(activeTab.path, "unstaged");
-                      if (pair.conflict_blocks.length === 0) {
-                        await api.stageFile(activeTab.path);
-                      }
-                      await refreshCtx();
-                    }}
-                    onUnstageFile={
-                      (activeTab.workdirArea || selectedArea) === "staged"
-                        ? () => void onUnstageFile(activeTab.path)
-                        : undefined
-                    }
-                    onDiscardFile={
-                      (activeTab.workdirArea || selectedArea) === "unstaged"
-                        ? () => void onDiscardFile(activeTab.path, "unstaged")
-                        : undefined
-                    }
-                    onPrevFile={onPrevFile}
-                    onNextFile={onNextFile}
-                    hasPrevFile={hasPrevFile}
-                    hasNextFile={hasNextFile}
-                    onOpenFile={() => openPreviewTab(activeTab.path)}
-                    onCopyPath={() => {
-                      void navigator.clipboard.writeText(activeTab.path);
-                      showToast("info", "已复制路径至剪贴板");
-                    }}
+                  <WorkdirDiffTabs
+                    tabs={tabs.filter((tab) => tab.kind === "workdir-diff")}
+                    activeId={activeTab.id}
+                    render={(tab) => (
+                      <SideBySideDiff
+                        key={tab.id}
+                        isActive={tab.id === activeTab.id}
+                        pair={tabPairs[tab.id] ?? (workdirPair?.path === tab.path ? workdirPair : null)}
+                        loading={!!tabLoadingMap[tab.id] || (diffLoading && !tabPairs[tab.id])}
+                        area={tab.workdirArea || selectedArea}
+                        activeTab={tab.id === activeTab.id ? tab : null}
+                        workdir={repoPath}
+                        selectedHunkIndex={tab.id === activeTab.id ? commandHunk?.index : undefined}
+                        onSelectHunk={(index, expectedVersion) => setCurrentHunk({
+                          tabId: tab.id, path: tab.path, area: tab.workdirArea!, index, expectedVersion,
+                        })}
+                        onStageHunk={
+                          (tab.workdirArea || selectedArea) === "unstaged"
+                            ? (i) => void onStageHunk(i)
+                            : undefined
+                        }
+                        onUnstageHunk={
+                          (tab.workdirArea || selectedArea) === "staged"
+                            ? (i) => void onUnstageHunk(i)
+                            : undefined
+                        }
+                        onDiscardHunk={
+                          (tab.workdirArea || selectedArea) === "unstaged"
+                            ? (i) => void onDiscardHunk(i)
+                            : undefined
+                        }
+                        onStageFile={
+                          (tab.workdirArea || selectedArea) === "unstaged"
+                            ? () => void onStageFile(tab.path)
+                            : undefined
+                        }
+                        onOpenConflictWorkspace={() => void openConflictWorkspace()}
+                        onResolveConflict={async (blockIndex, expectedStartLine, resolution) => {
+                          // 与合并工作区共用同一个后端入口：解决该块后如果文件内已
+                          // 没有冲突标记，就顺手暂存，让文件离开冲突状态。
+                          await api.resolveConflict(
+                            tab.path,
+                            blockIndex,
+                            expectedStartLine,
+                            resolution,
+                          );
+                          const pair = await api.workdirFilePair(tab.path, "unstaged");
+                          if (pair.conflict_blocks.length === 0) {
+                            await api.stageFile(tab.path);
+                          }
+                          await refreshCtx();
+                        }}
+                        onUnstageFile={
+                          (tab.workdirArea || selectedArea) === "staged"
+                            ? () => void onUnstageFile(tab.path)
+                            : undefined
+                        }
+                        onDiscardFile={
+                          (tab.workdirArea || selectedArea) === "unstaged"
+                            ? () => void onDiscardFile(tab.path, "unstaged")
+                            : undefined
+                        }
+                        onPrevFile={onPrevFile}
+                        onNextFile={onNextFile}
+                        hasPrevFile={hasPrevFile}
+                        hasNextFile={hasNextFile}
+                        onOpenFile={() => openPreviewTab(tab.path)}
+                        onCopyPath={() => {
+                          void navigator.clipboard.writeText(tab.path);
+                          showToast("info", "已复制路径至剪贴板");
+                        }}
+                      />
+                    )}
                   />
                 ) : activeTab.kind === "commit-diff" ? (
                   <SideBySideDiff

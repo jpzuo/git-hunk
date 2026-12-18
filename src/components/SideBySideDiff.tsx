@@ -366,6 +366,8 @@ interface Props {
   area?: StageArea;
   activeTab?: EditorTab | null;
   workdir?: string | null;
+  /** False when the pane is mounted but not the visible tab. */
+  isActive?: boolean;
   onStageHunk?: (hunkIndex: number) => void;
   onUnstageHunk?: (hunkIndex: number) => void;
   onDiscardHunk?: (hunkIndex: number) => void;
@@ -620,6 +622,8 @@ const ReadOnlyDiff = React.memo(function ReadOnlyDiff({
     end: number;
   }
 
+  // The match index is independent of the active item: F3 / Shift+F3 only changes
+  // which row is decorated below, never rescans the file.
   const { diffMatches, leftHighlightsMap, rightHighlightsMap } = useMemo(() => {
     const occs: DiffMatchOccurrence[] = [];
     const leftMap = new Map<number, CodeHighlightRange[]>();
@@ -638,11 +642,9 @@ const ReadOnlyDiff = React.memo(function ReadOnlyDiff({
         const leftRanges: CodeHighlightRange[] = [];
         const rightRanges: CodeHighlightRange[] = [];
         for (const sp of spans) {
-          const idx = occs.length;
-          const isActive = idx === activeMatchIdx;
           occs.push({ rowIndex: ri, side: "right", start: sp.start, end: sp.end });
           leftRanges.push({ start: sp.start, end: sp.end, active: false });
-          rightRanges.push({ start: sp.start, end: sp.end, active: isActive });
+          rightRanges.push({ start: sp.start, end: sp.end, active: false });
         }
         leftMap.set(ri, leftRanges);
         rightMap.set(ri, rightRanges);
@@ -652,9 +654,8 @@ const ReadOnlyDiff = React.memo(function ReadOnlyDiff({
           if (spans.length > 0) {
             const ranges: CodeHighlightRange[] = [];
             for (const sp of spans) {
-              const idx = occs.length;
               occs.push({ rowIndex: ri, side: "left", start: sp.start, end: sp.end });
-              ranges.push({ start: sp.start, end: sp.end, active: idx === activeMatchIdx });
+              ranges.push({ start: sp.start, end: sp.end, active: false });
             }
             leftMap.set(ri, ranges);
           }
@@ -664,9 +665,8 @@ const ReadOnlyDiff = React.memo(function ReadOnlyDiff({
           if (spans.length > 0) {
             const ranges: CodeHighlightRange[] = [];
             for (const sp of spans) {
-              const idx = occs.length;
               occs.push({ rowIndex: ri, side: "right", start: sp.start, end: sp.end });
-              ranges.push({ start: sp.start, end: sp.end, active: idx === activeMatchIdx });
+              ranges.push({ start: sp.start, end: sp.end, active: false });
             }
             rightMap.set(ri, ranges);
           }
@@ -675,7 +675,14 @@ const ReadOnlyDiff = React.memo(function ReadOnlyDiff({
     }
 
     return { diffMatches: occs, leftHighlightsMap: leftMap, rightHighlightsMap: rightMap };
-  }, [findOpen, findRegex, rows, activeMatchIdx]);
+  }, [findOpen, findRegex, rows]);
+
+  const activeMatch = findOpen ? diffMatches[activeMatchIdx] : undefined;
+  const highlightsFor = (side: "left" | "right", ri: number): CodeHighlightRange[] | undefined => {
+    const base = (side === "left" ? leftHighlightsMap : rightHighlightsMap).get(ri);
+    if (!base || !activeMatch || activeMatch.rowIndex !== ri || activeMatch.side !== side) return base;
+    return base.map(range => ({ ...range, active: range.start === activeMatch.start }));
+  };
 
   useEffect(() => {
     if (diffMatches.length === 0) {
@@ -1128,7 +1135,7 @@ const ReadOnlyDiff = React.memo(function ReadOnlyDiff({
                       <CodeLine
                         tokens={tokensFor("old", row.left?.no)}
                         fallback={row.left?.text ?? ""}
-                        highlights={leftHighlightsMap.get(ri)}
+                         highlights={highlightsFor("left", ri)}
                       />
                     </span>
                   </div>
@@ -1140,7 +1147,7 @@ const ReadOnlyDiff = React.memo(function ReadOnlyDiff({
                       <CodeLine
                         tokens={tokensFor("new", row.right?.no)}
                         fallback={row.right?.text ?? ""}
-                        highlights={rightHighlightsMap.get(ri)}
+                         highlights={highlightsFor("right", ri)}
                       />
                     </span>
                   </div>
@@ -1162,7 +1169,7 @@ const ReadOnlyDiff = React.memo(function ReadOnlyDiff({
                           <CodeLine
                             tokens={tokensFor("old", row.left.no)}
                             fallback={row.left.text}
-                            highlights={leftHighlightsMap.get(ri)}
+                             highlights={highlightsFor("left", ri)}
                           />
                         </span>
                       </>
@@ -1183,7 +1190,7 @@ const ReadOnlyDiff = React.memo(function ReadOnlyDiff({
                           <CodeLine
                             tokens={tokensFor("new", row.right.no)}
                             fallback={row.right.text}
-                            highlights={rightHighlightsMap.get(ri)}
+                             highlights={highlightsFor("right", ri)}
                           />
                         </span>
                       </>

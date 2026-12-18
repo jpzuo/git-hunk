@@ -29,11 +29,13 @@ export function useCodeRows(count: number, container: RefObject<HTMLDivElement |
       if (!element.clientWidth) return;
       const resized = width.current !== element.clientWidth;
       width.current = element.clientWidth;
-      const rows = [...element.querySelectorAll<HTMLElement>("[data-code-row]")];
+      // Only rendered (visible) rows carry data-code-row; measure them without
+      // forcing layout of anything else.
+      const rows = element.querySelectorAll<HTMLElement>("[data-code-row]");
       setMeasurements(previous => {
         const next = resized ? new Map<number, number>() : new Map(previous);
         let changed = resized && previous.size > 0;
-        for (const row of rows) {
+        for (const row of rows.values()) {
           const height = row.getBoundingClientRect().height;
           const index = Number(row.dataset.codeRow);
           if (height > 0 && Math.abs((next.get(index) ?? 20) - height) > 0.5) { next.set(index, height); changed = true; }
@@ -42,11 +44,23 @@ export function useCodeRows(count: number, container: RefObject<HTMLDivElement |
         return next;
       });
     };
+    // Scroll only changes which rows are rendered; observe them through a
+    // MutationObserver on the container instead of re-registering on every render.
+    let attached: Element[] = [];
+    const observeRows = () => {
+      const current = element.querySelectorAll("[data-code-row]");
+      if (current.length === attached.length && attached.every((row, i) => current[i] === row)) return;
+      for (const row of attached) observer.unobserve(row);
+      attached = [...current];
+      for (const row of attached) observer.observe(row);
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
-    element.querySelectorAll("[data-code-row]").forEach(row => observer.observe(row));
-    return () => observer.disconnect();
-  });
+    observeRows();
+    const mutations = new MutationObserver(observeRows);
+    mutations.observe(element, { childList: true, subtree: true });
+    return () => { observer.disconnect(); mutations.disconnect(); };
+  }, [container, identity, wrap]);
   return { offsets, indexAt, total: offsets[count] ?? 0 };
 }

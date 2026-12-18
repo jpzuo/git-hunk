@@ -1,7 +1,7 @@
 //! Interactive pseudo-terminal sessions owned by the application.
 
 use std::collections::HashMap;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -149,42 +149,16 @@ impl TerminalManager {
 
         let read_id = terminal_id.clone();
         let read_workspace = workspace_key.clone();
-        let read_app = app.clone();
-        std::thread::spawn(move || {
-            let mut reader = reader;
-            let mut buffer = [0u8; 8192];
-            let mut pending = Vec::new();
-            loop {
-                match reader.read(&mut buffer) {
-                    Ok(0) | Err(_) => break,
-                    Ok(n) => {
-                        let data =
-                            crate::script_runner::decode_utf8_streaming(&mut pending, &buffer[..n]);
-                        if !data.is_empty() {
-                            let _ = read_app.emit(
-                                "terminal://output",
-                                TerminalOutputEvent {
-                                    terminal_id: read_id.clone(),
-                                    workspace: read_workspace.clone(),
-                                    data,
-                                },
-                            );
-                        }
-                    }
-                }
-            }
-            if !pending.is_empty() {
-                let data = String::from_utf8_lossy(&pending).into_owned();
-                let _ = read_app.emit(
-                    "terminal://output",
-                    TerminalOutputEvent {
-                        terminal_id: read_id,
-                        workspace: read_workspace,
-                        data,
-                    },
-                );
-            }
-        });
+        crate::script_runner::spawn_batched_output(
+            app.clone(),
+            "terminal://output",
+            reader,
+            move |data| TerminalOutputEvent {
+                terminal_id: read_id.clone(),
+                workspace: read_workspace.clone(),
+                data,
+            },
+        );
 
         let map = self.sessions.clone();
         let exit_id = terminal_id.clone();

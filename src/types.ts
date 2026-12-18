@@ -533,6 +533,8 @@ export interface ScriptLogLine {
   id: number;
   stream: "stdout" | "stderr" | "system";
   text: string;
+  /** `text` with ANSI escapes removed; cached when the line is created. */
+  plain?: string;
 }
 
 export interface ScriptRunRecord {

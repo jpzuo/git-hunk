@@ -258,7 +258,31 @@ pub fn read_status_basic(repo: &Repository) -> AppResult<RepoStatus> {
     read_status_impl(repo, false)
 }
 
+/// Per-stage wall time for `read_status_impl`; prints only when `GIT_HUNK_PROFILE` is set.
+struct StageProfiler {
+    enabled: bool,
+    since: std::time::Instant,
+}
+
+impl StageProfiler {
+    fn start() -> Self {
+        Self {
+            enabled: std::env::var_os("GIT_HUNK_PROFILE").is_some(),
+            since: std::time::Instant::now(),
+        }
+    }
+    fn mark(&mut self, stage: &str) {
+        if !self.enabled {
+            return;
+        }
+        let now = std::time::Instant::now();
+        eprintln!("[status] {stage} elapsed_us={}", (now - self.since).as_micros());
+        self.since = now;
+    }
+}
+
 fn read_status_impl(repo: &Repository, detailed: bool) -> AppResult<RepoStatus> {
+    let mut profiler = StageProfiler::start();
     let workdir = repo
         .workdir()
         .map(|p| crate::catalog::normalize_path(&p.to_string_lossy()))
@@ -312,7 +336,9 @@ fn read_status_impl(repo: &Repository, detailed: bool) -> AppResult<RepoStatus> 
         Err(_) => (None, false),
     };
 
+    profiler.mark("head");
     let (ahead, behind) = ahead_behind(repo);
+    profiler.mark("ahead_behind");
 
     let mut staged: Vec<ChangedFile> = Vec::new();
     let mut unstaged: Vec<ChangedFile> = Vec::new();
@@ -333,6 +359,7 @@ fn read_status_impl(repo: &Repository, detailed: bool) -> AppResult<RepoStatus> 
         let _ = diff.find_similar(Some(&mut find));
         collect_files(&diff, StageArea::Staged, &mut staged, detailed)?;
     }
+    profiler.mark("staged_diff_with_rename_detection");
 
     // 未暂存：index -> workdir（不含未跟踪，未跟踪单独来自 statuses）
     let mut opts = DiffOptions::new();
@@ -340,6 +367,7 @@ fn read_status_impl(repo: &Repository, detailed: bool) -> AppResult<RepoStatus> 
     if let Ok(diff) = repo.diff_index_to_workdir(Some(&index), Some(&mut opts)) {
         collect_files(&diff, StageArea::Unstaged, &mut unstaged, detailed)?;
     }
+    profiler.mark("unstaged_diff");
 
     // 未跟踪 + 冲突
     let mut sopts = StatusOptions::new();
@@ -400,6 +428,7 @@ fn read_status_impl(repo: &Repository, detailed: bool) -> AppResult<RepoStatus> 
         }
     }
 
+    profiler.mark("statuses_untracked_conflicts");
     staged.retain(|file| !conflicted_paths.contains(&file.path));
     untracked.retain(|file| !conflicted_paths.contains(&file.path));
 
@@ -407,6 +436,7 @@ fn read_status_impl(repo: &Repository, detailed: bool) -> AppResult<RepoStatus> 
     if detailed {
         fill_untracked_stats(repo, &mut untracked);
     }
+    profiler.mark("untracked_stats");
 
     staged.sort_by(|a, b| a.path.cmp(&b.path));
     unstaged.sort_by(|a, b| a.path.cmp(&b.path));
