@@ -1,5 +1,14 @@
 @import "tailwindcss";
 
+/* The editable workdir diff reserves a fixed middle lane between its two
+   MergeView panes. Hunk controls live in that lane and never add document rows. */
+.cm-merge-with-center-rail .cm-mergeViewEditors > .cm-mergeViewEditor:first-child {
+  padding-right: 18px;
+}
+.cm-merge-with-center-rail .cm-mergeViewEditors > .cm-mergeViewEditor:last-child {
+  padding-left: 18px;
+}
+
 .panel-separator {
   position: relative;
   background: #181818;

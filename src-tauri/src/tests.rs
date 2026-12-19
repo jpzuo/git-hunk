@@ -718,6 +718,37 @@ fn stage_hunk_only_stages_one_hunk() {
 }
 
 #[test]
+fn stage_hunk_of_untracked_file_moves_it_to_staged() {
+    let tmp = tempdir();
+    let repo = init_repo(&tmp);
+    write_file(&repo, "base.txt", "base\n");
+    commit_all(&repo, "init");
+    write_file(&repo, "new.txt", "one\ntwo\n");
+
+    let pair = git::read_workdir_file_pair(
+        &repo,
+        "new.txt",
+        crate::model::StageArea::Untracked,
+    )
+    .unwrap();
+    assert!(pair.version_token.is_some());
+    assert_eq!(pair.hunks.len(), 1);
+
+    git::apply_hunk_checked(
+        &repo,
+        "new.txt",
+        0,
+        crate::model::StageArea::Unstaged,
+        pair.version_token.as_deref().unwrap(),
+        false,
+    )
+    .unwrap();
+    let status = git::read_status(&repo).unwrap();
+    assert!(status.untracked.is_empty(), "暂存后不应仍在未跟踪分组");
+    assert!(status.staged.iter().any(|f| f.path == "new.txt"));
+}
+
+#[test]
 fn commit_records_staged_changes() {
     let tmp = tempdir();
     let repo = init_repo(&tmp);

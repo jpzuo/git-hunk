@@ -130,27 +130,61 @@ pub fn read_file_blame(
     if let Some(oid) = oid {
         git2::Oid::from_str(oid)
             .map_err(|_| AppError::State(format!("invalid commit oid: {oid}")))?;
-    } else if repo.head().ok().and_then(|head| head.target()).is_none() {
-        return Err(AppError::State("HEAD 尚无提交".into()));
     }
-    let newest = oid
-        .map(Oid::from_str)
-        .transpose()
-        .map_err(|_| AppError::State("提交 ID 无效".into()))?
-        .or_else(|| repo.head().ok().and_then(|head| head.target()))
-        .ok_or_else(|| AppError::State("HEAD 尚无提交".into()))?;
     // 空缓冲区没有可归因的行，同时避开 libgit2 对空 buffer 的硬断言。
     if buffer.is_some_and(|text| text.is_empty()) {
         return Ok(Vec::new());
     }
+    let newest = match oid {
+        Some(oid) => git2::Oid::from_str(oid)
+            .map_err(|_| AppError::State("提交 ID 无效".into()))?,
+        None => match repo.head().ok().and_then(|head| head.target()) {
+            Some(target) => target,
+            // 尚无提交的仓库里，工作区文件都是未跟踪的新文件，直接按未提交内容归属。
+            None => return Ok(buffer.map_or_else(Vec::new, |text| pending_blame(repo, path, text))),
+        },
+    };
     let mut options = BlameOptions::new();
     options.newest_commit(newest);
-    let blame = repo.blame_file(std::path::Path::new(path), Some(&mut options))?;
+    let blame = match repo.blame_file(std::path::Path::new(path), Some(&mut options)) {
+        Ok(blame) => blame,
+        // 工作区新增（或已暂存但尚未提交）的文件不在 HEAD 的树里，没有可回溯的提交。
+        // 有编辑缓冲区时返回整份“未提交”归属；历史预览缺路径仍保留原始错误。
+        Err(error) if oid.is_none() && error.code() == git2::ErrorCode::NotFound => {
+            return Ok(buffer.map_or_else(Vec::new, |text| pending_blame(repo, path, text)));
+        }
+        Err(error) => return Err(error.into()),
+    };
     if let Some(buffer) = buffer {
         let buffer_blame = blame.blame_buffer(buffer.as_bytes())?;
         return collect_blame(repo, &buffer_blame);
     }
     collect_blame(repo, &blame)
+}
+
+/// 没有任何提交记录的文件：缓冲区里的全部行都还是未提交状态。
+/// 时间戳取工作区文件的修改时间，让界面能显示“未提交 · 修改于 ...”；拿不到时退回 0。
+fn pending_blame(repo: &Repository, path: &str, buffer: &str) -> Vec<FileBlameHunk> {
+    let line_count = buffer.lines().count();
+    if line_count == 0 {
+        return Vec::new();
+    }
+    let timestamp = repo
+        .workdir()
+        .and_then(|workdir| std::fs::metadata(workdir.join(path)).ok())
+        .and_then(|metadata| metadata.modified().ok())
+        .and_then(|modified| modified.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|elapsed| elapsed.as_secs() as i64)
+        .unwrap_or(0);
+    vec![FileBlameHunk {
+        start_line: 1,
+        line_count,
+        oid: Oid::zero().to_string(),
+        author: "未提交".to_owned(),
+        email: String::new(),
+        timestamp,
+        summary: "工作区尚未提交".to_owned(),
+    }]
 }
 
 fn collect_blame(repo: &Repository, blame: &git2::Blame<'_>) -> AppResult<Vec<FileBlameHunk>> {
@@ -332,5 +366,58 @@ mod tests {
             "{blame:?}"
         );
         assert!(read_file_blame(&repo, None, Some(""), "a.txt").unwrap().is_empty());
+    }
+
+    #[test]
+    fn untracked_file_blame_marks_every_line_uncommitted() {
+        let temp = TempDir::new().unwrap();
+        let repo = Repository::init(temp.path()).unwrap();
+        commit_file(&repo, None, "a.txt", b"a\n", "add");
+        std::fs::write(temp.path().join("new.txt"), "one\ntwo\n").unwrap();
+        let modified = std::fs::metadata(temp.path().join("new.txt"))
+            .unwrap()
+            .modified()
+            .unwrap()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+        let blame = read_file_blame(&repo, None, Some("one\ntwo\n"), "new.txt")
+            .expect("未跟踪文件不应把 blame 当作错误");
+        assert_eq!(blame.len(), 1, "{blame:?}");
+        assert_eq!(blame[0].start_line, 1);
+        assert_eq!(blame[0].line_count, 2);
+        assert_eq!(blame[0].oid, Oid::zero().to_string());
+        assert_eq!(blame[0].author, "未提交");
+        assert_eq!(blame[0].timestamp, modified);
+        assert_eq!(blame[0].summary, "工作区尚未提交");
+        // 只读预览（无缓冲区）仍能安静地返回空结果，而不是报错。
+        assert!(read_file_blame(&repo, None, None, "new.txt").unwrap().is_empty());
+        assert!(read_file_blame(&repo, None, Some(""), "new.txt").unwrap().is_empty());
+    }
+
+    #[test]
+    fn unborn_head_blame_is_pending_instead_of_error() {
+        let temp = TempDir::new().unwrap();
+        let repo = Repository::init(temp.path()).unwrap();
+        std::fs::write(temp.path().join("new.txt"), "one\ntwo").unwrap();
+        let blame = read_file_blame(&repo, None, Some("one\ntwo"), "new.txt")
+            .expect("尚无提交时打开新文件不应报错");
+        assert_eq!(blame.len(), 1, "{blame:?}");
+        assert_eq!(blame[0].start_line, 1);
+        assert_eq!(blame[0].line_count, 2);
+        assert_eq!(blame[0].oid, Oid::zero().to_string());
+        assert_eq!(blame[0].author, "未提交");
+        assert!(read_file_blame(&repo, None, None, "new.txt").unwrap().is_empty());
+    }
+
+    #[test]
+    fn missing_path_in_explicit_commit_is_still_an_error() {
+        let temp = TempDir::new().unwrap();
+        let repo = Repository::init(temp.path()).unwrap();
+        let first = commit_file(&repo, None, "a.txt", b"a\n", "add");
+        assert!(
+            read_file_blame(&repo, Some(&first.to_string()), Some("x\n"), "new.txt").is_err(),
+            "历史提交里不存在的路径应继续暴露为错误"
+        );
     }
 }

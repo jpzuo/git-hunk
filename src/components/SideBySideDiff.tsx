@@ -368,9 +368,9 @@ interface Props {
   workdir?: string | null;
   /** False when the pane is mounted but not the visible tab. */
   isActive?: boolean;
-  onStageHunk?: (hunkIndex: number) => void;
-  onUnstageHunk?: (hunkIndex: number) => void;
-  onDiscardHunk?: (hunkIndex: number) => void;
+  onStageHunk?: (hunkIndex: number) => void | Promise<void>;
+  onUnstageHunk?: (hunkIndex: number) => void | Promise<void>;
+  onDiscardHunk?: (hunkIndex: number) => void | Promise<void>;
   selectedHunkIndex?: number;
   onSelectHunk?: (hunkIndex: number, expectedVersion: string) => void;
   onStageFile?: () => void;

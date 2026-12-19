@@ -3474,18 +3474,18 @@ export default function App() {
                           tabId: tab.id, path: tab.path, area: tab.workdirArea!, index, expectedVersion,
                         })}
                         onStageHunk={
-                          (tab.workdirArea || selectedArea) === "unstaged"
-                            ? (i) => void onStageHunk(i)
+                          (tab.workdirArea || selectedArea) === "unstaged" || (tab.workdirArea || selectedArea) === "untracked"
+                            ? (i) => onStageHunk(i)
                             : undefined
                         }
                         onUnstageHunk={
                           (tab.workdirArea || selectedArea) === "staged"
-                            ? (i) => void onUnstageHunk(i)
+                            ? (i) => onUnstageHunk(i)
                             : undefined
                         }
                         onDiscardHunk={
                           (tab.workdirArea || selectedArea) === "unstaged"
-                            ? (i) => void onDiscardHunk(i)
+                            ? (i) => onDiscardHunk(i)
                             : undefined
                         }
                         onStageFile={
