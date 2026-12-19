@@ -53,7 +53,8 @@ test("unstaged right side shares draft and history; hunk actions wait for save",
   await expect(right.locator(".document-syntax-token").getByText("const", {exact: true})).toHaveCSS("color", "rgb(86, 156, 214)");
   await expect(page.locator(".cm-merge-a .document-syntax-token").getByText("const", {exact: true})).toHaveCSS("color", "rgb(86, 156, 214)");
   await expect(page.getByRole("button", {name: /^保存(文件|全部) \(Ctrl\+/})).toHaveCount(0);
-  await expect(right).toContainText("const draft = 3;"); await expect(page.getByRole("button", {name: "暂存变更块 1", exact: true})).toBeDisabled();
+  await expect(right).toContainText("const draft = 3;"); await expect(page.getByRole("button", {name: "暂存变更块 1", exact: true})).toHaveCount(0);
+  await expect(page.getByText("未保存 · 保存后更新变更块操作", {exact: true})).toBeVisible();
   await right.fill("const diffDraft = 4;\n"); await page.locator('[data-tab-id="preview:file.ts"]').click();
   await expect(editor(page)).toContainText("const diffDraft = 4;"); await editor(page).press("Control+z"); await expect(editor(page)).toContainText("const draft = 3;");
   await page.locator('[data-tab-id="workdir:unstaged:file.ts"]').click(); await right.press("Control+s");

@@ -2115,6 +2115,27 @@ fn temp_patch_path() -> PathBuf {
     p
 }
 
+/// 未跟踪文件只存在于合成的新增 diff 中；按版本令牌匹配后允许用同一暂存命令操作。
+fn diff_for_hunk_action(
+    repo: &Repository,
+    path: &str,
+    area: StageArea,
+    expected_version: Option<&str>,
+) -> AppResult<(FileDiff, Option<RawFilePatch>)> {
+    let (diff, raw) = file_diff_raw(repo, path, area)?;
+    if raw.is_none() && matches!(area, StageArea::Unstaged) {
+        let (untracked_diff, untracked_raw) = file_diff_raw(repo, path, StageArea::Untracked)?;
+        let version_matches = match expected_version {
+            Some(version) => untracked_diff.version_token.as_deref() == Some(version),
+            None => true,
+        };
+        if untracked_raw.is_some() && version_matches {
+            return Ok((untracked_diff, untracked_raw));
+        }
+    }
+    Ok((diff, raw))
+}
+
 pub fn apply_hunk_checked(
     repo: &Repository,
     path: &str,
@@ -2123,7 +2144,7 @@ pub fn apply_hunk_checked(
     expected_version: &str,
     reverse: bool,
 ) -> AppResult<()> {
-    let (diff, raw) = file_diff_raw(repo, path, area)?;
+    let (diff, raw) = diff_for_hunk_action(repo, path, area, Some(expected_version))?;
     if diff.version_token.as_deref() != Some(expected_version) {
         return Err(AppError::State(
             "文件或暂存区已变化，请刷新差异后重试".into(),
@@ -2140,7 +2161,7 @@ pub fn apply_hunk_checked(
 
 /// 暂存单个 hunk：把 index→workdir 的补丁中第 `hunk_index` 块应用到索引。
 pub fn stage_hunk(repo: &Repository, path: &str, hunk_index: usize) -> AppResult<()> {
-    let (_diff, raw) = file_diff_raw(repo, path, StageArea::Unstaged)?;
+    let (_diff, raw) = diff_for_hunk_action(repo, path, StageArea::Unstaged, None)?;
     let raw = raw.ok_or_else(|| AppError::State(format!("no diff for {path}")))?;
     if raw.is_rename() {
         return Err(AppError::State(

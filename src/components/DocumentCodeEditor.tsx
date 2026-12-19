@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Compartment, EditorState, StateEffect, StateField, type Extension } from "@codemirror/state";
 import { Decoration, EditorView, keymap, lineNumbers, ViewPlugin, WidgetType, type DecorationSet } from "@codemirror/view";
 import { minimalSetup } from "codemirror";
@@ -14,6 +14,7 @@ import type { EditorTab } from "../types";
 import type { FileBlameHunk } from "../historyTypes";
 import { EditorDiffMinimap } from "./EditorDiffMinimap";
 import { diffColors } from "../utils/diffAppearance";
+import { createDiffGeometry, type DiffGeometry } from "../utils/diffGeometry";
 
 const theme = EditorView.theme({
   "&": { height: "100%", backgroundColor: "#1f1f1f", color: "#cccccc" },
@@ -59,8 +60,10 @@ function blameExtension(hunks: FileBlameHunk[], activeLine: number, onClick: (hu
         if (hunk) {
           const pending = /^0+$/.test(hunk.oid);
           const when = new Intl.DateTimeFormat("zh-CN", {month:"2-digit", day:"2-digit"}).format(new Date(hunk.timestamp * 1000));
-          const label = pending ? "未提交" : hunk.author + " · " + when;
-          const title = pending ? "该行尚未提交" : hunk.author + (hunk.email ? " <" + hunk.email + ">" : "") + " · " + new Date(hunk.timestamp * 1000).toLocaleString() + " · " + hunk.summary + " · " + hunk.oid;
+          const label = pending ? (hunk.timestamp ? "未提交 · " + when : "未提交") : hunk.author + " · " + when;
+          const title = pending
+            ? (hunk.timestamp ? "该行尚未提交 · 文件修改于 " + new Date(hunk.timestamp * 1000).toLocaleString() : "该行尚未提交")
+            : hunk.author + (hunk.email ? " <" + hunk.email + ">" : "") + " · " + new Date(hunk.timestamp * 1000).toLocaleString() + " · " + hunk.summary + " · " + hunk.oid;
           ranges.push(Decoration.widget({widget:new BlameWidget(label, title, element => onClick(hunk, element)), side:1}).range(line.to));
         }
         if (line.to >= to || line.number === view.state.doc.lines) break;
@@ -91,14 +94,15 @@ async function language(path: string): Promise<Extension> {
     default: return [];
   }
 }
-interface Props { doc: DocumentModel; wrap: boolean; original?: string; activeTab?: EditorTab | null; isActive?: boolean; readOnly?: boolean; onSelectLine?: (line: number) => void; blame?: FileBlameHunk[]; blameEnabled?: boolean; onOpenCommit?: (oid: string) => void }
-export function DocumentCodeEditor({ doc, wrap, original, activeTab, isActive = true, readOnly = false, onSelectLine, blame = [], blameEnabled = true, onOpenCommit }: Props) {
+interface Props { doc: DocumentModel; wrap: boolean; original?: string; activeTab?: EditorTab | null; isActive?: boolean; readOnly?: boolean; onSelectLine?: (line: number) => void; onSelectBaselineLine?: (line: number) => void; blame?: FileBlameHunk[]; blameEnabled?: boolean; onOpenCommit?: (oid: string) => void; renderMergeOverlay?: (geometry: DiffGeometry, restoreFocus: () => void) => ReactNode }
+export function DocumentCodeEditor({ doc, wrap, original, activeTab, isActive = true, readOnly = false, onSelectLine, onSelectBaselineLine, blame = [], blameEnabled = true, onOpenCommit, renderMergeOverlay }: Props) {
   const contentVersion = useSyncExternalStore(fn => subscribeDocumentContent(doc.key, fn), () => doc.contentRevision);
   const host = useRef<HTMLDivElement>(null), view = useRef<EditorView | null>(null);
   const leftView = useRef<EditorView | null>(null);
   const [mergeView, setMergeView] = useState<MergeView | null>(null);
+  const [diffGeometry, setDiffGeometry] = useState<DiffGeometry | null>(null);
   const configuration = useRef({ wrap: new Compartment(), leftWrap: new Compartment(), syntax: new Compartment(), permission: new Compartment(), blame: new Compartment() });
-  const props = useRef({ onSelectLine }); props.current = { onSelectLine };
+  const props = useRef({ onSelectLine, onSelectBaselineLine }); props.current = { onSelectLine, onSelectBaselineLine };
   const [findOpen, setFindOpen] = useState(false), [focusNonce, setFocusNonce] = useState(0);
   const [options, setOptions] = useState<FindQueryOptions>(DEFAULT_FIND_OPTIONS), [index, setIndex] = useState(0);
   const [dismissedHighlight, setDismissedHighlight] = useState(false);
@@ -156,9 +160,15 @@ export function DocumentCodeEditor({ doc, wrap, original, activeTab, isActive = 
     if (doc.state) extensions.push(historyField.init(() => doc.state!.field(historyField)));
     const selection = doc.state?.selection;
     let merge: MergeView | undefined;
+    let mergeGeometry: (DiffGeometry & { dispose(): void }) | null = null;
     if (original !== undefined) {
       merge = new MergeView({ parent: host.current,
-        a: { doc: original.replace(/\r\n/g, "\n"), extensions: [minimalSetup, lineNumbers(), theme, searchMarks, documentSyntaxHighlight(doc.path), EditorState.readOnly.of(true), EditorView.editable.of(false), config.leftWrap.of(wrap ? EditorView.lineWrapping : [])] },
+        a: { doc: original.replace(/\r\n/g, "\n"), extensions: [minimalSetup, lineNumbers(), theme, searchMarks, documentSyntaxHighlight(doc.path), EditorState.readOnly.of(true), EditorView.editable.of(false), config.leftWrap.of(wrap ? EditorView.lineWrapping : []),
+          EditorView.updateListener.of(update => {
+            if (!update.selectionSet) return;
+            const line = update.state.doc.lineAt(update.state.selection.main.head).number;
+            props.current.onSelectBaselineLine?.(line);
+          })] },
         b: { doc: doc.normalized, selection, extensions }, gutter: false, highlightChanges: false,
       });
       view.current = merge.b;
@@ -166,6 +176,11 @@ export function DocumentCodeEditor({ doc, wrap, original, activeTab, isActive = 
       merge.dom.style.height = "100%";
       merge.dom.style.overflow = "auto";
       merge.dom.dataset.diffScroller = "merge";
+      if (renderMergeOverlay) {
+        merge.dom.classList.add("cm-merge-with-center-rail");
+        mergeGeometry = createDiffGeometry(merge, host.current);
+        setDiffGeometry(mergeGeometry);
+      }
       setMergeView(merge);
     } else view.current = new EditorView({ parent: host.current, state: EditorState.create({doc: doc.normalized, selection, extensions}) });
     const editor = view.current;
@@ -180,15 +195,16 @@ export function DocumentCodeEditor({ doc, wrap, original, activeTab, isActive = 
     return () => {
       verticalScroller.removeEventListener("scroll", rememberScroll);
       if (!readOnly && doc.normalized.eq(editor.state.doc)) { doc.state = editor.state; doc.scrollTop = verticalScroller.scrollTop; doc.scrollLeft = editor.scrollDOM.scrollLeft; }
-      view.current = null; leftView.current = null; setMergeView(null); if (merge) merge.destroy(); else editor.destroy();
+      mergeGeometry?.dispose();
+      view.current = null; leftView.current = null; setDiffGeometry(null); setMergeView(null); if (merge) merge.destroy(); else editor.destroy();
     };
     // Mounts preserve document selection and history across both editor surfaces.
     // `original` is deliberately not a dependency: baseline updates are applied in place below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doc.key, doc.generation, original !== undefined, readOnly]);
+  }, [doc.key, doc.generation, original !== undefined, readOnly, Boolean(renderMergeOverlay)]);
   // A refreshed baseline only replaces the read-only side's text; both editor
   // instances, the undo history and the selection of the editable side stay alive.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const merge = mergeView;
     if (!merge || original === undefined) return;
     const text = original.replace(/\r\n/g, "\n");
@@ -253,7 +269,10 @@ export function DocumentCodeEditor({ doc, wrap, original, activeTab, isActive = 
     <FindWidget open={findOpen} options={options} onOptionsChange={setOptions} totalMatches={matches.length} activeIndex={active} regexError={compiled.error} focusNonce={focusNonce}
       onNext={() => navigate(1)} onPrev={() => navigate(-1)} onClose={() => { setFindOpen(false); setDismissedHighlight(true); view.current?.focus(); }} />
     <div className="flex h-full min-h-0">
-      <div ref={host} className="h-full min-h-0 min-w-0 flex-1" />
+      <div className="relative h-full min-h-0 min-w-0 flex-1">
+        <div ref={host} className="h-full w-full min-w-0" />
+        {original !== undefined && mergeView && diffGeometry && renderMergeOverlay?.(diffGeometry, () => mergeView.b.focus())}
+      </div>
       {original !== undefined && mergeView && <EditorDiffMinimap merge={mergeView} />}
     </div>
     {blameCard && <div className="cm-blame-card absolute z-50 w-[300px] rounded border border-[#454545] bg-[#252526] p-2.5 text-[11px] text-[#cccccc] shadow-xl" style={{top: Math.min(blameCard.top, 260), left: Math.min(blameCard.left, 420)}}>

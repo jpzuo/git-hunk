@@ -27,6 +27,47 @@ const longHunks = longChangedLines.map((line, index) => ({
     { kind: "addition", content: longNewLines[line - 1], old_lineno: null, new_lineno: line, no_newline: false },
   ],
 }));
+const hunkRailOldLines = Array.from({ length: 24 }, (_, index) => `export const row${index + 1} = ${index + 1};`);
+const hunkRailNewLines = [
+  "export const insertedTop1 = 1;",
+  "export const insertedTop2 = 2;",
+  "export const insertedTop3 = 3;",
+  ...hunkRailOldLines.slice(0, 7),
+  "export const row8 = \"edited\";",
+  ...hunkRailOldLines.slice(8, 13),
+  ...hunkRailOldLines.slice(15, 22),
+];
+const hunkRailOldContent = `${hunkRailOldLines.join("\n")}\n`;
+const hunkRailNewContent = `${hunkRailNewLines.join("\n")}\n`;
+const untrackedLines = ["const untracked1 = 1;", "const untracked2 = 2;", "const untracked3 = 3;"];
+const untrackedContent = `${untrackedLines.join("\n")}\n`;
+const untrackedHunks = [
+  { index: 0, header: "@@ -0,0 +1,3 @@", old_start: 0, old_lines: 0, new_start: 1, new_lines: 3, additions: 3, deletions: 0, lines: [] },
+];
+const startDeleteOldLines = Array.from({ length: 8 }, (_, index) => `const startRow${index + 1} = ${index + 1};`);
+const startDeleteOldContent = `${startDeleteOldLines.join("\n")}\n`;
+const startDeleteNewContent = `${startDeleteOldLines.slice(2).join("\n")}\n`;
+const startDeleteHunks = [
+  { index: 0, header: "@@ -1,2 +0,0 @@", old_start: 1, old_lines: 2, new_start: 0, new_lines: 0, additions: 0, deletions: 2, lines: [] },
+];
+const emptyNewLines = ["const firstAdded = 1;", "const secondAdded = 2;", "const thirdAdded = 3;"];
+const emptyNewContent = `${emptyNewLines.join("\n")}\n`;
+const emptyHunks = [
+  { index: 0, header: "@@ -0,0 +1,3 @@", old_start: 0, old_lines: 0, new_start: 1, new_lines: 3, additions: 3, deletions: 0, lines: [] },
+];
+const longHunkOldLines = Array.from({ length: 180 }, (_, index) => `const longRow${index + 1} = ${index + 1};`);
+const longHunkNewLines = longHunkOldLines.map((line, index) => index >= 9 && index < 90 ? `const changedRow${index + 1} = ${(index + 1) * 10};` : line);
+const longHunkOldContent = `${longHunkOldLines.join("\n")}\n`;
+const longHunkNewContent = `${longHunkNewLines.join("\n")}\n`;
+const longHunkHunks = [
+  { index: 0, header: "@@ -10,81 +10,81 @@", old_start: 10, old_lines: 81, new_start: 10, new_lines: 81, additions: 81, deletions: 81, lines: [] },
+];
+const hunkRailHunks = [
+  { index: 0, header: "@@ -0,0 +1,3 @@", old_start: 0, old_lines: 0, new_start: 1, new_lines: 3, additions: 3, deletions: 0, lines: [] },
+  { index: 1, header: "@@ -8 +11 @@", old_start: 8, old_lines: 1, new_start: 11, new_lines: 1, additions: 1, deletions: 1, lines: [] },
+  { index: 2, header: "@@ -14,2 +16,0 @@", old_start: 14, old_lines: 2, new_start: 16, new_lines: 0, additions: 0, deletions: 2, lines: [] },
+  { index: 3, header: "@@ -23,2 +23,0 @@", old_start: 23, old_lines: 2, new_start: 23, new_lines: 0, additions: 0, deletions: 2, lines: [] },
+];
 const change: ChangedFile = {
   path: "file.ts",
   old_path: null,
@@ -53,7 +94,9 @@ const status: RepoStatus = {
   behind: 0,
   staged: query.has("staged") ? [{ ...change, area: "staged" }] : [],
   unstaged: query.has("changed") ? [change] : [],
-  untracked: [],
+  untracked: query.has("hunkrail-untracked")
+    ? [{ ...change, status: "untracked", area: "untracked", additions: 3, deletions: 0 }]
+    : [],
 };
 const remotes: RemoteInfo[] = query.has("no-remote")
   ? []
@@ -90,20 +133,22 @@ let snapshotPreviewFailed = false;
 let breadcrumbDirectoryFailed = false;
 const documentFiles = new Map<string, string | null>();
 let documentSaveRelease: (() => void) | undefined;
+let hunkStageRelease: (() => void) | undefined;
+let firstHunkStaged = false;
 let statisticsSequence = 0;
 const documentVersion = (content: string | null) => content === null ? "missing" : `version:${content}`;
 const scriptsFixture = query.has("scripts");
 const scriptRunRecords = new Map<string, Record<string, unknown>>();
 function documentContent(workspace: unknown, file: unknown) {
   const key = `${workspace}/${file}`;
-  if (!documentFiles.has(key)) documentFiles.set(key, query.has("longdiff") ? longNewContent : query.has("mixed-eol") ? "\uFEFFone\r\ntwo\nlast" : query.has("documents") ? String(file).endsWith(".md") ? "# Title\n\nHello Markdown\n" : "const next = 2;\n" : query.has("breadcrumbs") ? `preview: ${file}` : query.has("reveal") ? "preview" : "const next = 2;\n");
+  if (!documentFiles.has(key)) documentFiles.set(key, query.has("hunkrail-untracked") ? untrackedContent : query.has("hunkrail-start-delete") ? startDeleteNewContent : query.has("hunkrail-empty") ? emptyNewContent : query.has("hunkrail-long") ? longHunkNewContent : query.has("hunkrail") ? hunkRailNewContent : query.has("longdiff") ? longNewContent : query.has("mixed-eol") ? "\uFEFFone\r\ntwo\nlast" : query.has("documents") ? String(file).endsWith(".md") ? "# Title\n\nHello Markdown\n" : "const next = 2;\n" : query.has("breadcrumbs") ? `preview: ${file}` : query.has("reveal") ? "preview" : "const next = 2;\n");
   return documentFiles.get(key)!;
 }
 const diskDocument = (workspace: unknown, file: unknown) => { const content = documentContent(workspace, file); return {path: String(file), content, version: documentVersion(content), exists: content !== null, read_only_reason: null}; };
 
 Object.assign(window, {
   isTauri: true,
-  __fixture: { calls, status, releaseSnapshot: () => releaseSnapshot?.(), documentFiles, releaseDocumentSave: () => documentSaveRelease?.(),
+  __fixture: { calls, status, releaseSnapshot: () => releaseSnapshot?.(), documentFiles, releaseDocumentSave: () => documentSaveRelease?.(), releaseHunkStage: () => hunkStageRelease?.(),
     changeDocument: (file: string, content: string | null, workspace = path) => documentFiles.set(`${workspace}/${file}`, content),
     emit: (event: string, payload: unknown) => eventHandlers.get(event)?.forEach(id => callbacks.get(id)?.({event, payload, id: 1})) },
   __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: () => {} },
@@ -332,23 +377,75 @@ Object.assign(window, {
         status.operation = null;
         return { success: true, stdout: "aborted", stderr: "" };
       }
+      if (command === "repo_stage_hunk" && query.has("hunk-error")) throw new Error("模拟暂存失败");
+      if (command === "repo_stage_hunk" && query.has("hunkrefresh")) {
+        if (query.has("hunk-stage-delay") && !firstHunkStaged) await new Promise<void>(resolve => { hunkStageRelease = resolve; });
+        if (args.hunkIndex === 0) firstHunkStaged = true;
+        return null;
+      }
+      const refreshedHunk = query.has("hunkrefresh") && firstHunkStaged;
+      if (command === "repo_workdir_file_pair" && args.area === "untracked")
+        return {
+          path: String(args.path),
+          old_path: null,
+          status: "untracked",
+          old_content: "",
+          new_content: documentContent(args.workspace, args.path) ?? "",
+          old_exists: false,
+          new_exists: true,
+          binary: false,
+          truncated: false,
+          version_token: "untracked-version",
+          additions: 3,
+          deletions: 0,
+          conflict_blocks: [],
+          conflict_working_content: null,
+          hunks: untrackedHunks,
+        };
+      if (command === "repo_workdir_file_pair" && query.has("hunkrail-start-delete"))
+        return {
+          path: String(args.path), old_path: null, status: "modified",
+          old_content: startDeleteOldContent, new_content: startDeleteNewContent,
+          old_exists: true, new_exists: true, binary: false, truncated: false,
+          version_token: "edge-version", additions: 0, deletions: 2,
+          conflict_blocks: [], conflict_working_content: null, hunks: startDeleteHunks,
+        };
+      if (command === "repo_workdir_file_pair" && query.has("hunkrail-empty"))
+        return {
+          path: String(args.path), old_path: null, status: "modified",
+          old_content: "", new_content: emptyNewContent,
+          old_exists: true, new_exists: true, binary: false, truncated: false,
+          version_token: "edge-version", additions: 3, deletions: 0,
+          conflict_blocks: [], conflict_working_content: null, hunks: emptyHunks,
+        };
+      if (command === "repo_workdir_file_pair" && query.has("hunkrail-long"))
+        return {
+          path: String(args.path), old_path: null, status: "modified",
+          old_content: longHunkOldContent, new_content: longHunkNewContent,
+          old_exists: true, new_exists: true, binary: false, truncated: false,
+          version_token: "edge-version", additions: 81, deletions: 81,
+          conflict_blocks: [], conflict_working_content: null, hunks: longHunkHunks,
+        };
       if (command === "repo_workdir_file_pair" || (query.has("snapshot") && command === "repo_commit_file_pair"))
         return {
           path: String(args.path),
           old_path: null,
           status: "modified",
-          old_content: query.has("longdiff") ? longOldContent : "const old = 1;\n",
+          old_content: query.has("hunkrail") ? hunkRailOldContent
+            : query.has("longdiff")
+              ? refreshedHunk ? `${longOldLines.map((value, index) => index === 3 ? longNewLines[index] : value).join("\n")}\n` : longOldContent
+              : "const old = 1;\n",
           new_content: query.has("longdiff") ? longNewContent : command === "repo_workdir_file_pair" ? documentContent(args.workspace, args.path) ?? "" : "const next = 2;\n",
           old_exists: true,
           new_exists: true,
           binary: false,
           truncated: false,
-          version_token: "displayed-version",
-          additions: query.has("longdiff") ? longHunks.length : 1,
-          deletions: query.has("longdiff") ? longHunks.length : 1,
+          version_token: refreshedHunk ? "refreshed-version" : "displayed-version",
+          additions: query.has("hunkrail") ? 4 : query.has("longdiff") ? refreshedHunk ? 1 : longHunks.length : 1,
+          deletions: query.has("hunkrail") ? 5 : query.has("longdiff") ? refreshedHunk ? 1 : longHunks.length : 1,
           conflict_blocks: [],
           conflict_working_content: null,
-          hunks: query.has("longdiff") ? longHunks : [
+          hunks: query.has("hunkrail") ? hunkRailHunks : query.has("longdiff") ? refreshedHunk ? [{ ...longHunks[1], index: 0 }] : longHunks : [
             {
               index: 0,
               header: "@@ -1 +1 @@",
@@ -472,7 +569,9 @@ Object.assign(window, {
       }
       if (command === "repo_history")
         return { commits: [], has_more: false };
-      if (command === "repo_file_blame") return [
+      if (command === "repo_file_blame") return query.has("pending-blame") ? [
+        {start_line:1,line_count:1,oid:"0".repeat(40),author:"未提交",email:"",timestamp:1700000000,summary:"工作区尚未提交"},
+      ] : [
         {start_line:1,line_count:1,oid:"a".repeat(40),author:"Fixture Author",email:"fixture@example.com",timestamp:1700000000,summary:"fixture blame"},
       ];
       if (command === "repo_file_history") return {entries:[
