@@ -813,11 +813,15 @@ export const SourceControlPanel = React.memo(function SourceControlPanel(props: 
         onStage={(paths) => void props.onStagePaths(paths)}
         onUnstage={(paths) => void props.onUnstagePaths(paths)}
         onDiscard={(paths) => {
+          const untrackedSet = new Set(status.untracked.map(item => item.path));
+          const untracked = paths.filter(path => untrackedSet.has(path));
+          const tracked = paths.filter(path => !untrackedSet.has(path));
           setConfirmDialog({
             title: `放弃 ${paths.length} 个文件的修改？`,
-            description: "此操作将丢弃工作区更改并还原至 HEAD，不可撤销。",
+            description: `将丢弃 ${tracked.length} 个已跟踪文件的未暂存修改${untracked.length ? `，并永久删除 ${untracked.length} 个未跟踪文件` : ""}；已暂存内容保持不变，此操作不可撤销。`,
             onConfirm: async () => {
-              await props.onDiscardPaths(paths);
+              if (tracked.length) await props.onDiscardPaths(tracked);
+              if (untracked.length) await props.onCleanUntrackedPaths(untracked);
             },
           });
         }}

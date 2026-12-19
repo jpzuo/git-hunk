@@ -29,7 +29,18 @@ export const subscribeDocumentContent = (key: string, fn: () => void) => {
 };
 function contentChanged(doc: DocumentModel) { doc.contentRevision++; contentListeners.get(doc.key)?.forEach(fn => fn()); }
 export const getDocument = (workspace: string, path: string) => documents.get(documentKey(workspace, path));
-export const dirtyDocuments = (workspace?: string, paths?: string[]) => [...documents.values()].filter(doc => (doc.dirty || doc.saving) && (!workspace || workspaceIdentity(doc.workspace) === workspaceIdentity(workspace)) && (!paths || paths.some(path => documentKey(doc.workspace, path) === doc.key)));
+export const dirtyDocuments = (workspace?: string, paths?: string[]) => [...documents.values()].filter(doc => {
+  if (!doc.dirty && !doc.saving) return false;
+  if (workspace && workspaceIdentity(doc.workspace) !== workspaceIdentity(workspace)) return false;
+  if (!paths) return true;
+  const docPath = doc.path.replace(/\\/g, "/");
+  return paths.some(path => {
+    if (documentKey(doc.workspace, path) === doc.key) return true;
+    const target = path.replace(/\\/g, "/").replace(/\/+$/, "");
+    // 目录操作（重命名/删除/移动）会覆盖其下所有子路径的草稿。
+    return docPath === target || docPath.startsWith(`${target}/`);
+  });
+});
 const live = (doc: DocumentModel) => documents.get(doc.key) === doc;
 const referenced = (doc: DocumentModel) => references.has(doc.key) || Boolean(mountedReferences.get(doc.key));
 const protectedDocument = (doc: DocumentModel) => referenced(doc) || doc.dirty || doc.saving || doc.loading || doc.checking;

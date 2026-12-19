@@ -119,9 +119,9 @@ export const RepositoriesPanel = memo(function RepositoriesPanel({
     setEditingRepo(null);
   };
 
-  const handleStartDeleteRepo = (repo: CatalogItemSummary) => {
+  const handleStartDeleteRepo = (repo: CatalogItemSummary, deleteDisk = false) => {
     setDeletingRepo(repo);
-    setDeleteDiskFiles(false);
+    setDeleteDiskFiles(deleteDisk);
   };
 
   const handleConfirmDeleteRepo = async () => {
@@ -365,11 +365,19 @@ export const RepositoriesPanel = memo(function RepositoriesPanel({
                             </button>
                             <button
                               type="button"
-                              className="flex items-center justify-center w-5 h-5 rounded-[3px] border-none bg-[#252526] text-[#f14c4c] hover:text-white hover:bg-[#c74e39] cursor-pointer p-0"
-                              title="删除工作区..."
-                              onClick={() => handleStartDeleteRepo(repo)}
+                              className="flex items-center justify-center w-5 h-5 rounded-[3px] border-none bg-[#252526] text-[#cccccc] hover:text-white hover:bg-[#37373d] cursor-pointer p-0"
+                              title="从列表移除工作区（不删除磁盘文件）"
+                              onClick={() => void onRemoveRepo(repo.path, false)}
                             >
                               <Trash2 size={11} strokeWidth={1.75} />
+                            </button>
+                            <button
+                              type="button"
+                              className="flex items-center justify-center w-5 h-5 rounded-[3px] border-none bg-[#252526] text-[#f14c4c] hover:text-white hover:bg-[#c74e39] cursor-pointer p-0"
+                              title="彻底删除工作区及磁盘文件..."
+                              onClick={() => handleStartDeleteRepo(repo, true)}
+                            >
+                              <AlertTriangle size={11} strokeWidth={1.75} />
                             </button>
                           </div>
                         </div>

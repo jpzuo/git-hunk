@@ -8,6 +8,7 @@ import { buildFileCommands } from "./fileActions";
 import { buildKeybindingHints } from "./keybindings";
 import { createApi } from "../api";
 import type { Command, CommandContext } from "./registry";
+import type { StageArea } from "../types";
 
 export function buildCommands(): Command[] {
   const requireRepo = (ctx: CommandContext) => ctx.repoPath !== null;
@@ -982,20 +983,32 @@ export function buildCommands(): Command[] {
           ...(status?.unstaged ?? []).map(file => ({ path: file.path, area: "unstaged" as const })),
           ...(status?.untracked ?? []).map(file => ({ path: file.path, area: "untracked" as const })),
         ];
-        const onlyOne = candidates.length === 1 ? candidates[0].path : null;
-        const target = onlyOne ?? (ctx.requestPick ? await ctx.requestPick({
-          title: "选择要查看对比的文件",
-          placeholder: "输入以筛选文件…",
-          items: candidates.map(file => ({
-            id: file.path,
-            label: file.path,
-            description: `已暂存 / 变更 / 未跟踪`,
-            detail: file.area === "staged" ? "已暂存" : file.area === "unstaged" ? "变更" : "未跟踪",
-          })),
-        }) : null);
-        if (!target) return;
+        const onlyOne = candidates.length === 1 ? candidates[0] : null;
+        let targetPath: string | undefined = onlyOne?.path;
+        let targetArea: StageArea | undefined = onlyOne?.area;
+        if (!onlyOne) {
+          const picked = ctx.requestPick ? await ctx.requestPick({
+            title: "选择要查看对比的文件",
+            placeholder: "输入以筛选文件…",
+            items: candidates.map(file => ({
+              id: JSON.stringify({ path: file.path, area: file.area }),
+              label: file.path,
+              description: file.area === "staged" ? "已暂存" : file.area === "unstaged" ? "变更" : "未跟踪",
+              detail: file.area === "staged" ? "已暂存" : file.area === "unstaged" ? "未暂存变更" : "未跟踪文件",
+            })),
+          }) : null;
+          if (!picked) return;
+          try {
+            const parsed = JSON.parse(picked) as { path?: string; area?: StageArea };
+            targetPath = parsed.path;
+            targetArea = parsed.area;
+          } catch {
+            targetPath = picked;
+          }
+        }
+        if (!targetPath) return;
         ctx.showView("changes");
-        ctx.openDiff(target);
+        ctx.openDiff(targetPath, targetArea);
       },
     },
 

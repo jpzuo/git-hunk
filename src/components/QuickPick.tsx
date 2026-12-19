@@ -139,12 +139,15 @@ export function QuickPick({
                 );
               } else if (event.key === "Enter") {
                 event.preventDefault();
-                const picked = filtered[active];
-                // 自由输入模式：用户输入的名称尚未存在时直接创建。
-                if (canFreeText && (!picked || picked.disabled) && query.trim()) {
+                const typed = query.trim();
+                if (canFreeText && typed) {
+                  // 自由输入优先：输入的名字与现有项完全一致才选择现有项，否则按输入的新值提交。
+                  const exact = filtered.find(item => !item.disabled && (item.label === typed || item.id === typed));
+                  if (exact) { void commit(exact); return; }
                   void commitFreeText();
                   return;
                 }
+                const picked = filtered[active];
                 void commit(picked);
               }
             }}
@@ -154,6 +157,15 @@ export function QuickPick({
           />
         </div>
         <div className="max-h-[320px] overflow-y-auto py-1" ref={listRef}>
+          {canFreeText && query.trim() && !filtered.some(item => !item.disabled && (item.label === query.trim() || item.id === query.trim())) && (
+            <button
+              type="button"
+              className="flex w-full items-center gap-2 border-none bg-[#04395e]/50 px-3 py-1.5 text-left text-[12.5px] text-[#dfe1e5] hover:bg-[#04395e]"
+              onClick={() => void commitFreeText()}
+            >
+              使用「{query.trim()}」
+            </button>
+          )}
           {filtered.length === 0 && (
             <div className="py-5 text-center text-[12px] text-[#868686]">
               {canFreeText && query.trim() ? (

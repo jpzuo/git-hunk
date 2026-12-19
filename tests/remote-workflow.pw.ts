@@ -120,7 +120,6 @@ test("a forced push shows the remote version inside the panel before overwriting
 
   const push = page.getByRole("group", { name: "Push 强推（版本检查）", exact: true });
   await expect(push).toBeVisible();
-  await push.getByRole("button", { name: "查询并预览", exact: true }).click();
   await expect(push.getByText(/远端版本：remote12/)).toBeVisible();
   expect(await calls(page, "repo_push_apply")).toHaveLength(0);
   await push.getByRole("button", { name: "确认版本检查强推", exact: true }).click();

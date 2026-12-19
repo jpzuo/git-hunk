@@ -136,13 +136,35 @@ describe("shared workspace documents", () => {
     expect(first.dirty).toBe(true); expect(other.dirty).toBe(false);
     expect(documentIO.save).toHaveBeenCalledWith("C:/other", "a.ts", "base B", "base", false);
   });
-  it("cancels closure and Git operations without losing the draft, blocks stale hunks", async () => {
+  it("auto-saves drafts for Git operations, keeps them when save fails, and blocks stale hunks", async () => {
     vi.mocked(documentIO.read).mockResolvedValue(disk("base")); const doc = await openDocument("C:/repo", "a.ts"); edit(doc, {from: 4, insert: " draft"});
+    vi.mocked(documentIO.save).mockRejectedValueOnce(new Error("locked"));
     registerDocumentQuestions(question => question.resolve("cancel"));
     expect(await guardDocuments(dirtyDocuments())).toBe(false);
-    await expect(guardGitDocuments("C:/repo", "repo_stage_file", {path: "a.ts"})).rejects.toThrow("取消");
-    await expect(guardGitDocuments("C:/repo", "repo_stage_hunk", {path: "a.ts"})).rejects.toThrow("先保存");
-    expect(guardGitDocuments("C:/repo", "repo_commit")).toBeUndefined();
     expect(doc.dirty).toBe(true);
+    await expect(guardGitDocuments("C:/repo", "repo_stage_hunk", {path: "a.ts"})).rejects.toThrow("先保存");
+    vi.mocked(documentIO.save).mockImplementation(async (_workspace, _path, content) => ({saved: true, document: disk(content)}));
+    await expect(guardGitDocuments("C:/repo", "repo_stage_file", {path: "a.ts"})).resolves.toBeUndefined();
+    expect(doc.dirty).toBe(false);
+    expect(guardGitDocuments("C:/repo", "repo_commit")).toBeUndefined();
+  });
+  it("auto-saves dirty documents before closing without asking when saving succeeds", async () => {
+    vi.mocked(documentIO.read).mockResolvedValue(disk("base"));
+    const doc = await openDocument("C:/repo", "a.ts"); edit(doc, {from: 4, insert: " draft"});
+    const asked = vi.fn();
+    registerDocumentQuestions(question => { asked(question); question.resolve("cancel"); });
+    vi.mocked(documentIO.save).mockImplementation(async (_workspace, _path, content) => ({saved: true, document: disk(content)}));
+    expect(await guardDocuments(dirtyDocuments())).toBe(true);
+    expect(asked).not.toHaveBeenCalled();
+    expect(doc.dirty).toBe(false);
+  });
+  it("matches draft paths under renamed or deleted directories and leaves unrelated drafts untouched", async () => {
+    vi.mocked(documentIO.read).mockResolvedValue(disk("base"));
+    const child = await openDocument("C:/repo", "dir/a.ts");
+    const other = await openDocument("C:/repo", "other.ts");
+    edit(child, {from: 4, insert: " child"}); edit(other, {from: 4, insert: " other"});
+    expect(dirtyDocuments("C:/repo", ["dir"])).toEqual([child]);
+    expect(dirtyDocuments("C:/repo", ["dir/"])).toEqual([child]);
+    expect(dirtyDocuments("C:/repo", ["dir-other"])).toEqual([]);
   });
 });

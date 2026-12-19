@@ -57,6 +57,8 @@ export function useTerminals(api: RepositoryApi, workspace: string | null, onErr
   /** Output buffered since the last coalesced state update, per terminal. */
   const buffered = useRef(new Map<string, TerminalOutputState>());
   const flushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** 防止双击“新建终端”同时创建多个会话。 */
+  const creating = useRef(false);
 
   const flushBuffered = useCallback(() => {
     flushTimer.current = null;
@@ -117,7 +119,8 @@ export function useTerminals(api: RepositoryApi, workspace: string | null, onErr
   const workspaceKey = workspace ? workspaceIdentity(workspace) : null;
   const activeTerminalId = workspaceKey ? activeByWorkspace[workspaceKey] ?? null : null;
   const openTerminal = useCallback(async () => {
-    if (!workspace) return;
+    if (!workspace || creating.current) return;
+    creating.current = true;
     try {
       const session = await api.createTerminal(100, 30);
       setTerminals((prev) => prev.some((item) => item.terminal_id === session.terminal_id)
@@ -125,6 +128,7 @@ export function useTerminals(api: RepositoryApi, workspace: string | null, onErr
         : [...prev, { ...session, ...takePendingOutput(session.terminal_id), status: "running", exit_code: null }]);
       setActiveByWorkspace((prev) => ({ ...prev, [workspaceIdentity(session.workspace)]: session.terminal_id }));
     } catch (error) { onError(error); }
+    finally { creating.current = false; }
   }, [api, onError, workspace, takePendingOutput]);
 
   const selectTerminal = useCallback((terminalId: string) => {

@@ -105,21 +105,13 @@ export function PaletteCommitLayer(props: PaletteCommitLayerProps) {
   const stagedCount = status.staged.length;
   const totalChanges = stagedCount + status.unstaged.length + status.untracked.length;
   const hasConflicts = [...status.staged, ...status.unstaged].some(file => file.status === "conflicted");
-  // 已推送到远端且本地没有领先提交时，Amend 会改写已发布历史：仍走一次面板内确认。
+  // 已推送到远端且本地没有领先提交时，Amend 会改写已发布历史；仅做非阻塞提示，真正的远端改写由后续强推确认保护。
   const pushedHead = Boolean(status.upstream) && (status.ahead ?? 0) === 0;
   const effectiveCount = amend
     ? Math.max(scope === "all" ? Math.max(stagedCount, totalChanges) : stagedCount, 1)
     : scope === "all" ? Math.max(stagedCount, totalChanges) : stagedCount;
 
   const handleCommit = async (message: string) => {
-    if (amend && pushedHead) {
-      const accepted = await api.confirm({
-        title: "修改已推送到远端的提交？",
-        message: `当前分支 ${status.branch ?? "HEAD"} 的 HEAD 已推送到 ${status.upstream}，Amend 会改写已发布的历史。`,
-        detail: "本次只改写本地提交；之后需要用 force-with-lease 推送更新远端。",
-      });
-      if (!accepted) return false;
-    }
     const result = await props.runCommit({ message, scope, amend, noVerify: props.noVerify });
     api.finish(
       amend ? `已修改上次提交为 ${result.short_oid} ${result.summary}` : `已提交 ${result.short_oid} ${result.summary}`,
@@ -142,7 +134,7 @@ export function PaletteCommitLayer(props: PaletteCommitLayerProps) {
     </div>
     {scope === "all" && <div className="px-3 pt-1 text-[11px] text-[#9da0a8]">将先暂存全部未暂存与未跟踪文件，再完成提交。</div>}
     {amend && pushedHead && <div role="status" className="mx-3 mt-2 rounded bg-[#3a3324] px-2 py-1 text-[11.5px] text-[#e2c08d]">
-      当前 HEAD 已推送到 {status.upstream}；提交前会再确认一次改写影响。
+      当前 HEAD 已推送到 {status.upstream}；Amend 只改写本地提交，推送时需要使用强推（force-with-lease）。
     </div>}
     {!amend && effectiveCount === 0 && <div role="status" className="px-3 pt-2 text-[11.5px] text-[#e2c08d]">
       暂存区为空，请先暂存更改，或改选「全部更改」。
@@ -202,12 +194,15 @@ export interface PaletteStashSaveLayerProps {
   commandId: string;
   api: ActionLayerApi;
   hasChanges: boolean;
+  hasTrackedChanges?: boolean;
   onSave: (message: string, includeUntracked: boolean, keepIndex: boolean) => Promise<boolean>;
   onShowStashes?: () => void;
 }
 
-export function PaletteStashSaveLayer({ commandId, api, hasChanges, onSave, onShowStashes }: PaletteStashSaveLayerProps) {
+export function PaletteStashSaveLayer({ commandId, api, hasChanges, hasTrackedChanges, onSave, onShowStashes }: PaletteStashSaveLayerProps) {
   const defaults = stashSaveDefaults(commandId) ?? { includeUntracked: false, keepIndex: false };
+  // 只有未跟踪文件时自动包含未跟踪文件，避免用户进入空可用状态后再手动勾选。
+  const includeUntracked = defaults.includeUntracked || (commandId === "git.stash" && hasTrackedChanges === false);
   return <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
     <div className="px-3 pt-2 text-[11.5px] text-[#aeb2ba]">储藏当前工作区变更（说明可留空直接保存）</div>
     <StashSaveForm
@@ -215,7 +210,7 @@ export function PaletteStashSaveLayer({ commandId, api, hasChanges, onSave, onSh
       autoFocus
       hasChanges={hasChanges}
       disabled={false}
-      defaultIncludeUntracked={defaults.includeUntracked}
+      defaultIncludeUntracked={includeUntracked}
       defaultKeepIndex={defaults.keepIndex}
       onSave={async (message, includeUntracked, keepIndex) => {
         const saved = await onSave(message || "stashed from command palette", includeUntracked, keepIndex);

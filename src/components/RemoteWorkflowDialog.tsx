@@ -70,6 +70,25 @@ export function RemoteWorkflowDialog(props: RemoteWorkflowProps) {
       if (publishOnly) { setDirection("push"); setNotice("当前没有上游，本次仅发布分支，不执行 Pull + Push 同步。"); }
       seed(data, kind, action === "publish" || publishOnly);
       setBranches(list);
+      if (action === "pushForce") {
+        // 强推入口直接读取远端版本并停在确认页，不再要求先点一次“查询并预览”。
+        const proposed = data.push_remote;
+        const selectedRemote = data.remotes.some(item => item.name === proposed)
+          ? proposed!
+          : data.remotes.length === 1 ? data.remotes[0].name : "";
+        const selectedBranch = data.push_branch ?? "";
+        if (selectedRemote && selectedBranch) {
+          setBusy(true);
+          client.preparePush(selectedRemote, selectedBranch, "force", !data.has_upstream).then(plan => {
+            if (!active) return;
+            if (plan.local.reference !== `refs/heads/${targetBranch}`) throw new Error("当前分支已变化，请关闭后重新打开");
+            setPushPlan(plan);
+          }).catch(error => { if (active) setError(error instanceof Error ? error.message : String(error)); })
+            .finally(() => { if (active) setBusy(false); });
+        } else {
+          setNotice("请选择远端和目标分支后再确认强推。");
+        }
+      }
     }).catch(error => { if (active) setError(String(error)); });
     return () => { active = false; if (previous?.isConnected) previous.focus(); };
     // The dialog owns one source session and one initial intent.

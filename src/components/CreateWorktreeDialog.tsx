@@ -31,7 +31,6 @@ export function CreateWorktreeDialog({ workspace, client, activeWorkspace, onClo
   const [openAfter, setOpenAfter] = useState(true);
   const [pathEdited, setPathEdited] = useState(false);
   const [query, setQuery] = useState("");
-  const [step, setStep] = useState(0);
   const [plan, setPlan] = useState<WorktreePlan | null>(null);
   const [result, setResult] = useState<WorktreeResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -60,7 +59,7 @@ export function CreateWorktreeDialog({ workspace, client, activeWorkspace, onClo
 
   useEffect(() => {
     dialog.current?.querySelector<HTMLElement>("input, select, button")?.focus();
-  }, [step, options, minimized, result]);
+  }, [options, minimized, result]);
 
   const change = (next: Partial<WorktreeInput>) => {
     setInput(current => {
@@ -82,20 +81,19 @@ export function CreateWorktreeDialog({ workspace, client, activeWorkspace, onClo
     try { await onOpen(path); onClose(); }
     catch (error) { setError(`工作树已创建，打开失败：${message(error)}`); }
   };
-  const create = () => run(async () => {
-    if (!plan) return;
+  const createFromPlan = async (prepared: WorktreePlan) => {
     if (!atSource()) { onClose(); return; }
     setDispatched(true);
     let outcome: WorktreeResult;
-    try { outcome = await client.createWorktree(plan, group); }
+    try { outcome = await client.createWorktree(prepared, group); }
     catch (error) {
-      setResult({ state: "uncertain", path: plan.input.path, branch: plan.input.branch, error: message(error), catalog_error: null });
+      setResult({ state: "uncertain", path: prepared.input.path, branch: prepared.input.branch, error: message(error), catalog_error: null });
       setMinimized(false);
       return;
     }
     setMinimized(false);
     if (outcome.state === "failed") {
-      setDispatched(false); setPlan(null); setStep(1);
+      setDispatched(false);
       setError(outcome.error ?? "创建失败，请检查目标目录和分支");
       return;
     }
@@ -104,7 +102,17 @@ export function CreateWorktreeDialog({ workspace, client, activeWorkspace, onClo
       onCreated(outcome);
       if (!outcome.catalog_error && !outcome.error && openAfter && atSource()) await openCreated(outcome.path);
     }
-  });
+  };
+  const submit = () => {
+    if (busy || operationRunning || !branchReady || !input.path) return;
+    void run(async () => {
+      if (!atSource()) { onClose(); return; }
+      // 一次提交完成「校验 → 创建」，不再让用户逐步“下一步”确认只读计划。
+      const prepared = await client.prepareWorktree(input);
+      setPlan(prepared);
+      await createFromPlan(prepared);
+    });
+  };
   const close = () => { if (busy && dispatched) setMinimized(true); else if (!busy) onClose(); };
 
   if (minimized) return <button className="fixed bottom-10 right-4 z-50 bg-[#252526] text-[#cccccc] border border-[#454545] p-3 rounded text-xs"
@@ -129,7 +137,7 @@ export function CreateWorktreeDialog({ workspace, client, activeWorkspace, onClo
         }
       }}>
       <div className="flex items-center justify-between px-4 py-2 border-b border-[#454545]">
-        <strong>创建工作树{!result && ` · ${step + 1}/3`}</strong>
+        <strong>创建工作树</strong>
         <button type="button" className={button} disabled={busy && !dispatched} onClick={close}>{busy ? "后台运行" : "关闭"}</button>
       </div>
       <div className="px-4 pt-3 text-[#9d9d9d] break-all">来源仓库：{workspace}</div>
@@ -152,77 +160,61 @@ export function CreateWorktreeDialog({ workspace, client, activeWorkspace, onClo
         </div>
       </div> : !options ? <div role="status" className="p-4">{error ? "无法加载创建选项" : "正在读取分支和工作树…"}</div> : <form className="p-4 flex flex-col gap-3" onSubmit={e => {
         e.preventDefault();
-        if (busy || operationRunning) return;
-        if (!atSource()) { onClose(); return; }
-        if (step === 0 && branchReady) setStep(1);
-        else if (step === 1 && input.path) void run(async () => {
-          setPlan(await client.prepareWorktree(input)); setStep(2);
-        });
-        else if (step === 2) void create();
+        submit();
       }}>
         <fieldset className="flex flex-col gap-3 border-0 p-0 m-0 min-w-0" disabled={busy}>
-          {step === 0 && <>
-            <label className="flex flex-col gap-1">创建方式
-              <select className={field} value={input.mode} onChange={e => change({ mode: e.target.value as WorktreeInput["mode"], branch: "" })}>
-                <option value="new_branch">新建分支</option><option value="existing_branch">已有本地分支</option>
+          <label className="flex flex-col gap-1">创建方式
+            <select className={field} value={input.mode} onChange={e => change({ mode: e.target.value as WorktreeInput["mode"], branch: "" })}>
+              <option value="new_branch">新建分支</option><option value="existing_branch">已有本地分支</option>
+            </select>
+          </label>
+          {input.mode === "new_branch" ? <>
+            <label className="flex flex-col gap-1">新分支名称<input autoFocus className={field} value={input.branch} placeholder="例如 feature/login" onChange={e => change({ branch: e.target.value })} /></label>
+            <label className="flex flex-col gap-1">起点分支
+              <select className={field} value={input.start_ref} onChange={e => change({ start_ref: e.target.value })}>
+                <option value="HEAD">当前 HEAD · {options.head_oid.slice(0, 8)}</option>
+                {options.branches.map(branch => <option key={branch.reference} value={branch.reference}>{branch.name} · {branch.oid.slice(0, 8)}</option>)}
               </select>
             </label>
-            {input.mode === "new_branch" ? <>
-              <label className="flex flex-col gap-1">新分支名称<input autoFocus className={field} value={input.branch} placeholder="例如 feature/login" onChange={e => change({ branch: e.target.value })} /></label>
-              <label className="flex flex-col gap-1">起点分支
-                <select className={field} value={input.start_ref} onChange={e => change({ start_ref: e.target.value })}>
-                  <option value="HEAD">当前 HEAD · {options.head_oid.slice(0, 8)}</option>
-                  {options.branches.map(branch => <option key={branch.reference} value={branch.reference}>{branch.name} · {branch.oid.slice(0, 8)}</option>)}
-                </select>
-              </label>
-            </> : <>
-              <label className="flex flex-col gap-1">搜索分支<input className={field} value={query} onChange={e => setQuery(e.target.value)} /></label>
-              <label className="flex flex-col gap-1">已有分支
-                <select className={field} value={input.branch} onChange={e => change({ branch: e.target.value })}>
-                  <option value="">请选择分支</option>
-                  {candidates.map(branch => <option key={branch.reference} value={branch.name} disabled={!!branch.occupied_path}>
-                    {branch.name} · {branch.oid.slice(0, 8)}{branch.occupied_path ? ` · 已占用：${branch.occupied_path}` : ""}
-                  </option>)}
-                </select>
-              </label>
-            </>}
-            <p className="m-0 text-[#9d9d9d]">未提交更改保留在原工作区，新工作树从所选提交检出。</p>
-          </>}
-          {step === 1 && <>
-            <label className="flex flex-col gap-1">目标目录（尚不存在的绝对路径）
-              <input className={field} value={input.path} onChange={e => { setPathEdited(true); change({ path: e.target.value }); }} />
+          </> : <>
+            <label className="flex flex-col gap-1">搜索分支<input className={field} value={query} onChange={e => setQuery(e.target.value)} /></label>
+            <label className="flex flex-col gap-1">已有分支
+              <select className={field} value={input.branch} onChange={e => change({ branch: e.target.value })}>
+                <option value="">请选择分支</option>
+                {candidates.map(branch => <option key={branch.reference} value={branch.name} disabled={!!branch.occupied_path}>
+                  {branch.name} · {branch.oid.slice(0, 8)}{branch.occupied_path ? ` · 已占用：${branch.occupied_path}` : ""}
+                </option>)}
+              </select>
             </label>
-            <button type="button" className={`${button} self-start`} onClick={() => void run(async () => {
-              const parent = await openDialog({ directory: true, multiple: false, title: "选择工作树的父目录" });
-              if (typeof parent === "string") {
-                setPathEdited(true);
-                const name = suggestedPath(options.main_path, input.branch).split("/").pop();
-                change({ path: `${parent.replace(/[/\\]$/, "")}/${name}` });
-              }
-            })}>选择父目录…</button>
-            <label className="flex flex-col gap-1">项目分组<select className={field} value={group} onChange={e => setGroup(e.target.value)}>
-              {options.groups.map(name => <option key={name} value={name}>{name}</option>)}
-            </select></label>
-            <label className="flex items-center gap-2"><input type="checkbox" checked={openAfter} onChange={e => setOpenAfter(e.target.checked)} />创建后打开</label>
           </>}
-          {step === 2 && plan && <dl className="grid grid-cols-[70px_1fr] gap-2 m-0 break-all">
-            <dt>创建方式</dt><dd className="m-0">{input.mode === "new_branch" ? "新建分支" : "已有分支"}</dd>
-            <dt>分支</dt><dd className="m-0">{plan.input.branch}</dd>
-            <dt>起点</dt><dd className="m-0">{input.mode === "new_branch" ? input.start_ref : plan.reference} · {plan.oid.slice(0, 8)}</dd>
-            <dt>目录</dt><dd className="m-0">{plan.input.path}</dd>
-            <dt>分组</dt><dd className="m-0">{group}</dd>
-            <dt>完成后</dt><dd className="m-0">{openAfter ? "打开为新工作区" : "保留当前工作区"}</dd>
-          </dl>}
+          <label className="flex flex-col gap-1">目标目录（尚不存在的绝对路径）
+            <input className={field} value={input.path} onChange={e => { setPathEdited(true); change({ path: e.target.value }); }} />
+          </label>
+          <button type="button" className={`${button} self-start`} onClick={() => void run(async () => {
+            const parent = await openDialog({ directory: true, multiple: false, title: "选择工作树的父目录" });
+            if (typeof parent === "string") {
+              setPathEdited(true);
+              const name = suggestedPath(options.main_path, input.branch).split("/").pop();
+              change({ path: `${parent.replace(/[/\\]$/, "")}/${name}` });
+            }
+          })}>选择父目录…</button>
+          <label className="flex flex-col gap-1">项目分组<select className={field} value={group} onChange={e => setGroup(e.target.value)}>
+            {options.groups.map(name => <option key={name} value={name}>{name}</option>)}
+          </select></label>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={openAfter} onChange={e => setOpenAfter(e.target.checked)} />创建后打开</label>
+          <p className="m-0 text-[#9d9d9d]">未提交更改保留在原工作区，新工作树从所选提交检出。</p>
+          {branchReady && input.path && <div className="rounded bg-[#1f1f1f] px-2.5 py-1.5 text-[11.5px] text-[#aeb2ba] break-all">
+            {input.mode === "new_branch" ? "新建分支" : "已有分支"} <strong className="text-[#dfe1e5]">{input.branch}</strong> → {input.path} · 分组 {group} · {openAfter ? "创建后打开" : "保留当前工作区"}
+          </div>}
         </fieldset>
         {operationRunning && !dispatched && <div role="status">同一仓库的 Git 任务正在执行，请等待完成。</div>}
         {busy && dispatched && <div role="status">正在创建 {input.branch}，请稍候…</div>}
         <div className="flex justify-end gap-2 pt-2">
           {busy && dispatched && client.isCurrent() && <button type="button" className={button}
             onClick={() => void client.cancelOperation().catch(error => setError(message(error)))}>取消创建</button>}
-          {step > 0 && <button type="button" className={button} disabled={busy} onClick={() => { setStep(step - 1); setPlan(null); setError(null); }}>上一步</button>}
           <button type="submit" className={`${button} bg-[#0078d4] text-white`}
-            disabled={busy || operationRunning || (step === 0 && !branchReady) || (step === 1 && !input.path)}>
-            {busy ? "正在执行…" : step === 2 ? "创建工作树" : "下一步"}
+            disabled={busy || operationRunning || !branchReady || !input.path}>
+            {busy ? "正在执行…" : "创建工作树"}
           </button>
         </div>
       </form>}

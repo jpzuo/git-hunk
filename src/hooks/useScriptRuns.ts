@@ -76,6 +76,8 @@ export function useScriptRuns(
   const [activeByWorkspace, setActiveByWorkspace] = useState<Record<string, string | null>>({});
   const scriptLineSeqRef = useRef(0);
   const closedRunIds = useRef(new Set<string>());
+  const launching = useRef(new Set<string>());
+  const stopping = useRef(new Set<string>());
 
   const runsForWorkspace = useCallback(
     (workspace: string | null | undefined) =>
@@ -89,13 +91,18 @@ export function useScriptRuns(
     (prev: ScriptRunRecord[], removedIndex: number, removeId: string) => {
       const target = prev[removedIndex];
       const workspace = target?.workspace ?? "";
-      const siblings = prev.filter(
+      const sameWorkspaceFilter = (run: ScriptRunRecord) =>
+        run.workspace && sameWorkspace(run.workspace, workspace);
+      const after = prev.slice(removedIndex + 1).filter(
         (run) =>
           run.run_id !== removeId &&
-          run.workspace &&
-          sameWorkspace(run.workspace, workspace),
+          sameWorkspaceFilter(run),
       );
-      return siblings[removedIndex] ?? siblings[removedIndex - 1] ?? null;
+      if (after.length) return after[0];
+      const before = prev.slice(0, removedIndex).filter(
+        (run) => run.run_id !== removeId && sameWorkspaceFilter(run),
+      );
+      return before[before.length - 1] ?? null;
     },
     [],
   );
@@ -124,6 +131,8 @@ export function useScriptRuns(
 
   const handleRunScript = useCallback(
     async (script: ScriptItem) => {
+      if (launching.current.has(script.id)) return;
+      launching.current.add(script.id);
       try {
         const session = await api.runScript(script);
         closedRunIds.current.delete(session.run_id);
@@ -168,6 +177,8 @@ export function useScriptRuns(
         onRunStarted();
       } catch (e) {
         handleError(e);
+      } finally {
+        launching.current.delete(script.id);
       }
     },
     [api, handleError, onRunStarted],
@@ -197,11 +208,15 @@ export function useScriptRuns(
 
   const handleStopRun = useCallback(
     async (runId: string) => {
+      if (stopping.current.has(runId)) return;
+      stopping.current.add(runId);
       try {
         await api.stopScript(runId);
         closeRunRecord(runId);
       } catch (e) {
         handleError(e);
+      } finally {
+        stopping.current.delete(runId);
       }
     },
     [api, closeRunRecord, handleError],

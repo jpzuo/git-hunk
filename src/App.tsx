@@ -124,6 +124,7 @@ import type {
   TagInfo,
   WorkspaceSummary,
   WorkspaceInfo,
+  ChangedFile,
 } from "./types";
 import type {
   CommitDetail,
@@ -1219,7 +1220,11 @@ export default function App() {
       const info = await api.activateWorkspace(path);
       if (request === activationRequest.current) {
         adoptWorkspace(info, path);
-        if (keepScriptsView) setNav("scripts");
+        if (keepScriptsView) {
+          setNav("scripts");
+          // 目标工作区缓存的激活文件标签不能在脚本视图里抢占主区，否则控制台会消失。
+          setActiveTabId(null);
+        }
       }
     } catch (error) {
       if (!isCancelledAction(error) && request === activationRequest.current) {
@@ -1832,23 +1837,13 @@ export default function App() {
     setExplorerRefreshNonce(n => n + 1);
   }, [api, reportFileOperation]);
 
-  const explorerMove = useCallback(async (sources: string[], destDir: string, hasConflict = true) => {
-    // 只有目标目录里确实存在同名条目时才询问覆盖；普通拖拽/剪切粘贴直接移动。
-    let policy: "overwrite" | "skip" = "overwrite";
-    if (hasConflict) {
-      const overwrite = await confirmGitAction(
-        repoPath ?? "",
-        "目标位置已存在同名条目时如何处理？",
-        sources.map(source => source.replace(/^rel:|^abs:/, "")),
-        "选择“确认执行”将覆盖同名条目，取消则跳过已存在的条目。",
-      );
-      policy = overwrite ? "overwrite" : "skip";
-    }
-    const report = await api.moveEntries(sources, destDir, policy);
+  const explorerMove = useCallback(async (sources: string[], destDir: string) => {
+    // 移动遇到同名条目时自动改名保留两者（与复制/导入一致），不再弹出容易误解的覆盖确认。
+    const report = await api.moveEntries(sources, destDir, "rename");
     reportFileOperation("移动", report);
     setExplorerRefreshNonce(n => n + 1);
     await reloadAfterStaging().catch(() => {});
-  }, [api, reloadAfterStaging, repoPath, reportFileOperation]);
+  }, [api, reloadAfterStaging, reportFileOperation]);
 
   const explorerImport = useCallback(async (paths: string[], destDir: string, mode: "copy" | "move") => {
     const { accepted, errors } = await allowExternal(paths.map(path => path.replace(/^abs:/, "")));
@@ -1886,14 +1881,25 @@ export default function App() {
 
   const explorerDelete = useCallback(async (entries: FileEntry[], permanent: boolean) => {
     const paths = entries.map(entry => entry.path);
-    if (!await confirmGitAction(
-      repoPath ?? "",
-      permanent ? "永久删除" : "删除",
-      paths,
-      permanent
-        ? "将永久删除以上条目，无法从回收站恢复。"
-        : "将把以上条目移入系统回收站，可从回收站恢复。",
-    )) return;
+    if (permanent) {
+      if (!await confirmGitAction(
+        repoPath ?? "",
+        "永久删除",
+        paths,
+        "将永久删除以上条目，无法从回收站恢复。",
+      )) return;
+    } else {
+      // 移入回收站本身可恢复，无需确认；先把受影响的未保存草稿静默保存，避免目录内的修改随删除丢失。
+      if (repoPath) {
+        const affected = dirtyDocuments(repoPath).filter(doc => paths.some(path =>
+          doc.path === path || doc.path.startsWith(`${path}/`),
+        ));
+        for (const doc of affected) {
+          try { await saveDocument(doc); }
+          catch (error) { handleError(error); return; }
+        }
+      }
+    }
     const report = await api.deleteEntries(paths, permanent);
     if (report.deleted.length) {
       closeTabsUnder(report.deleted);
@@ -1905,7 +1911,7 @@ export default function App() {
     }
     setExplorerRefreshNonce(n => n + 1);
     await reloadAfterStaging().catch(() => {});
-  }, [api, closeTabsUnder, reloadAfterStaging, repoPath, showToast]);
+  }, [api, closeTabsUnder, handleError, reloadAfterStaging, repoPath, showToast]);
 
   // 拖入外部文件：仅在资源管理器可见时订阅原生拖放，避免抢占其它区域。
   useExternalDrop({
@@ -2055,17 +2061,16 @@ export default function App() {
       openRemoteWorkflow,
       hasChanges,
       refresh: refreshCtx,
-      openDiff: (p: string) => {
-        const stagedItem = status?.staged.find((f) => f.path === p);
-        const unstagedItem = status?.unstaged.find((f) => f.path === p);
-        const untrackedItem = status?.untracked.find((f) => f.path === p);
-        const area: StageArea = stagedItem
-          ? "staged"
-          : untrackedItem
-            ? "untracked"
-            : "unstaged";
-        const fileStatus = stagedItem?.status ?? unstagedItem?.status ?? untrackedItem?.status;
-        openWorkdirDiffTab(p, area, fileStatus);
+      openDiff: (p: string, requestedArea?: StageArea) => {
+        const candidates: Array<{ file: ChangedFile; area: StageArea }> = [
+          ...(status?.staged ?? []).map(file => ({ file, area: "staged" as StageArea })),
+          ...(status?.unstaged ?? []).map(file => ({ file, area: "unstaged" as StageArea })),
+          ...(status?.untracked ?? []).map(file => ({ file, area: "untracked" as StageArea })),
+        ];
+        const matched = (requestedArea
+          ? candidates.find(candidate => candidate.area === requestedArea && candidate.file.path === p)
+          : undefined) ?? candidates.find(candidate => candidate.file.path === p);
+        openWorkdirDiffTab(p, matched?.area ?? requestedArea ?? "unstaged", matched?.file.status);
       },
       getCommitMessage: () => commitMessage,
       getCommitOptions: () => ({ noVerify: noVerifyRef.current }),
@@ -2398,6 +2403,8 @@ export default function App() {
         await fn(...args);
         await reloadAfterStaging();
       } catch (e) {
+        // 用户取消确认时没有写操作，不刷新也不打断当前按钮状态。
+        if (isCancelledAction(e)) return;
         handleError(e);
         try {
           await reloadAfterStaging();
@@ -2491,7 +2498,9 @@ export default function App() {
     await api.stageFile(path);
   });
   const loadConflictWorkspace = useCallback(async (initialPath?: string) => {
-    if (!await guardDocuments(dirtyDocuments(repoPath ?? undefined, initialPath ? [initialPath] : undefined), "进入合并编辑器前保存普通文件修改", false)) return;
+    try {
+      if (!await guardDocuments(dirtyDocuments(repoPath ?? undefined, initialPath ? [initialPath] : undefined), "进入合并编辑器前保存普通文件修改", false)) return;
+    } catch (error) { handleError(error); return; }
     conflictLoadedFor.current = repoPath;
     const request = ++conflictRequest.current;
     setConflictWorkspacePath(initialPath);
@@ -2530,7 +2539,7 @@ export default function App() {
     } finally {
       if (api.isCurrent() && request === conflictRequest.current) setConflictMergeLoading(false);
     }
-  }, [api, repoPath, setStatus]);
+  }, [api, handleError, repoPath, setStatus]);
   const openConflictWorkspace = useCallback(async (path?: string) => {
     if (path && conflictWorkspaceOpen && !conflictMergeError && conflictMergeData.some(file => file.path === path)) {
       setConflictWorkspacePath(path);
@@ -2934,6 +2943,7 @@ export default function App() {
       commandId={commandId}
       api={layerApi}
       hasChanges={hasChanges}
+      hasTrackedChanges={((status?.staged.length ?? 0) + (status?.unstaged.length ?? 0)) > 0}
       onSave={async (message, includeUntracked, keepIndex) => {
         if (!repoPath) return false;
         try {
@@ -3233,8 +3243,8 @@ export default function App() {
               onCancelOperation={() => void api.cancelOperation().catch(handleError)}
               onContinueOperation={() => void withReload(async () => { await api.continueOperation(); })()}
               onAbortOperation={() => void withReload(async () => {
-                if (!status || !await confirmGitAction(status.workdir, "中止当前 Git 操作？")) throw new ActionCancelledError();
                 await api.abortOperation();
+                showToast("info", "已中止当前 Git 操作并恢复状态");
               })()}
               status={status}
               loading={loading}
@@ -3464,7 +3474,10 @@ export default function App() {
                 setActiveRunForWorkspace(repoPath, runId);
                 setActiveTabId(null);
               }}
-              onOpenConfigFile={(relPath) => openPreviewTab(relPath)}
+              onOpenConfigFile={(relPath) => {
+                setNav("files");
+                openPreviewTab(relPath);
+              }}
               onOpenExternalTerminal={(cwdRel) => {
                 if (!repoPath) return;
                 const full = cwdRel === "." ? repoPath : `${repoPath}/${cwdRel}`;
@@ -4087,16 +4100,13 @@ export default function App() {
         onClose={() => setTagManagerOpen(false)}
         onRefresh={async () => { await loadTags(); }}
         onRequestCreateTag={() => {
-          setTagManagerOpen(false);
           openCreateTagModal();
         }}
         onRequestDeleteTag={tag => {
-          setTagManagerOpen(false);
           setDeletingTagModal(tag);
           setDeleteTagRemote(false);
         }}
         onRequestBranchFromTag={tag => {
-          setTagManagerOpen(false);
           openBranchFromTagModal(tag);
         }}
         onPushTag={onPushTag}

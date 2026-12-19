@@ -8,7 +8,7 @@
 
 import type { ReactNode } from "react";
 import type { PaletteGroupId } from "./paletteGroups";
-import type { BranchActionMode, CommitOptions, FileAction, GitFileTarget, GitHunkTarget, NotificationInput, PullStrategy, RepoStatus, RemoteAction } from "../types";
+import type { BranchActionMode, CommitOptions, FileAction, GitFileTarget, GitHunkTarget, NotificationInput, PullStrategy, RepoStatus, RemoteAction, StageArea } from "../types";
 import { confirmGitCommand, type ConfirmHandler } from "./confirmation";
 import { recentCommandIds, recordCommandUse } from "./mru";
 
@@ -49,7 +49,7 @@ export interface CommandContext {
   /** 由 App 注入：刷新状态的统一入口。 */
   refresh: () => Promise<void>;
   /** 由 App 注入：打开某个文件的 diff。 */
-  openDiff: (path: string) => void;
+  openDiff: (path: string, area?: StageArea) => void;
   /** 由 App 注入：提交信息草稿读写。 */
   getCommitMessage: () => string;
   getCommitOptions?: () => CommitOptions;
