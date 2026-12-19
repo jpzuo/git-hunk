@@ -1,4 +1,4 @@
-# git-hunk 功能规划：AI 时代的 Git 中枢开发工具
+# 隙光 · Hunklight 功能规划：AI 时代的 Git 中枢开发工具
 
 > 原始规划确认于 2026-11-20，本文保留长期目标，不代表全部功能已经实现。
 > 当前实现与平台验收见 [FUNCTIONAL_STATUS.md](./FUNCTIONAL_STATUS.md)。2026-12-04 已确认：本轮修复现有问题并补齐发布分支；AI、内嵌终端等新增能力另行排期。
@@ -18,7 +18,7 @@
 **一句话定位**：以 Git 为主要工作入口的桌面开发工具 —— 日常 Git 操作通过 Source Control + Command Palette 完成；Diff/Merge 是一等公民的专业能力；Terminal 完整保留但退居后台、按需唤起。
 
 **核心差异点（区别于通用 IDE）**：
-- **Hunk 是一等公民**：所有变更以 hunk 为单位可视化、暂存、丢弃、解决冲突（呼应项目名 `git-hunk`）。
+- **Hunk 是一等公民**：所有变更以 hunk 为单位可视化、暂存、丢弃、解决冲突（呼应产品名 Hunklight 中的 hunk）。
 - **Git 不是附属面板**：Source Control 与 Command Palette 是默认主界面，而非藏于侧栏的次要功能。
 - **AI 辅助不替代**：AI 负责生成建议，落地前必须人工确认、可一键撤销。
 

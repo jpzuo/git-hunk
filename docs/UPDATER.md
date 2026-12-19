@@ -1,6 +1,6 @@
 # 发版与自动更新
 
-git-hunk 使用 [Tauri v2 Updater](https://v2.tauri.app/plugin/updater/) 实现应用内自动更新：启动后静默检查、发现新版本时提示、由用户确认后下载并安装，安装包经过签名校验。
+隙光 · Hunklight 使用 [Tauri v2 Updater](https://v2.tauri.app/plugin/updater/) 实现应用内自动更新：启动后静默检查、发现新版本时提示、由用户确认后下载并安装，安装包经过签名校验。
 
 ## 发布策略
 
@@ -169,7 +169,7 @@ git tag v0.3.0 && git push origin v0.3.0
 
 - 后端：`src-tauri/src/update.rs` —— `update_check` / `update_install` 两个命令，进度通过 `ipc::Channel` 推送；安装前置位 `AppState::allow_exit` 放行「关闭即隐藏到托盘」的退出拦截。
 - 前端：`src/updater/useUpdater.ts`（状态机）、`src/updater/updateUtils.ts`（纯函数）、`src/components/UpdateBanner.tsx`（标题栏下方提示条）、`src/components/UpdateDialog.tsx`（关于/检查更新弹窗）。状态栏右下角显示当前版本，可按需点击检查。
-- 命令面板：`App: About & Updates... (关于与检查更新…)` 打开统一对话框；旧命令 ID `app.checkUpdates`、关键词 `Check for Updates` / `About git-hunk` 仍可使用。
+- 命令面板：`App: About & Updates... (关于与检查更新…)` 打开统一对话框；可用「隙光」「Hunklight」查找，旧命令 ID `app.checkUpdates` 与旧关键词 `Check for Updates` / `About git-hunk` 仍可使用。
 
 ## 回滚
 

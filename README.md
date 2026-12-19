@@ -1,4 +1,4 @@
-# git-hunk
+# 隙光 · Hunklight
 
 > 以 **Git 为主要工作入口**的桌面开发工具 —— Hunk 是一等公民。
 > Tauri 2 + React 19 + TypeScript + Rust（libgit2）。
@@ -7,7 +7,11 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 ![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
 
-`git-hunk` 是一款面向“日常 Git 操作即主界面”的桌面工具：变更、暂存、提交、分支、远程、Stash、标签、历史与文件浏览都在同一个窗口里完成，不必再切换到终端敲命令。名字里的 **hunk** 点明了它的核心差异——**所有变更都以 Hunk 为单位可视化、暂存、撤销与对比**。
+**隙光 · Hunklight**（原 `git-hunk`）是一款面向“日常 Git 操作即主界面”的桌面工具：变更、暂存、提交、分支、远程、Stash、标签、历史与文件浏览都在同一个窗口里完成，不必再切换到终端敲命令。“隙”取意于 **Hunk**——所有变更都以 Hunk 为单位可视化、暂存、撤销与对比；“光”则代表让每一处改动被看清。
+
+> **把每一处改动，看清楚。**
+
+> 展示品牌已启用新名；仓库目录、可执行文件名、存储键、应用标识符与更新地址仍沿用 `git-hunk`，详见 [品牌与命名约定](./docs/BRANDING.md)。
 
 > 当前实现及验收边界见 [功能状态矩阵](./docs/FUNCTIONAL_STATUS.md)，长期规划见 [docs/FEATURE_PLAN.md](./docs/FEATURE_PLAN.md)。
 
@@ -131,7 +135,7 @@ pnpm test:merge-ui
 
 ### 发版与自动更新
 
-git-hunk 内置自动更新：启动后静默检查新版本，发现后可在标题栏提示条或状态栏版本号处下载安装；命令面板亦可手动触发「检查更新」。
+隙光 · Hunklight 内置自动更新：启动后静默检查新版本，发现后可在标题栏提示条或状态栏版本号处下载安装；命令面板亦可手动触发「检查更新」。
 
 - **仅推 `main` 自动发版**：CI 自动选取版本（已有版本自动递增补丁号）、创建 tag，三平台安装包和更新签名齐全后公开 Release；重复运行复用同一源提交的版本。功能分支不触发、不打包。也可手动推送版本匹配的 `v*` 标签。更新源为 GitHub `releases/latest/download/latest.json`。
 - 首次发版前需生成签名密钥并配置 `TAURI_SIGNING_PRIVATE_KEY` 等 Secrets，详见 **[docs/UPDATER.md](./docs/UPDATER.md)**。

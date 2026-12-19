@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "git-hunk",
+        "title": "隙光 · Hunklight",
         "width": 1200,
         "height": 800,
         "minWidth": 800,

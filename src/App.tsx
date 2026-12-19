@@ -1,5 +1,5 @@
 /**
- * git-hunk 主应用壳。
+ * 隙光 · Hunklight 主应用壳。
  *
  * 布局取向：**以 Git 为中心，而不是以编辑器为中心**。
  * - 提交历史以紧凑列表展示，点击记录查看提交详情。
@@ -40,6 +40,7 @@ import { allowExternal, revokeExternal } from "./files/externalScope";
 import type { ExplorerActions } from "./components/FileExplorerPanel";
 import { useStartupRestore } from "./hooks/useStartupRestore";
 import { useNotifications } from "./hooks/useNotifications";
+import { APP_NAME, APP_TAGLINE } from "./brand";
 import { useRemoteActions, type RemoteActionApi } from "./hooks/useRemoteActions";
 import { mergeWorkspaceLabels, pendingWorkspace, SESSION_LABELS } from "./utils/workspaceSession";
 import { isGitOperationRunning, subscribeGitOperations } from "./utils/gitOperationState";
@@ -3016,7 +3017,7 @@ export default function App() {
               });
             }}
           >
-            <img src="/app-logo.png" alt="git-hunk" className="h-[22px] w-[22px] shrink-0 rounded-[4px] object-contain" draggable={false} />
+            <img src="/app-logo.png" alt={APP_NAME} className="h-[22px] w-[22px] shrink-0 rounded-[4px] object-contain" draggable={false} />
           </button>
           {reposDropdownOpen && (
             <div
@@ -3490,12 +3491,12 @@ export default function App() {
             </div>
           ) : !status ? (
             <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto bg-[#1f1f1f] px-8 py-10 text-center">
-              <img src="/app-logo.png" alt="git-hunk Logo" className="mb-5 h-24 w-24 rounded-[18px] object-contain" draggable={false} />
+              <img src="/app-logo.png" alt={`${APP_NAME} Logo`} className="mb-5 h-24 w-24 rounded-[18px] object-contain" draggable={false} />
               <h1 className="m-0 text-[28px] font-semibold tracking-tight text-white">
-                {startup.restoring ? "正在恢复工作区…" : "git-hunk"}
+                {startup.restoring ? "正在恢复工作区…" : APP_NAME}
               </h1>
               <p className="mt-1.5 mb-5 text-[13px] text-[#9d9d9d]">
-                {startup.restoring ? startup.attempting : "以 Git 为中心的开发工具"}
+                {startup.restoring ? startup.attempting : APP_TAGLINE}
               </p>
               <button
                 type="button"

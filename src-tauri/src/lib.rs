@@ -1,4 +1,4 @@
-//! git-hunk 后端入口。
+//! 隙光 · Hunklight 后端入口。
 //!
 //! M0 阶段目标：接好 git2，提供仓库打开、状态读取、diff 解析、hunk 级 stage/discard、
 //! commit 等最小闭环能力，并通过 Tauri 命令暴露给前端。
@@ -116,13 +116,18 @@ pub fn run() {
             // 创建系统托盘与右键菜单（支持点击恢复窗口与真正退出应用）
             let show_item = MenuItem::with_id(app, "tray_show", "显示主窗口", true, None::<&str>)?;
             let separator = PredefinedMenuItem::separator(app)?;
-            let quit_item =
-                MenuItem::with_id(app, "tray_quit", "退出 git-hunk", true, None::<&str>)?;
+            let quit_item = MenuItem::with_id(
+                app,
+                "tray_quit",
+                "退出 隙光 · Hunklight",
+                true,
+                None::<&str>,
+            )?;
             let tray_menu = Menu::with_items(app, &[&show_item, &separator, &quit_item])?;
 
             let mut tray_builder = TrayIconBuilder::with_id("main-tray")
                 .menu(&tray_menu)
-                .tooltip("git-hunk")
+                .tooltip("隙光 · Hunklight")
                 .show_menu_on_left_click(false)
                 .on_menu_event(move |app_handle, event| match event.id().as_ref() {
                     "tray_show" => restore_main_window(app_handle),

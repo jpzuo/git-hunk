@@ -238,7 +238,7 @@ async function prepare() {
   if (!release) {
     release = await request("/releases", {
       method: "POST",
-      body: { tag_name: tag, name: `git-hunk ${tag}`, draft: true, prerelease: tag.includes("-"), generate_release_notes: true },
+      body: { tag_name: tag, name: `隙光 · Hunklight ${tag}`, draft: true, prerelease: tag.includes("-"), generate_release_notes: true },
     });
   }
   output("should_publish", "true");

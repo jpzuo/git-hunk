@@ -1069,8 +1069,9 @@ export function buildCommands(): Command[] {
       title: "App: About & Updates... (关于与检查更新…)",
       category: "App",
       keywords: [
-        "about", "version", "关于", "版本", "信息", "关于 git-hunk",
-        "update", "upgrade", "检查更新", "更新", "升级", "App: Check for Updates", "App: About git-hunk",
+        "about", "version", "关于", "版本", "信息", "关于隙光", "关于 Hunklight", "隙光", "Hunklight",
+        "update", "upgrade", "检查更新", "更新", "升级", "App: Check for Updates", "App: About Hunklight",
+        "关于 git-hunk", "App: About git-hunk",
       ],
       run: (ctx) => {
         ctx.openUpdaterDialog?.();

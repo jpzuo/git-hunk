@@ -8,6 +8,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import type { UpdateInfo } from "../types";
 import type { CheckResult, UpdaterStatus } from "../updater/useUpdater";
 import { progressPercent, type UpdaterProgress } from "../updater/updateUtils";
+import { APP_NAME, APP_TAGLINE } from "../brand";
 
 const REPO_URL = "https://github.com/jpzuo/git-hunk";
 const IDENTIFIER = "com.tauri-app.git-hunk";
@@ -58,16 +59,16 @@ export const UpdateDialog = React.memo(function UpdateDialog({
       onClick={onClose}
     >
       <div
-        role="dialog" aria-modal="true" aria-label="关于与更新"
+        role="dialog" aria-modal="true" aria-label={`关于 ${APP_NAME} 与更新`}
         className="w-[460px] max-w-[92vw] rounded-[6px] border border-[#454545] bg-[#252526] p-5 text-[#cccccc] shadow-[0_12px_36px_rgba(0,0,0,0.65)]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-2 flex items-center gap-3">
-          <img src="/app-logo.png" alt="git-hunk Logo" className="h-10 w-10 shrink-0 rounded-[8px] object-contain" draggable={false} />
-          <span className="text-[15px] font-semibold text-white">git-hunk</span>
+          <img src="/app-logo.png" alt={`${APP_NAME} Logo`} className="h-10 w-10 shrink-0 rounded-[8px] object-contain" draggable={false} />
+          <span className="text-[15px] font-semibold text-white">{APP_NAME}</span>
         </div>
         <div className="mb-4 text-[12px] text-[#9d9d9d]">
-          当前版本 v{currentVersion ?? "…"} · 以 Git 为主要工作入口的桌面工具
+          当前版本 v{currentVersion ?? "…"} · {APP_TAGLINE}
         </div>
 
         <div className="mb-4 space-y-1 rounded-[4px] border border-[#2b2b2b] bg-[#1f1f1f] px-3 py-2 text-[11.5px] text-[#9d9d9d]">

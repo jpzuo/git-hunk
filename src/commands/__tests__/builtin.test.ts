@@ -138,6 +138,15 @@ describe("command identity and compatibility", () => {
     await registry.execute(alias, ctx);
     expect(ctx[callback]).toHaveBeenCalledOnce();
   });
+
+  it.each(["隙光", "Hunklight", "关于 Hunklight", "关于 git-hunk"])(
+    "finds About & Updates with brand keyword %s",
+    (query) => {
+      const { registry, ctx } = setup();
+      const matches = matchCommands(registry.all(), query, ctx);
+      expect(matches.filter((match) => match.command.id === "app.showAbout")).toHaveLength(1);
+    },
+  );
 });
 
 describe("file save availability", () => {
