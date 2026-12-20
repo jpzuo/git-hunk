@@ -59,11 +59,11 @@ function RemotePicker({
         role="dialog"
         aria-modal="true"
         aria-label="选择发布分支的远程仓库"
-        className="w-[540px] max-w-[90vw] rounded border border-[#454545] bg-[#252526] p-4 text-[#cccccc] shadow-xl"
+        className="w-[540px] max-w-[90vw] rounded-2xl border border-white/10 bg-[#272b31] p-5 text-[#d4d9df] shadow-[0_24px_64px_rgba(0,0,0,0.5)]"
         onMouseDown={(event) => event.stopPropagation()}
       >
-        <h2 className="m-0 text-sm font-semibold">发布分支到…</h2>
-        <p className="truncate text-xs text-[#9d9d9d]" title={choice.workdir}>
+        <h2 className="m-0 text-sm font-semibold text-[#f4f6f8]">发布分支到…</h2>
+        <p className="truncate text-xs text-[#99a2ad]" title={choice.workdir}>
           {choice.workdir}
         </p>
         {choice.remotes.map((remote, index) => (
@@ -71,18 +71,18 @@ function RemotePicker({
             autoFocus={index === 0}
             key={remote.name}
             type="button"
-            className="flex w-full items-center gap-3 rounded px-3 py-2 text-left hover:bg-[#37373d] focus:bg-[#04395e]"
+            className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left outline-none hover:bg-[#2d3239] focus:bg-[#3a424c] focus:text-[#f4f6f8]"
             onClick={() => onClose(remote.name)}
           >
             <span className="text-sm">{remote.name}</span>
-            <span className="min-w-0 truncate text-xs text-[#9d9d9d]">
+            <span className="min-w-0 truncate text-xs text-[#99a2ad]">
               {remote.push_url ?? remote.url}
             </span>
           </button>
         ))}
         <button
           type="button"
-          className="mt-3 rounded px-3 py-1 text-xs hover:bg-[#37373d]"
+          className="mt-3 rounded-lg px-3 py-1 text-xs text-[#99a2ad] transition-colors hover:bg-[#2d3239] hover:text-[#d4d9df]"
           onClick={() => onClose()}
         >
           取消

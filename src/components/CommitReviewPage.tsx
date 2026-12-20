@@ -38,8 +38,8 @@ export function CommitReviewPage({
   onCreateTag,
 }: Props) {
   return (
-    <div className="flex flex-col h-full min-h-0 bg-[#1f1f1f]">
-      <header className="flex items-center gap-3.5 px-3.5 py-2.5 bg-[#181818] shrink-0">
+    <div className="flex flex-col h-full min-h-0 bg-[#1e2226]">
+      <header className="flex items-center gap-3.5 px-3.5 py-2.5 bg-[#17191d] shrink-0">
         <IconButton
           tooltip="返回提交图 (Esc)"
           variant="surface"
@@ -48,12 +48,12 @@ export function CommitReviewPage({
         />
         <div className="flex-1 min-w-0">
           {detailLoading && !detail ? (
-            <span className="text-[#868686] text-[12px]">加载提交信息…</span>
+            <span className="text-[#7f8995] text-[12px]">加载提交信息…</span>
           ) : detail ? (
             <>
               <div className="flex items-baseline gap-2.5 min-w-0">
                 <span className="text-[14px] font-semibold text-white truncate">{detail.summary}</span>
-                <span className="font-mono text-[11.5px] text-[#868686] shrink-0">{detail.short_oid}</span>
+                <span className="font-mono text-[11.5px] text-[#7f8995] shrink-0">{detail.short_oid}</span>
                 {onCreateTag && (
                   <IconButton
                     size="xs"
@@ -64,15 +64,15 @@ export function CommitReviewPage({
                   />
                 )}
                 {detail.parents.length > 1 && (
-                  <span className="px-1.5 py-0.5 text-[10px] rounded-[3px] bg-[#252526] text-[#9d9d9d] border border-[#3c3c3c]">
+                  <span className="px-2 py-0.5 text-[10px] rounded-full bg-white/[0.06] text-[#99a2ad]">
                     合并提交 · {detail.parents.length} 个父
                   </span>
                 )}
               </div>
-              <div className="flex items-center gap-3 mt-1 text-[11.5px] text-[#cccccc] flex-wrap">
+              <div className="flex items-center gap-3 mt-1 text-[11.5px] text-[#d4d9df] flex-wrap">
                 <span>{detail.author_name}</span>
-                <span className="text-[#868686]">{formatDate(detail.timestamp)}</span>
-                <span className="text-[#868686]">{detail.file_count} 个文件变更</span>
+                <span className="text-[#7f8995]">{formatDate(detail.timestamp)}</span>
+                <span className="text-[#7f8995]">{detail.file_count} 个文件变更</span>
                 {detail.additions > 0 && (
                   <span className="font-mono text-[#73c991]">+{detail.additions}</span>
                 )}
@@ -82,13 +82,13 @@ export function CommitReviewPage({
               </div>
             </>
           ) : (
-            <span className="text-[#868686] text-[12px]">未选择提交</span>
+            <span className="text-[#7f8995] text-[12px]">未选择提交</span>
           )}
         </div>
       </header>
 
       <div className="flex flex-1 min-h-0">
-        <aside className="w-[272px] min-w-[200px] shrink-0 border-r border-[#2b2b2b] bg-[#181818] flex flex-col min-h-0">
+        <aside className="w-[272px] min-w-[200px] shrink-0 bg-[#17191d] flex flex-col min-h-0">
           <FileTree
             files={detail?.files ?? []}
             selectedPath={selectedPath}
@@ -98,8 +98,8 @@ export function CommitReviewPage({
         </aside>
         <section className="flex-1 min-w-0 flex flex-col min-h-0 overflow-hidden">
           {detail && detail.files.length === 0 ? (
-            <div className="flex flex-col items-center justify-center flex-1 text-[#868686] text-[13px] gap-1">
-              <p className="m-0 text-[#cccccc]">该提交没有文件变更</p>
+            <div className="flex flex-col items-center justify-center flex-1 text-[#7f8995] text-[13px] gap-1">
+              <p className="m-0 text-[#d4d9df]">该提交没有文件变更</p>
               <p className="m-0 text-[12px]">例如空提交或仅修改了提交信息</p>
             </div>
           ) : (

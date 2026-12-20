@@ -11,53 +11,58 @@
 
 .panel-separator {
   position: relative;
-  background: #181818;
+  background: transparent;
   touch-action: none;
   user-select: none;
 }
 .panel-separator::after {
   content: "";
   position: absolute;
-  background: #2b2b2b;
+  background: #2a3037;
   pointer-events: none;
 }
 .panel-separator[aria-orientation="vertical"] { cursor: col-resize; }
-.panel-separator[aria-orientation="vertical"]::after { inset: 0 2px; }
+.panel-separator[aria-orientation="vertical"]::after { inset: 1px 2px; border-radius: 999px; }
 .panel-separator[aria-orientation="horizontal"] { cursor: row-resize; }
-.panel-separator[aria-orientation="horizontal"]::after { inset: 2px 0; }
+.panel-separator[aria-orientation="horizontal"]::after { inset: 2px 1px; border-radius: 999px; }
 .panel-separator:hover::after,
 .panel-separator:focus-visible::after,
-.panel-separator[data-separator="active"]::after { background: #0078d4; }
-.panel-separator:focus-visible { outline: 1px solid #0078d4; outline-offset: -1px; }
+.panel-separator[data-separator="active"]::after { background: #3f8f68; }
+.panel-separator:focus-visible { outline: 1px solid #3f8f68; outline-offset: -1px; }
 
 @theme {
-  /* VS Code Dark Modern 100% 复刻色彩系统 */
-  --color-vsc-titlebar: #181818;
-  --color-vsc-activity: #181818;
-  --color-vsc-sidebar: #181818;
-  --color-vsc-statusbar: #181818;
-  --color-vsc-tabs: #181818;
-  --color-vsc-editor: #1f1f1f;
-  --color-vsc-panel: #202020;
-  --color-vsc-elevated: #252526;
-  --color-vsc-input: #313131;
-  --color-vsc-hover: #2a2d2e;
-  --color-vsc-active-inactive: #37373d;
-  --color-vsc-selection: #04395e;
+  /* 隙光 · 柔光主题：中性石墨基底 + 鼠尾草绿强调色。
+     选中态一律用「抬升的中性色块」表达，不再使用蓝色高亮。 */
+  --color-vsc-canvas: #131518;
+  --color-vsc-titlebar: #15171b;
+  --color-vsc-activity: #15171b;
+  --color-vsc-sidebar: #1a1d22;
+  --color-vsc-statusbar: #15171b;
+  --color-vsc-tabs: #1a1d22;
+  --color-vsc-editor: #1e2226;
+  --color-vsc-panel: #1d2024;
+  --color-vsc-elevated: #272b31;
+  --color-vsc-input: #2b3037;
+  --color-vsc-hover: #2d3239;
+  --color-vsc-active-inactive: #343a42;
+  --color-vsc-selection: #3a424c;
+  --color-vsc-selection-strong: #414a55;
 
-  --color-vsc-border: #2b2b2b;
-  --color-vsc-border-strong: #3c3c3c;
-  --color-vsc-border-menu: #454545;
+  --color-vsc-border: #2a3037;
+  --color-vsc-border-strong: #39414b;
+  --color-vsc-border-menu: #49525d;
 
-  --color-vsc-fg: #cccccc;
+  --color-vsc-fg: #d4d9df;
   --color-vsc-fg-bright: #ffffff;
-  --color-vsc-fg-muted: #9d9d9d;
-  --color-vsc-fg-dim: #868686;
+  --color-vsc-fg-muted: #99a2ad;
+  --color-vsc-fg-dim: #7f8995;
   --color-vsc-gutter: #6e7681;
 
-  --color-vsc-accent: #0078d4;
-  --color-vsc-accent-hover: #026ec1;
-  --color-vsc-link: #3794ff;
+  --color-vsc-accent: #3f8f68;
+  --color-vsc-accent-hover: #357a59;
+  --color-vsc-accent-soft: #243d31;
+  --color-vsc-accent-fg: #93d2ae;
+  --color-vsc-link: #8ac8a6;
 
   --color-vsc-git-added: #73c991;
   --color-vsc-git-modified: #e2c08d;
@@ -74,10 +79,22 @@
 
   --font-sans: "Segoe UI", "Microsoft YaHei UI", system-ui, -apple-system, sans-serif;
   --font-mono: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+
+  /* 统一圆角尺度：控件 8 → 卡片 12 → 面板 14 → 弹窗 16。
+     根字号为 13px，默认 rem 半径会缩水，这里统一覆盖成绝对像素。 */
+  --radius-control: 8px;
+  --radius-card: 12px;
+  --radius-panel: 14px;
+  --radius-dialog: 16px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-2xl: 16px;
 }
 
 @utility bg-diff-hatch {
-  background-color: #1f1f1f;
+  background-color: #1e2226;
   background-image: repeating-linear-gradient(
     -45deg,
     rgba(204, 204, 204, 0.11) 0,
@@ -88,8 +105,8 @@
 }
 
 @utility bg-checkerboard {
-  background-color: #1f1f1f;
-  background-image: repeating-conic-gradient(#181818 0% 25%, #252526 0% 50%);
+  background-color: #1e2226;
+  background-image: repeating-conic-gradient(#17191d 0% 25%, #272b31 0% 50%);
   background-size: 20px 20px;
 }
 
@@ -106,8 +123,8 @@
   #root {
     height: 100%;
     margin: 0;
-    background-color: #1f1f1f;
-    color: #cccccc;
+    background-color: #131518;
+    color: #d4d9df;
     font-family: var(--font-sans);
     font-size: 13px;
     color-scheme: dark;
@@ -115,19 +132,30 @@
     -webkit-font-smoothing: antialiased;
   }
 
-  /* VS Code Dark Modern 极细滚动条 */
+  ::selection {
+    background-color: #2f5742;
+    color: #f4f7f4;
+  }
+
+  /* 圆润的细滚动条 */
   ::-webkit-scrollbar {
-    width: 10px;
-    height: 10px;
+    width: 12px;
+    height: 12px;
   }
   ::-webkit-scrollbar-track {
     background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    background: rgba(121, 121, 121, 0.38);
+    background: rgba(154, 163, 174, 0.32);
+    border: 3px solid transparent;
+    border-radius: 999px;
+    background-clip: content-box;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: rgba(100, 100, 100, 0.65);
+    background: rgba(180, 190, 202, 0.55);
+    border: 3px solid transparent;
+    border-radius: 999px;
+    background-clip: content-box;
   }
   ::-webkit-scrollbar-corner {
     background: transparent;
@@ -139,7 +167,7 @@
   .markdown-body {
     max-width: none;
     margin: 0;
-    color: #cccccc;
+    color: #d4d9df;
     font-family: var(--font-sans);
     font-size: 14px;
     line-height: 1.65;
@@ -160,12 +188,12 @@
   .markdown-body h1 {
     font-size: 1.85em;
     padding-bottom: 8px;
-    border-bottom: 1px solid #2b2b2b;
+    border-bottom: 1px solid #2a3037;
   }
   .markdown-body h2 {
     font-size: 1.45em;
     padding-bottom: 6px;
-    border-bottom: 1px solid #2b2b2b;
+    border-bottom: 1px solid #2a3037;
   }
   .markdown-body h3 {
     font-size: 1.25em;
@@ -177,10 +205,10 @@
   .markdown-body blockquote {
     margin: 14px 0;
     padding: 4px 16px;
-    color: #9d9d9d;
-    border-left: 4px solid #0078d4;
-    background: rgba(0, 120, 212, 0.08);
-    border-radius: 0 4px 4px 0;
+    color: #99a2ad;
+    border-left: 3px solid #3f8f68;
+    background: rgba(63, 143, 104, 0.08);
+    border-radius: 0 12px 12px 0;
   }
   .markdown-body table {
     border-collapse: collapse;
@@ -190,12 +218,12 @@
   }
   .markdown-body table th,
   .markdown-body table td {
-    border: 1px solid #2b2b2b;
+    border: 1px solid #2a3037;
     padding: 8px 12px;
     text-align: left;
   }
   .markdown-body table th {
-    background: #252526;
+    background: #272b31;
     font-weight: 600;
     color: #ffffff;
   }
@@ -207,13 +235,13 @@
     font-size: 12px;
     background: rgba(255, 255, 255, 0.08);
     padding: 2px 5px;
-    border-radius: 3px;
+    border-radius: 6px;
     color: #ce9178;
   }
   .markdown-body pre {
-    background: #181818;
-    border: 1px solid #2b2b2b;
-    border-radius: 4px;
+    background: #15171b;
+    border: 1px solid #2a3037;
+    border-radius: 12px;
     padding: 14px;
     overflow-x: auto;
     margin: 16px 0;
@@ -224,7 +252,7 @@
     border: none;
     font-size: 13px;
     line-height: 1.5;
-    color: #cccccc;
+    color: #d4d9df;
   }
   .markdown-body ul,
   .markdown-body ol {
@@ -235,7 +263,7 @@
     margin: 4px 0;
   }
   .markdown-body a {
-    color: #3794ff;
+    color: #8ac8a6;
     text-decoration: none;
   }
   .markdown-body a:hover {
@@ -243,12 +271,12 @@
   }
   .markdown-body hr {
     border: none;
-    border-top: 1px solid #2b2b2b;
+    border-top: 1px solid #2a3037;
     margin: 24px 0;
   }
   .markdown-body img {
     max-width: 100%;
     height: auto;
-    border-radius: 4px;
+    border-radius: 12px;
   }
 }

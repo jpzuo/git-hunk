@@ -125,26 +125,26 @@ export const TagsPanel = memo(function TagsPanel({
     return (
       <div
         key={tag.name}
-        className="group px-3 py-2 hover:bg-[#2a2d2e] transition-colors select-none"
+        className="group mx-1.5 rounded-lg px-2.5 py-2 hover:bg-[#2d3239] transition-colors select-none"
       >
         <div className="flex items-center gap-1.5 min-w-0">
           <span className="text-[#e2c08d] shrink-0">
             <Tag size={13} strokeWidth={1.75} />
           </span>
-          <span className="text-[12.5px] font-semibold text-[#cccccc] truncate flex-1" title={tag.name}>
+          <span className="text-[12.5px] font-semibold text-[#d4d9df] truncate flex-1" title={tag.name}>
             {subName}
           </span>
 
           {tag.message ? (
             <span
-              className="px-1.5 py-0.5 text-[10px] rounded-[2px] bg-[#252526] text-[#9d9d9d] border border-[#3c3c3c] shrink-0"
+              className="px-1.5 py-0.5 text-[10px] rounded-full bg-white/10 text-[#b4bcc7] shrink-0"
               title="附注标签 (Annotated)"
             >
               附注
             </span>
           ) : (
             <span
-              className="px-1.5 py-0.5 text-[10px] rounded-[2px] bg-[#313131] text-[#9d9d9d] shrink-0"
+              className="px-1.5 py-0.5 text-[10px] rounded-full bg-white/5 text-[#99a2ad] shrink-0"
               title="轻量标签 (Lightweight)"
             >
               轻量
@@ -189,12 +189,12 @@ export const TagsPanel = memo(function TagsPanel({
         </div>
 
         {tag.message && (
-          <div className="mt-1 text-[11.5px] text-[#9d9d9d] truncate italic" title={tag.message}>
+          <div className="mt-1 text-[11.5px] text-[#99a2ad] truncate italic" title={tag.message}>
             “{tag.message}”
           </div>
         )}
 
-        <div className="flex items-center justify-between gap-2 mt-1 text-[11px] text-[#868686]">
+        <div className="flex items-center justify-between gap-2 mt-1 text-[11px] text-[#7f8995]">
           <span className="truncate flex-1" title={tag.target_summary}>
             {tag.target_summary || tag.target_oid.slice(0, 7)}
           </span>
@@ -208,13 +208,13 @@ export const TagsPanel = memo(function TagsPanel({
   };
 
   return (
-    <div className="flex flex-col h-full min-h-0 bg-[#181818]">
-      <div className="flex items-center justify-between px-3 h-[35px] shrink-0">
+    <div className="flex flex-col h-full min-h-0">
+      <div className="flex items-center justify-between px-4 h-[35px] shrink-0">
         <div className="flex items-center gap-2">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-[#cccccc]">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-[#d4d9df]">
             标签管理
           </span>
-          <span className="px-1.5 py-0.5 rounded-full bg-[#313131] text-[#cccccc] text-[10px] leading-none font-semibold">
+          <span className="px-1.5 py-0.5 rounded-full bg-[#2b3037] text-[#d4d9df] text-[10px] leading-none font-semibold">
             {tags.length}
           </span>
         </div>
@@ -242,18 +242,18 @@ export const TagsPanel = memo(function TagsPanel({
         </div>
       </div>
 
-      <div className="px-2.5 py-1.5 bg-[#181818] shrink-0">
-        <div className="flex items-center bg-[#313131] border border-[#3c3c3c] focus-within:border-[#0078d4] rounded-[2px] px-2 h-[26px]">
+      <div className="px-3 pb-2 shrink-0">
+        <div className="flex items-center bg-[#2b3037] border border-white/10 focus-within:border-[#3f8f68] rounded-lg px-2.5 h-[28px]">
           <input
             type="text"
-            className="border-none bg-transparent text-[#cccccc] placeholder-[#868686] text-[12px] w-full outline-none"
+            className="border-none bg-transparent text-[#d4d9df] placeholder-[#7f8995] text-[12px] w-full outline-none"
             placeholder="过滤标签名称、说明或提交..."
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
           />
           {filter && (
             <button
-              className="flex items-center justify-center border-none bg-transparent text-[#9d9d9d] hover:text-white p-0.5 cursor-pointer"
+              className="flex items-center justify-center border-none bg-transparent text-[#99a2ad] hover:text-white p-0.5 cursor-pointer"
               onClick={() => setFilter("")}
             >
               <X size={12} strokeWidth={2} />
@@ -264,7 +264,7 @@ export const TagsPanel = memo(function TagsPanel({
 
       <div className="flex-1 overflow-y-auto min-h-0">
         {filtered.length === 0 ? (
-          <div className="py-8 px-4 text-center text-[#868686] text-[12px]">暂无匹配的标签</div>
+          <div className="py-8 px-4 text-center text-[#7f8995] text-[12px]">暂无匹配的标签</div>
         ) : (
           <>
             {organized.rootTags.map((item) => renderTagItem(item))}
@@ -278,10 +278,10 @@ export const TagsPanel = memo(function TagsPanel({
               return (
                 <div key={group.prefix}>
                   <div
-                    className="flex items-center gap-1.5 px-2.5 py-1.5 text-[12px] text-[#cccccc] bg-[#202020] cursor-pointer select-none hover:bg-[#2a2d2e]"
+                    className="flex items-center gap-1.5 mx-1.5 rounded-lg px-2.5 py-1.5 text-[12px] text-[#b4bcc7] cursor-pointer select-none hover:bg-[#2d3239]"
                     onClick={() => toggleGroup(group.prefix)}
                   >
-                    <span className="text-[#9d9d9d] shrink-0">
+                    <span className="text-[#99a2ad] shrink-0">
                       {isCollapsed ? (
                         <ChevronRight size={13} strokeWidth={1.75} />
                       ) : (
@@ -289,11 +289,11 @@ export const TagsPanel = memo(function TagsPanel({
                       )}
                     </span>
                     <span className="font-semibold truncate flex-1">{group.prefix}</span>
-                    <span className="text-[11px] text-[#868686]">{group.tags.length}</span>
+                    <span className="text-[11px] text-[#7f8995]">{group.tags.length}</span>
                   </div>
 
                   {!isCollapsed && (
-                    <div className="pl-2 bg-[#181818]">
+                    <div className="pl-2">
                       {group.tags.map((item) => renderTagItem(item))}
                     </div>
                   )}

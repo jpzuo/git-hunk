@@ -76,7 +76,7 @@ export function BreadcrumbPicker({ workdir, selectedPath, anchor, breadcrumbCont
   }
 
   return createPortal(<div ref={dialog} role="dialog" aria-label="路径导航"
-    className="fixed z-[80] flex flex-col overflow-hidden rounded-[4px] border border-[#454545] bg-[#252526] text-[12px] text-[#cccccc] shadow-[0_8px_24px_rgba(0,0,0,0.6)]"
+    className="fixed z-[80] flex flex-col overflow-hidden rounded-xl border border-white/10 bg-[#272b31] text-[12px] text-[#d4d9df] shadow-[0_12px_32px_rgba(0,0,0,0.55)]"
     style={{ width, maxHeight: availableHeight, left: Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)), ...(below ? { top: rect.bottom + 4 } : { bottom: window.innerHeight - rect.top + 4 }) }}
     onKeyDown={event => {
       if (event.nativeEvent.isComposing || event.keyCode === 229) return;
@@ -92,19 +92,19 @@ export function BreadcrumbPicker({ workdir, selectedPath, anchor, breadcrumbCont
         event.preventDefault(); navigate(parentPath(directory));
       }
     }}>
-    <div className="flex shrink-0 items-center gap-1 border-b border-[#3c3c3c] px-2 py-1.5">
-      {directory && <button type="button" aria-label="返回上级目录" className="cursor-pointer rounded p-0.5 hover:bg-[#37373d]" onClick={() => navigate(parentPath(directory))}><ArrowLeft size={13} /></button>}
-      <span className="truncate text-[#9d9d9d]" title={directory || workdir}>{directory || "项目根目录"}</span>
+    <div className="flex shrink-0 items-center gap-1.5 px-3 pb-1 pt-2">
+      {directory && <button type="button" aria-label="返回上级目录" className="cursor-pointer rounded-lg p-1 text-[#99a2ad] transition-colors hover:bg-[#2d3239] hover:text-white" onClick={() => navigate(parentPath(directory))}><ArrowLeft size={13} /></button>}
+      <span className="truncate text-[#99a2ad]" title={directory || workdir}>{directory || "项目根目录"}</span>
     </div>
-    <div className="shrink-0 p-1.5"><input ref={input} aria-label="搜索同级文件或目录" placeholder="搜索同级文件或目录…"
-      className="w-full rounded-[2px] border border-[#3c3c3c] bg-[#313131] px-2 py-1 outline-none focus:border-[#0078d4]"
+    <div className="shrink-0 px-2.5 pb-1.5 pt-1"><input ref={input} aria-label="搜索同级文件或目录" placeholder="搜索同级文件或目录…"
+      className="w-full rounded-lg border border-transparent bg-[#2b3037] px-2.5 py-1.5 text-[#f4f6f8] outline-none transition-colors placeholder:text-[#7f8995] focus:border-[#3f8f68]/70"
       value={query} onChange={event => { setQuery(event.target.value); setActive(0); }} /></div>
-    {loading ? <div role="status" className="px-3 py-2 text-[#9d9d9d]">正在读取目录…</div> : error ? <div role="alert" className="px-3 py-2">
-      <p className="m-0 break-words">读取目录失败：{error}</p><button type="button" className="mt-1 cursor-pointer text-[#75beff]" onClick={() => setRetry(previous => previous + 1)}>重试</button>
-    </div> : <div role="listbox" aria-label="同级目录和文件" className="min-h-0 overflow-auto pb-1">
-      {!filtered.length && <div className="px-3 py-2 text-[#9d9d9d]">{query ? "没有匹配的文件或目录" : "空目录"}</div>}
+    {loading ? <div role="status" className="px-3 py-2 text-[#99a2ad]">正在读取目录…</div> : error ? <div role="alert" className="px-3 py-2">
+      <p className="m-0 break-words">读取目录失败：{error}</p><button type="button" className="mt-1 cursor-pointer text-[#9ad4b3]" onClick={() => setRetry(previous => previous + 1)}>重试</button>
+    </div> : <div role="listbox" aria-label="同级目录和文件" className="min-h-0 overflow-auto px-1.5 pb-1.5">
+      {!filtered.length && <div className="px-2 py-2 text-[#99a2ad]">{query ? "没有匹配的文件或目录" : "空目录"}</div>}
       {filtered.map((entry, index) => <button key={entry.path} type="button" role="option" aria-selected={index === active} title={entry.path}
-        className={`flex w-full cursor-pointer items-center gap-2 px-3 py-1 text-left ${index === active ? "bg-[#04395e] text-white" : "hover:bg-[#2a2d2e]"}`}
+        className={`flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors ${index === active ? "bg-[#3a424c] text-[#f4f6f8]" : "hover:bg-[#2d3239]"}`}
         onMouseEnter={() => setActive(index)} onClick={() => choose(entry)}>
         {entry.is_dir ? <Folder size={14} className="shrink-0 text-[#dcb67a]" /> : <FileTypeIcon name={entry.name} isMarkdown={entry.is_markdown} isImage={entry.is_image} />}
         <span className="min-w-0 flex-1 truncate">{entry.name}</span>{entry.is_dir && <ChevronRight size={12} className="shrink-0" />}

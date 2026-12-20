@@ -17,8 +17,9 @@ export interface RemoteWorkflowProps {
   /** 嵌入命令面板作为参数层：不渲染遮罩、不抢占为独立弹窗。 */
   embedded?: boolean;
 }
-const field = "w-full bg-[#313131] border border-[#454545] focus:border-[#0078d4] outline-none rounded px-2 py-1.5";
-const button = "px-3 py-1.5 rounded border border-[#454545] disabled:opacity-40 disabled:cursor-default cursor-pointer";
+const field = "w-full bg-[#2b3037] border border-white/10 focus:border-[#3f8f68] outline-none rounded-lg px-2.5 py-1.5";
+const button = "px-3 py-1.5 rounded-lg text-[#d4d9df] hover:bg-white/10 disabled:opacity-40 disabled:cursor-default cursor-pointer";
+const primary = "px-3 py-1.5 rounded-lg font-medium cursor-pointer bg-[#3f8f68] text-white hover:bg-[#357a59] disabled:opacity-40 disabled:cursor-default";
 const strategies = { merge: "普通合并", rebase: "Rebase", ff_only: "仅快进" };
 const relations = { up_to_date: "远端历史已包含在本地", fast_forward: "可快进", diverged: "双方历史已分叉", unrelated: "无共同历史，首版不支持" };
 const pullOutcomes = { up_to_date: "已是最新，无需整合", fast_forwarded: "Pull 已快进", merged: "Pull 合并成功", rebased: "Rebase 成功", conflicted: "整合暂停，需解决冲突", needs_commit: "待完成合并提交", rebase_paused: "Rebase 暂停", failed: "远端已获取，整合未完成" };
@@ -213,8 +214,8 @@ export function RemoteWorkflowDialog(props: RemoteWorkflowProps) {
   return <div className={embedded ? "contents" : "fixed inset-0 z-50 flex items-start justify-center pt-[48px] bg-black/50"} onMouseDown={embedded ? undefined : close}>
     <div ref={dialog} role={embedded ? "group" : "dialog"} aria-modal={embedded ? undefined : true} aria-label={title} aria-busy={busy}
       className={embedded
-        ? "flex min-h-0 w-full flex-1 flex-col overflow-y-auto border border-[#454545] bg-[#252526] text-[#cccccc] text-[12.5px]"
-        : "w-[660px] max-w-[94vw] max-h-[85vh] overflow-auto bg-[#252526] text-[#cccccc] border border-[#454545] rounded-md shadow-2xl text-[12.5px]"}
+        ? "flex min-h-0 w-full flex-1 flex-col overflow-y-auto rounded-xl border border-white/10 bg-[#272b31] text-[#d4d9df] text-[12.5px]"
+        : "w-[660px] max-w-[94vw] max-h-[85vh] overflow-auto bg-[#272b31] text-[#d4d9df] border border-white/10 rounded-2xl shadow-[0_24px_64px_rgba(0,0,0,0.5)] text-[12.5px]"}
       onMouseDown={e => e.stopPropagation()} onKeyDown={e => {
         e.stopPropagation();
         if (e.nativeEvent.isComposing || e.keyCode === 229) { if (e.key === "Enter") e.preventDefault(); return; }
@@ -233,13 +234,13 @@ export function RemoteWorkflowDialog(props: RemoteWorkflowProps) {
           else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); }
         }
       }}>
-      <div className="flex justify-between items-center px-4 py-2 border-b border-[#454545]"><strong>{title}</strong><button className={button} type="button" disabled={busy} onClick={close}>{embedded ? "返回" : "关闭"}</button></div>
-      <div className="px-4 pt-3 break-all">当前本地分支：<strong>{targetBranch}</strong><div className="text-[#9d9d9d]">{workspace}</div></div>
-      {notice && <div role="status" className="px-4 pt-3 text-[#e2c08d]">{notice}</div>}
-      {error && <div role="alert" className="px-4 pt-3 text-[#f48771] whitespace-pre-wrap">{error}</div>}
-      {!atSource() && <div className="p-4">结果属于原工作区。<button className={button} disabled={busy} onClick={() => void run(async () => { await props.onOpenOrigin(); onClose(); })}>打开原工作区</button></div>}
-      {!options ? <div className="p-4">{error ? "无法加载远端选项" : "正在读取远端选项…"}</div>
-        : pullResult ? <div className="p-4 flex flex-col gap-3">
+      <div className="flex justify-between items-center gap-3 px-5 pt-4 pb-1"><strong>{title}</strong><button className={button} type="button" disabled={busy} onClick={close}>{embedded ? "返回" : "关闭"}</button></div>
+      <div className="px-5 pt-2 break-all">当前本地分支：<strong>{targetBranch}</strong><div className="text-[#99a2ad]">{workspace}</div></div>
+      {notice && <div role="status" className="px-5 pt-3 text-[#e2c08d]">{notice}</div>}
+      {error && <div role="alert" className="px-5 pt-3 text-[#f48771] whitespace-pre-wrap">{error}</div>}
+      {!atSource() && <div className="px-5 pt-3">结果属于原工作区。<button className={button} disabled={busy} onClick={() => void run(async () => { await props.onOpenOrigin(); onClose(); })}>打开原工作区</button></div>}
+      {!options ? <div className="p-5">{error ? "无法加载远端选项" : "正在读取远端选项…"}</div>
+        : pullResult ? <div className="p-5 flex flex-col gap-3">
           <strong>{pullOutcomes[pullResult.outcome]}</strong>
           <div>{pullPlan!.remote}/{pullPlan!.branch} → {targetBranch} · {pullResult.after_oid.slice(0, 8)}</div>
           {pullResult.error && <div role="alert" className="text-[#f48771] whitespace-pre-wrap">{pullResult.error}</div>}
@@ -248,10 +249,10 @@ export function RemoteWorkflowDialog(props: RemoteWorkflowProps) {
             {atSource() && pullResult.outcome === "conflicted" && <button className={button} onClick={() => { props.onResolve(); onClose(); }}>解决冲突</button>}
             {atSource() && ["needs_commit", "rebase_paused"].includes(pullResult.outcome) && <button className={button} onClick={() => { props.onShowChanges(); onClose(); }}>查看继续 / 中止操作</button>}
             {atSource() && pullResult.outcome === "failed" && <button className={button} onClick={() => { setPullResult(null); setError(null); }}>修改策略</button>}
-            {action === "sync" && success(pullResult) && <button className={`${button} bg-[#0078d4]`} disabled={blocked} onClick={() => void continueSync()}>继续推送</button>}
+            {action === "sync" && success(pullResult) && <button className={primary} disabled={blocked} onClick={() => void continueSync()}>继续推送</button>}
             <button className={button} onClick={close}>完成</button>
           </div>
-        </div> : pushResult ? <div className="p-4 flex flex-col gap-3">
+        </div> : pushResult ? <div className="p-5 flex flex-col gap-3">
           <strong>{pushOutcomes[pushResult.outcome]}</strong>
           <div>{targetBranch} → {pushPlan!.remote}/{pushPlan!.branch}</div>
           {pushResult.error && <div role="alert" className="text-[#f48771] whitespace-pre-wrap">{pushResult.error}</div>}
@@ -273,7 +274,7 @@ export function RemoteWorkflowDialog(props: RemoteWorkflowProps) {
             </>}
             <button className={button} disabled={busy} onClick={close}>完成</button>
           </div>
-        </div> : <form className="p-4 flex flex-col gap-3" onSubmit={e => {
+        </div> : <form className="px-5 pb-5 pt-2 flex flex-col gap-3" onSubmit={e => {
           e.preventDefault();
           if (!blocked && remote && branch && !multiplePush && !blockedPull) void (previewed ? apply() : forcePush ? preview() : execute());
         }}>
@@ -281,19 +282,19 @@ export function RemoteWorkflowDialog(props: RemoteWorkflowProps) {
             <label>远端<select aria-label="远端" className={field} value={remote} onChange={e => {
               setRemote(e.target.value); setBranch(direction === "pull" && e.target.value === options.pull_remote ? options.pull_branch ?? targetBranch : targetBranch); setError(null);
             }}><option value="">{options.remotes.length ? "请选择远端" : "尚未配置远端"}</option>{options.remotes.map(item => <option key={item.name} value={item.name}>{item.name}</option>)}</select></label>
-            {selected && <div className="break-all text-[#9d9d9d]">{direction === "pull" ? `获取地址：${selected.fetch_url}` : `推送地址：${selected.push_urls.join("、")}`}</div>}
+            {selected && <div className="break-all text-[#99a2ad]">{direction === "pull" ? `获取地址：${selected.fetch_url}` : `推送地址：${selected.push_urls.join("、")}`}</div>}
             {multiplePush && <div role="alert">首版不支持该远端的多个 push URL，请选择单目标远端。</div>}
             <label>{direction === "pull" ? "来源分支" : "目标分支"}<input aria-label={direction === "pull" ? "来源分支" : "目标分支"} className={field} list="remote-branch-candidates" value={branch} onChange={e => setBranch(e.target.value)} placeholder="选择已有分支或输入分支名称" /></label>
             <datalist id="remote-branch-candidates">{candidates.map(item => <option key={item} value={item} />)}</datalist>
             {direction === "push" && <>
               <label className="flex gap-2"><input type="checkbox" checked={createOnly} onChange={e => setCreateOnly(e.target.checked)} />新建远端分支（要求目标尚不存在）</label>
               <label className="flex gap-2"><input type="checkbox" checked={setUpstream} onChange={e => setSetUpstream(e.target.checked)} />推送成功后设置上游</label>
-              <div className="text-[#9d9d9d]">只推送已提交内容，未提交改动保留在本地。</div>
-              <details className="rounded border border-[#3c3c3c] px-2 py-1.5">
-                <summary className="cursor-pointer select-none text-[11.5px] text-[#9d9d9d]">更多选项</summary>
+              <div className="text-[#99a2ad]">只推送已提交内容，未提交改动保留在本地。</div>
+              <details className="rounded-xl border border-white/10 bg-[#1e2226] px-3 py-2">
+                <summary className="cursor-pointer select-none text-[11.5px] text-[#99a2ad]">更多选项</summary>
                 <label className="mt-2 flex items-start gap-2">
                   <input type="checkbox" aria-label="强制推送（force-with-lease）" checked={force} disabled={busy} onChange={e => { setForce(e.target.checked); setError(null); }} />
-                  <span>强制推送（force-with-lease）<span className="block text-[11px] text-[#9d9d9d]">下一页显示远端当前 OID 供核对；仅当远端仍是该版本时覆盖，不自动刷新 lease 重试。</span></span>
+                  <span>强制推送（force-with-lease）<span className="block text-[11px] text-[#99a2ad]">下一页显示远端当前 OID 供核对；仅当远端仍是该版本时覆盖，不自动刷新 lease 重试。</span></span>
                 </label>
               </details>
             </>}
@@ -318,7 +319,7 @@ export function RemoteWorkflowDialog(props: RemoteWorkflowProps) {
             {busy && client.isCurrent() && <button type="button" className={button} onClick={() => void client.cancelOperation().catch(error => setError(String(error)))}>取消运行</button>}
             {previewed && <button type="button" className={button} disabled={busy} onClick={back}>上一步</button>}
             {!previewed && !forcePush && <button type="button" className={button} disabled={blocked || !remote || !branch || !!multiplePush} onClick={() => void preview()}>先预览</button>}
-            <button type="submit" className={`${button} bg-[#0078d4] text-white`} disabled={blocked || !remote || !branch || !!multiplePush || blockedPull}>
+            <button type="submit" className={primary} disabled={blocked || !remote || !branch || !!multiplePush || blockedPull}>
               {submitLabel}
             </button>
           </div>

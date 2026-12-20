@@ -1,6 +1,6 @@
 import { lazy, Suspense, type ComponentProps } from "react";
 
-const loading = <div className="p-3 text-xs text-[#858585]">正在加载…</div>;
+const loading = <div className="p-3 text-xs text-[#87919c]">正在加载…</div>;
 const PullDialogView = lazy(() => import("./PullDialog").then(module => ({ default: module.PullDialog })));
 const PushDialogView = lazy(() => import("./PushDialog").then(module => ({ default: module.PushDialog })));
 export function PullDialog(props: ComponentProps<typeof import("./PullDialog").PullDialog>) {

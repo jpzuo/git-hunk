@@ -19,7 +19,7 @@ interface Props {
 function lineBgClass(kind: HunkLine["kind"]): string {
   if (kind === "addition") return "bg-[rgba(155,185,85,0.16)]";
   if (kind === "deletion") return "bg-[rgba(255,0,0,0.16)]";
-  return "bg-[#1f1f1f]";
+  return "bg-[#1e2226]";
 }
 
 function gutter(n: number | null): string {
@@ -72,8 +72,8 @@ function HunkHeader({
   actions?: ReactNode;
 }) {
   return (
-    <div className="flex items-center gap-3 px-3 py-1 bg-[#181818] border-y border-[#2b2b2b] text-[11.5px]">
-      <span className="font-mono text-[#9d9d9d]">{hunk.header}</span>
+    <div className="mx-2 my-1 flex items-center gap-3 rounded-lg bg-[#17191d] px-3 py-1 text-[11.5px]">
+      <span className="font-mono text-[#99a2ad]">{hunk.header}</span>
       <span className="flex items-center gap-1.5 font-mono">
         {hunk.additions > 0 && <span className="text-[#73c991]">+{hunk.additions}</span>}
         {hunk.deletions > 0 && <span className="text-[#c74e39]">-{hunk.deletions}</span>}
@@ -102,7 +102,7 @@ export const DiffViewer = memo(function DiffViewer({
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center flex-1 h-full bg-[#1f1f1f] text-[#868686] text-[13px]">
+      <div className="flex items-center justify-center flex-1 h-full bg-[#1e2226] text-[#7f8995] text-[13px]">
         加载中…
       </div>
     );
@@ -110,23 +110,23 @@ export const DiffViewer = memo(function DiffViewer({
 
   if (!diff) {
     return (
-      <div className="flex flex-col items-center justify-center flex-1 h-full bg-[#1f1f1f] text-[#868686] text-[13px] gap-1">
-        <p className="m-0 text-[#cccccc]">选择一个变更文件查看 diff</p>
-        <p className="m-0 text-[12px] text-[#868686]">在左侧 Source Control 中点击文件名</p>
+      <div className="flex flex-col items-center justify-center flex-1 h-full bg-[#1e2226] text-[#7f8995] text-[13px] gap-1">
+        <p className="m-0 text-[#d4d9df]">选择一个变更文件查看 diff</p>
+        <p className="m-0 text-[12px] text-[#7f8995]">在左侧 Source Control 中点击文件名</p>
       </div>
     );
   }
 
   if (diff.binary) {
     return (
-      <div className="flex flex-col flex-1 min-h-0 bg-[#1f1f1f]">
-        <div className="flex items-center justify-between px-3 py-1.5 bg-[#181818] border-b border-[#2b2b2b] text-[12px]">
-          <span className="font-mono text-[#cccccc] truncate">{diff.path}</span>
-          <span className="px-1.5 py-0.5 text-[10.5px] rounded-[3px] bg-[#252526] border border-[#3c3c3c] text-[#9d9d9d]">
+      <div className="flex flex-col flex-1 min-h-0 bg-[#1e2226]">
+        <div className="flex items-center justify-between px-3 py-1.5 bg-[#17191d] text-[12px]">
+          <span className="font-mono text-[#d4d9df] truncate">{diff.path}</span>
+          <span className="rounded-full bg-[#272b31] px-2 py-0.5 text-[10.5px] text-[#99a2ad]">
             二进制文件
           </span>
         </div>
-        <div className="flex items-center justify-center flex-1 text-[#868686] text-[13px]">
+        <div className="flex items-center justify-center flex-1 text-[#7f8995] text-[13px]">
           二进制文件无法以文本方式预览
         </div>
       </div>
@@ -134,16 +134,16 @@ export const DiffViewer = memo(function DiffViewer({
   }
 
   return (
-    <div className="flex flex-col flex-1 min-h-0 bg-[#1f1f1f]">
-      <div className="flex items-center justify-between px-3 py-1.5 bg-[#181818] border-b border-[#2b2b2b] shrink-0">
-        <span className="font-mono text-[12px] text-[#cccccc] truncate" title={diff.path}>
+    <div className="flex flex-col flex-1 min-h-0 bg-[#1e2226]">
+      <div className="flex items-center justify-between px-3 py-1.5 bg-[#17191d] shrink-0">
+        <span className="font-mono text-[12px] text-[#d4d9df] truncate" title={diff.path}>
           {header}
         </span>
         <CodeWrapButton />
       </div>
 
       {diff.hunks.length === 0 ? (
-        <div className="flex items-center justify-center flex-1 text-[#868686] text-[13px]">
+        <div className="flex items-center justify-center flex-1 text-[#7f8995] text-[13px]">
           {diff.status === "untracked" ? "未跟踪的新文件" : "没有文本差异"}
         </div>
       ) : (
@@ -188,14 +188,14 @@ export const DiffViewer = memo(function DiffViewer({
                   {rows.map((row, i) => (
                     <div className="grid grid-cols-2 min-h-[20px]" key={i}>
                       <div
-                        className={`flex min-w-0 border-r border-[#2b2b2b] ${
+                        className={`flex min-w-0 border-r border-[#2a3037] ${
                           row.left ? lineBgClass(row.left.kind) : "bg-diff-hatch"
                         }`}
                       >
                         <span className="w-[46px] shrink-0 text-right pr-2.5 text-[#6e7681] select-none text-[11.5px]">
                           {gutter(row.left?.old_lineno ?? null)}
                         </span>
-                        <span className={`flex-1 min-w-0 px-2 text-[#cccccc] ${wrap ? "whitespace-pre-wrap [overflow-wrap:anywhere]" : "whitespace-pre overflow-x-auto"}`}>
+                        <span className={`flex-1 min-w-0 px-2 text-[#d4d9df] ${wrap ? "whitespace-pre-wrap [overflow-wrap:anywhere]" : "whitespace-pre overflow-x-auto"}`}>
                           {row.left?.content ?? ""}
                         </span>
                       </div>
@@ -207,7 +207,7 @@ export const DiffViewer = memo(function DiffViewer({
                         <span className="w-[46px] shrink-0 text-right pr-2.5 text-[#6e7681] select-none text-[11.5px]">
                           {gutter(row.right?.new_lineno ?? null)}
                         </span>
-                        <span className={`flex-1 min-w-0 px-2 text-[#cccccc] ${wrap ? "whitespace-pre-wrap [overflow-wrap:anywhere]" : "whitespace-pre overflow-x-auto"}`}>
+                        <span className={`flex-1 min-w-0 px-2 text-[#d4d9df] ${wrap ? "whitespace-pre-wrap [overflow-wrap:anywhere]" : "whitespace-pre overflow-x-auto"}`}>
                           {row.right?.content ?? ""}
                         </span>
                       </div>

@@ -47,19 +47,19 @@ export const CommitDetailSidebar = React.memo(function CommitDetailSidebar({
     }
   }
 
-  const copyClass = "cursor-pointer rounded-[2px] text-left hover:bg-white/5 focus-visible:outline focus-visible:outline-[#0078d4] disabled:cursor-default";
+  const copyClass = "cursor-pointer text-left transition-colors hover:bg-white/5 focus-visible:outline focus-visible:outline-[#3f8f68] disabled:cursor-default";
 
   return (
-    <div className="flex flex-col h-full min-h-0 bg-[#181818]">
+    <div className="flex flex-col h-full min-h-0 bg-[#17191d]">
       <div className="flex items-center justify-between px-3 h-[35px] shrink-0">
-        <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#cccccc]">
-          <GitCommitHorizontal size={14} className="text-[#9d9d9d]" />
+        <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#d4d9df]">
+          <GitCommitHorizontal size={14} className="text-[#99a2ad]" />
           <span>{snapshot ? "项目快照" : "提交详情"}</span>
           {detail && (
             <button type="button" disabled={loading} aria-label="复制完整提交 ID"
               title={`点击复制完整提交 ID：${detail.oid}`}
               onClick={() => void copy(detail.oid, "提交 ID")}
-              className={`${copyClass} font-mono text-[11px] px-1.5 py-0.5 rounded-[3px] bg-[#252526] text-[#cccccc] border border-[#3c3c3c] normal-case`}>
+              className={`${copyClass} font-mono text-[11px] px-1.5 py-0.5 rounded-lg bg-white/[0.06] text-[#d4d9df] normal-case`}>
               {detail.short_oid}
             </button>
           )}
@@ -84,32 +84,32 @@ export const CommitDetailSidebar = React.memo(function CommitDetailSidebar({
       </div>
 
       {loading && !detail ? (
-        <div className="py-7 px-4 text-center text-[#868686] text-[12px]">正在加载提交详情…</div>
+        <div className="py-7 px-4 text-center text-[#7f8995] text-[12px]">正在加载提交详情…</div>
       ) : detail ? (
         <>
-          <div className="px-3 py-2.5 bg-[#202020] shrink-0">
+          <div className="mx-2 my-2 rounded-xl bg-[#1d2024] px-3 py-2.5 shrink-0">
             <button type="button" disabled={loading || !detail.message} aria-label="复制完整提交描述"
               title={`点击复制完整提交描述：${detail.message}`}
               onClick={() => void copy(detail.message, "提交描述")}
-              className={`${copyClass} block w-full text-[12.5px] font-semibold text-white leading-snug mb-1.5 break-words`}>
+              className={`${copyClass} block w-full rounded-lg text-[12.5px] font-semibold text-white leading-snug mb-1.5 break-words`}>
               {detail.summary || "(无提交信息)"}
             </button>
-            <div className="flex items-center flex-wrap gap-2 text-[11px] text-[#868686]">
+            <div className="flex items-center flex-wrap gap-2 text-[11px] text-[#7f8995]">
               <button type="button" disabled={loading} aria-label="复制作者信息"
                 title={`点击复制作者：${detail.author_name}${detail.author_email ? ` <${detail.author_email}>` : ""}`}
-                className={`${copyClass} text-[#cccccc]`}
+                className={`${copyClass} rounded-lg text-[#d4d9df]`}
                 onClick={() => void copy(`${detail.author_name}${detail.author_email ? ` <${detail.author_email}>` : ""}`, "作者信息")}>
                 {detail.author_name}
               </button>
               <button type="button" disabled={loading} aria-label="复制提交时间"
-                title="点击复制提交时间" className={copyClass}
+                title="点击复制提交时间" className={`${copyClass} rounded-lg`}
                 onClick={() => void copy(formatDate(detail.timestamp), "提交时间")}>
                 {formatDate(detail.timestamp)}
               </button>
               {detail.parents.length > 1 && (
                 <button type="button" disabled={loading} aria-label="复制父提交 ID"
                   title="点击复制全部父提交 ID" onClick={() => void copy(detail.parents.join("\n"), "父提交 ID")}
-                  className={`${copyClass} px-1.5 py-0.5 text-[10px] rounded-[3px] bg-[#252526] text-[#9d9d9d] border border-[#3c3c3c] font-medium`}>
+                  className={`${copyClass} px-2 py-0.5 text-[10px] rounded-full bg-white/[0.06] text-[#99a2ad] font-medium`}>
                   合并 · {detail.parents.length} 父
                 </button>
               )}
@@ -130,7 +130,7 @@ export const CommitDetailSidebar = React.memo(function CommitDetailSidebar({
           </div>
         </>
       ) : (
-        <div className="py-7 px-4 text-center text-[#868686] text-[12px]">暂无提交记录</div>
+        <div className="py-7 px-4 text-center text-[#7f8995] text-[12px]">暂无提交记录</div>
       )}
     </div>
   );

@@ -93,8 +93,8 @@ function renderMatchedSnippet(
           key={i}
           className={
             isActiveRow
-              ? "rounded-[2px] bg-[#9e6a03] px-[1px] font-semibold text-white ring-1 ring-[#f8c555]/80"
-              : "rounded-[2px] bg-[#613214] px-[1px] font-semibold text-[#f8c555]"
+              ? "rounded-md bg-[#9e6a03] px-[1px] font-semibold text-white ring-1 ring-[#f8c555]/80"
+              : "rounded-md bg-[#613214] px-[1px] font-semibold text-[#f8c555]"
           }
         >
           {text.slice(start, end)}
@@ -205,11 +205,11 @@ export const GlobalSearchPanel = React.memo(function GlobalSearchPanel({
 
   return (
     <div
-      className="flex h-full min-h-0 flex-col bg-[#181818]"
+      className="flex h-full min-h-0 flex-col bg-[#17191d]"
     >
       {/* 头部标题 + 纯图标工具栏 */}
       <div className="flex min-h-[35px] shrink-0 items-center justify-between px-3 py-2">
-        <span className="text-[11px] font-semibold uppercase tracking-wider text-[#cccccc]">
+        <span className="text-[11px] font-semibold uppercase tracking-wider text-[#d4d9df]">
           全局搜索
         </span>
         <div className="flex shrink-0 items-center gap-0.5">
@@ -236,9 +236,9 @@ export const GlobalSearchPanel = React.memo(function GlobalSearchPanel({
       </div>
 
       {/* 主搜索输入区（VS Code 内嵌 Aa / ab / .* 模式切换） */}
-      <div className="shrink-0 bg-[#181818] px-2.5 py-2">
-        <div className="flex h-[28px] items-center rounded-[2px] border border-[#3c3c3c] bg-[#313131] pl-2 pr-1 focus-within:border-[#0078d4]">
-          <Search size={12} className="mr-1.5 shrink-0 text-[#868686]" />
+      <div className="shrink-0 bg-[#17191d] px-2.5 py-2">
+        <div className="flex h-[28px] items-center rounded-lg bg-[#2b3037] pl-2 pr-1 focus-within:ring-1 focus-within:ring-[#3f8f68]/70">
+          <Search size={12} className="mr-1.5 shrink-0 text-[#7f8995]" />
           <input
             ref={inputRef}
             type="text"
@@ -255,13 +255,13 @@ export const GlobalSearchPanel = React.memo(function GlobalSearchPanel({
               }
             }}
             placeholder="搜索文件内容（Enter 立即搜索）…"
-            className="min-w-0 flex-1 border-none bg-transparent text-[12px] text-[#cccccc] placeholder-[#868686] outline-none"
+            className="min-w-0 flex-1 border-none bg-transparent text-[12px] text-[#d4d9df] placeholder-[#7f8995] outline-none"
           />
           {searchState.query && (
             <button
               type="button"
               title="清除输入"
-              className="mr-0.5 flex h-[18px] w-[18px] shrink-0 cursor-pointer items-center justify-center rounded-[2px] border-none bg-transparent text-[#9d9d9d] hover:bg-[#3c3c3c] hover:text-white"
+              className="mr-0.5 flex h-[18px] w-[18px] shrink-0 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent text-[#99a2ad] hover:bg-white/10 hover:text-white"
               onClick={handleClear}
             >
               <X size={11} />
@@ -272,10 +272,10 @@ export const GlobalSearchPanel = React.memo(function GlobalSearchPanel({
               type="button"
               title="区分大小写 (Aa)"
               aria-pressed={searchState.caseSensitive}
-              className={`flex h-[20px] min-w-[21px] cursor-pointer items-center justify-center rounded-[2px] px-1 font-mono text-[11px] font-semibold transition-colors ${
+              className={`flex h-[20px] min-w-[21px] cursor-pointer items-center justify-center rounded-lg px-1 font-mono text-[11px] font-semibold transition-colors ${
                 searchState.caseSensitive
-                  ? "border border-[#0078d4] bg-[#0078d4]/25 text-[#75beff]"
-                  : "border border-transparent bg-transparent text-[#868686] hover:bg-[#3c3c3c] hover:text-white"
+                  ? "bg-[#3a424c] text-[#f4f6f8]"
+                  : "bg-transparent text-[#7f8995] hover:bg-[#2d3239] hover:text-white"
               }`}
               onClick={() => patchState({ caseSensitive: !searchState.caseSensitive })}
             >
@@ -285,10 +285,10 @@ export const GlobalSearchPanel = React.memo(function GlobalSearchPanel({
               type="button"
               title="全词匹配 (ab)"
               aria-pressed={searchState.wholeWord}
-              className={`flex h-[20px] min-w-[21px] cursor-pointer items-center justify-center rounded-[2px] px-1 font-mono text-[11px] font-semibold underline decoration-1 underline-offset-2 transition-colors ${
+              className={`flex h-[20px] min-w-[21px] cursor-pointer items-center justify-center rounded-lg px-1 font-mono text-[11px] font-semibold underline decoration-1 underline-offset-2 transition-colors ${
                 searchState.wholeWord
-                  ? "border border-[#0078d4] bg-[#0078d4]/25 text-[#75beff]"
-                  : "border border-transparent bg-transparent text-[#868686] hover:bg-[#3c3c3c] hover:text-white"
+                  ? "bg-[#3a424c] text-[#f4f6f8]"
+                  : "bg-transparent text-[#7f8995] hover:bg-[#2d3239] hover:text-white"
               }`}
               onClick={() => patchState({ wholeWord: !searchState.wholeWord })}
             >
@@ -298,10 +298,10 @@ export const GlobalSearchPanel = React.memo(function GlobalSearchPanel({
               type="button"
               title="使用正则表达式 (.*)"
               aria-pressed={searchState.useRegex}
-              className={`flex h-[20px] min-w-[21px] cursor-pointer items-center justify-center rounded-[2px] px-1 font-mono text-[11px] font-semibold transition-colors ${
+              className={`flex h-[20px] min-w-[21px] cursor-pointer items-center justify-center rounded-lg px-1 font-mono text-[11px] font-semibold transition-colors ${
                 searchState.useRegex
-                  ? "border border-[#0078d4] bg-[#0078d4]/25 text-[#75beff]"
-                  : "border border-transparent bg-transparent text-[#868686] hover:bg-[#3c3c3c] hover:text-white"
+                  ? "bg-[#3a424c] text-[#f4f6f8]"
+                  : "bg-transparent text-[#7f8995] hover:bg-[#2d3239] hover:text-white"
               }`}
               onClick={() => patchState({ useRegex: !searchState.useRegex })}
             >
@@ -314,26 +314,26 @@ export const GlobalSearchPanel = React.memo(function GlobalSearchPanel({
         <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px]">
           <button
             type="button"
-            className="flex cursor-pointer items-center gap-1 border-none bg-transparent p-0 text-[#9d9d9d] hover:text-white"
+            className="flex cursor-pointer items-center gap-1 border-none bg-transparent p-0 text-[#99a2ad] hover:text-white"
             onClick={() => patchState({ detailsOpen: !searchState.detailsOpen })}
           >
             {searchState.detailsOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
             <Filter size={11} />
             <span>包含 / 排除文件</span>
             {hasExtraFilters && (
-              <span className="ml-0.5 inline-block h-1.5 w-1.5 rounded-full bg-[#3794ff]" />
+              <span className="ml-0.5 inline-block h-1.5 w-1.5 rounded-full bg-[#99a2ad]" />
             )}
           </button>
 
           {(loading || isPendingDebounce) && (
-            <span className="flex items-center gap-1.5 text-[#868686]">
+            <span className="flex items-center gap-1.5 text-[#7f8995]">
               <RefreshCw size={10} className="animate-spin" />
               <span>搜索中…</span>
               {loading && (
                 <button
                   type="button"
                   title="立即停止当前后台搜索"
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-[2px] border border-[#3c3c3c] bg-[#252526] px-1.5 py-[1px] text-[10.5px] text-[#cccccc] transition-colors hover:border-[#f14c4c]/60 hover:bg-[#5a1d1d] hover:text-white"
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg border-0 bg-[#272b31] px-1.5 py-[1px] text-[10.5px] text-[#d4d9df] transition-colors hover:bg-[#5a1d1d] hover:text-white"
                   onClick={handleStopSearch}
                 >
                   <Square size={8} className="fill-current" />
@@ -348,7 +348,7 @@ export const GlobalSearchPanel = React.memo(function GlobalSearchPanel({
         {searchState.detailsOpen && (
           <div className="mt-2 flex flex-col gap-2">
             <div>
-              <div className="mb-1 text-[11px] text-[#9d9d9d]">要包含的文件</div>
+              <div className="mb-1 text-[11px] text-[#99a2ad]">要包含的文件</div>
               <input
                 type="text"
                 value={searchState.includePattern}
@@ -360,13 +360,13 @@ export const GlobalSearchPanel = React.memo(function GlobalSearchPanel({
                   }
                 }}
                 placeholder="例如: src/**, *.ts, !*.test.ts"
-                className="h-[24px] w-full rounded-[2px] border border-[#3c3c3c] bg-[#313131] px-2 text-[11.5px] text-[#cccccc] placeholder-[#868686] outline-none focus:border-[#0078d4]"
+                className="h-[24px] w-full rounded-lg bg-[#2b3037] px-2 text-[11.5px] text-[#d4d9df] placeholder-[#7f8995] outline-none focus:ring-1 focus:ring-[#3f8f68]/70"
               />
             </div>
 
             <div>
-              <div className="mb-1 text-[11px] text-[#9d9d9d]">要排除的文件</div>
-              <div className="flex h-[24px] items-center rounded-[2px] border border-[#3c3c3c] bg-[#313131] pl-2 pr-1 focus-within:border-[#0078d4]">
+              <div className="mb-1 text-[11px] text-[#99a2ad]">要排除的文件</div>
+              <div className="flex h-[24px] items-center rounded-lg bg-[#2b3037] pl-2 pr-1 focus-within:ring-1 focus-within:ring-[#3f8f68]/70">
                 <input
                   type="text"
                   value={searchState.excludePattern}
@@ -378,16 +378,16 @@ export const GlobalSearchPanel = React.memo(function GlobalSearchPanel({
                     }
                   }}
                   placeholder="例如: dist/**, *.min.js"
-                  className="min-w-0 flex-1 border-none bg-transparent text-[11.5px] text-[#cccccc] placeholder-[#868686] outline-none"
+                  className="min-w-0 flex-1 border-none bg-transparent text-[11.5px] text-[#d4d9df] placeholder-[#7f8995] outline-none"
                 />
                 <button
                   type="button"
                   title="启用 .gitignore 与默认排除规则 (node_modules / target 等)"
                   aria-pressed={searchState.useIgnoreFiles}
-                  className={`flex h-[18px] w-[20px] shrink-0 cursor-pointer items-center justify-center rounded-[2px] transition-colors ${
+                  className={`flex h-[18px] w-[20px] shrink-0 cursor-pointer items-center justify-center rounded-lg transition-colors ${
                     searchState.useIgnoreFiles
-                      ? "border border-[#0078d4] bg-[#0078d4]/25 text-[#75beff]"
-                      : "border border-transparent bg-transparent text-[#868686] hover:bg-[#3c3c3c] hover:text-white"
+                      ? "bg-[#3a424c] text-[#f4f6f8]"
+                      : "bg-transparent text-[#7f8995] hover:bg-[#2d3239] hover:text-white"
                   }`}
                   onClick={() => patchState({ useIgnoreFiles: !searchState.useIgnoreFiles })}
                 >
@@ -399,26 +399,26 @@ export const GlobalSearchPanel = React.memo(function GlobalSearchPanel({
         )}
 
         {isTooShortAuto && (
-          <div className="mt-1.5 text-[11px] text-[#868686]">
+          <div className="mt-1.5 text-[11px] text-[#7f8995]">
             输入至少 {MIN_AUTO_SEARCH_LEN} 个字符自动搜索，或按 Enter 立即搜索
           </div>
         )}
 
         {errorMsg && (
-          <div className="mt-1.5 rounded-[2px] border border-[#be1100] bg-[#5a1d1d] px-2 py-1 text-[11px] text-[#f48771] break-words">
+          <div className="mt-1.5 rounded-lg bg-[#5a1d1d] px-2 py-1 text-[11px] text-[#f48771] break-words">
             {errorMsg}
           </div>
         )}
       </div>
 
       {/* Progress reports the entire scan, independently of loaded result pages. */}
-      {result && <div className="shrink-0 px-3 py-1 text-[11px] text-[#868686]" data-testid="content-search-progress">
+      {result && <div className="shrink-0 px-3 py-1 text-[11px] text-[#7f8995]" data-testid="content-search-progress">
         <div>
           在 {result.total_files} 个文件中找到 {result.total_matches} 个结果
           {dismissedFiles.size > 0 ? `（隐藏 ${dismissedFiles.size} 个文件）` : ""}
           {/* 只有真的存在跳过/失败文件时才给出入口，平时不占任何额外行。 */}
           {result.skipped_encoding + result.failed_files > 0 && (
-            <button className="ml-2 text-[#75beff]" onClick={() => void readIssues(0)}>
+            <button className="ml-2 text-[#93d2ae] hover:underline" onClick={() => void readIssues(0)}>
               跳过 {result.skipped_encoding + result.failed_files} 个文件
             </button>
           )}
@@ -426,20 +426,20 @@ export const GlobalSearchPanel = React.memo(function GlobalSearchPanel({
         {issueError && <div className="text-[#f48771]">{issueError}</div>}
         {issues && <div className="mt-1 max-h-32 overflow-auto">
           {issues.map((issue, index) => <div className="break-all" key={index}>{issue.path || "目录遍历"}：{issue.reason}</div>)}
-          <button className="mr-2 text-[#75beff]" onClick={() => setIssues(null)}>收起</button>
-          {issueOffset > 0 && <button className="mr-2 text-[#75beff]" onClick={() => void readIssues(Math.max(0, issueOffset - 20))}>上一页</button>}
-          {issueOffset + issues.length < result.skipped_encoding + result.failed_files && <button className="text-[#75beff]" onClick={() => void readIssues(issueOffset + 20)}>下一页</button>}
+          <button className="mr-2 text-[#93d2ae] hover:underline" onClick={() => setIssues(null)}>收起</button>
+          {issueOffset > 0 && <button className="mr-2 text-[#93d2ae] hover:underline" onClick={() => void readIssues(Math.max(0, issueOffset - 20))}>上一页</button>}
+          {issueOffset + issues.length < result.skipped_encoding + result.failed_files && <button className="text-[#93d2ae] hover:underline" onClick={() => void readIssues(issueOffset + 20)}>下一页</button>}
         </div>}
       </div>}
-      {!workdir ? <div className="px-4 py-9 text-center text-xs text-[#868686]">请先打开一个工作区</div>
-        : effectiveLength === 0 ? <div className="px-4 py-9 text-center text-xs text-[#868686]">输入关键词或正则表达式搜索工作区文件内容</div>
+      {!workdir ? <div className="px-4 py-9 text-center text-xs text-[#7f8995]">请先打开一个工作区</div>
+        : effectiveLength === 0 ? <div className="px-4 py-9 text-center text-xs text-[#7f8995]">输入关键词或正则表达式搜索工作区文件内容</div>
         : result ? <>
-          {result.total_files === 0 && <div className="px-4 py-4 text-center text-xs text-[#868686]">{loading ? "正在扫描工作区…" : "未找到匹配结果"}</div>}
+          {result.total_files === 0 && <div className="px-4 py-4 text-center text-xs text-[#7f8995]">{loading ? "正在扫描工作区…" : "未找到匹配结果"}</div>}
           <ContentSearchResults key={result.search_id} api={api} searchId={result.search_id} files={search.files} collapsed={isCollapsed} dismissed={dismissedFiles} activePath={activePath} activeLine={activeLine} onSelect={triggerJump} onCopyPath={onCopyPath}
             onCollapse={toggleFile}
             onDismiss={dismissFile}
             renderSnippet={renderSnippet} />
-        </> : loading ? <div className="px-4 py-9 text-center text-xs text-[#868686]">正在启动搜索…</div> : null}
+        </> : loading ? <div className="px-4 py-9 text-center text-xs text-[#7f8995]">正在启动搜索…</div> : null}
     </div>
   );
 });

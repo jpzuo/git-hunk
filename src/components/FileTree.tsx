@@ -142,25 +142,25 @@ function TreeRow({
   onSelectFile,
 }: TreeRowProps) {
   const isCollapsed = collapsed.has(node.path);
-  const indent = 8 + depth * 14;
+  const indent = 4 + depth * 14;
 
   if (node.isDir) {
     return (
       <>
         <div
-          className="flex items-center gap-1.5 pr-2.5 py-[3px] text-[12px] text-[#cccccc] cursor-pointer select-none min-h-[22px] hover:bg-[#2a2d2e]"
+          className="mx-1 flex items-center gap-1.5 rounded-lg pr-2.5 py-[3px] text-[12px] text-[#d4d9df] cursor-pointer select-none min-h-[22px] transition-colors hover:bg-[#2d3239]"
           style={{ paddingLeft: indent }}
           onClick={() => onToggleDir(node.path)}
           title={node.path}
         >
-          <span className="flex items-center justify-center text-[#9d9d9d] shrink-0">
+          <span className="flex items-center justify-center text-[#99a2ad] shrink-0">
             {isCollapsed ? (
               <ChevronRight size={13} strokeWidth={1.75} />
             ) : (
               <ChevronDown size={13} strokeWidth={1.75} />
             )}
           </span>
-          <span className="truncate text-[#cccccc] font-medium">{node.name}</span>
+          <span className="truncate text-[#d4d9df] font-medium">{node.name}</span>
         </div>
         {!isCollapsed &&
           node.children.map((child) => (
@@ -183,10 +183,10 @@ function TreeRow({
 
   return (
     <div
-      className={`flex items-center gap-1.5 pr-2.5 py-[3px] text-[12px] cursor-pointer select-none min-h-[22px] transition-colors ${
+      className={`mx-1 flex items-center gap-1.5 rounded-lg pr-2.5 py-[3px] text-[12px] cursor-pointer select-none min-h-[22px] transition-colors ${
         isSelected
-          ? "bg-[#04395e] text-white"
-          : "text-[#cccccc] hover:bg-[#2a2d2e]"
+          ? "bg-[#3a424c] text-[#f4f6f8]"
+          : "text-[#d4d9df] hover:bg-[#2d3239]"
       }`}
       style={{ paddingLeft: indent + 12 }}
       title={node.path}
@@ -195,7 +195,7 @@ function TreeRow({
       <span
         className={`flex-1 truncate ${
           isSelected
-            ? "text-white"
+            ? "text-[#f4f6f8]"
             : file.status === "deleted"
               ? "line-through text-[#c74e39]"
               : STATUS_TEXT_COLOR[file.status]
@@ -209,7 +209,7 @@ function TreeRow({
       </span>
       <span
         className={`w-3.5 text-center font-mono text-[11px] font-semibold shrink-0 ${
-          isSelected ? "text-white" : STATUS_TEXT_COLOR[file.status]
+          isSelected ? "text-[#f4f6f8]" : STATUS_TEXT_COLOR[file.status]
         }`}
         title={file.status}
       >
@@ -246,10 +246,10 @@ export function FileTree({ files, selectedPath, onSelectFile, title, headerActio
   const totalDel = files.reduce((s, f) => s + f.deletions, 0);
 
   return (
-    <div className="flex flex-col h-full min-h-0 bg-[#181818]">
-      <div className="flex items-center gap-2 px-3 py-1.5 border-b border-[#2b2b2b] shrink-0 text-[11px] text-[#9d9d9d] uppercase tracking-wider">
+    <div className="flex flex-col h-full min-h-0 bg-[#17191d]">
+      <div className="flex items-center gap-2 px-3 pb-1.5 pt-2 shrink-0 text-[11px] text-[#99a2ad] uppercase tracking-wider">
         <span className="min-w-0 flex-1 truncate font-semibold">{title ?? "文件变更"}</span>
-        <span className="shrink-0 bg-[#313131] rounded-full px-1.5 py-0.5 text-[10px] leading-none text-[#cccccc] font-semibold">
+        <span className="shrink-0 bg-[#2b3037] rounded-full px-1.5 py-0.5 text-[10px] leading-none text-[#d4d9df] font-semibold">
           {files.length}
         </span>
         {headerActions ?? <span className="flex items-center gap-1.5 font-mono text-[11px] normal-case">
@@ -259,7 +259,7 @@ export function FileTree({ files, selectedPath, onSelectFile, title, headerActio
       </div>
       <div className="flex-1 overflow-auto min-h-0 py-1">
         {tree.length === 0 && (
-          <div className="py-6 text-center text-[#868686] text-[12px]">没有文件变更</div>
+          <div className="py-6 text-center text-[#7f8995] text-[12px]">没有文件变更</div>
         )}
         {tree.map((node) => (
           <TreeRow

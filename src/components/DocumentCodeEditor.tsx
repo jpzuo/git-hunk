@@ -17,20 +17,20 @@ import { diffColors } from "../utils/diffAppearance";
 import { createDiffGeometry, type DiffGeometry } from "../utils/diffGeometry";
 
 const theme = EditorView.theme({
-  "&": { height: "100%", backgroundColor: "#1f1f1f", color: "#cccccc" },
+  "&": { height: "100%", backgroundColor: "#1e2226", color: "#d4d9df" },
   ".cm-scroller": { overflow: "auto", fontFamily: "'JetBrains Mono', 'Cascadia Code', Consolas, monospace", fontSize: "12.5px", lineHeight: "20px" },
   ".cm-content": { padding: "8px 0", caretColor: "#fff" },
   ".cm-line": { padding: "0 14px", position: "relative" },
-  ".cm-gutters": { backgroundColor: "#1f1f1f", color: "#858585", borderRight: "1px solid #2b2b2b" },
+  ".cm-gutters": { backgroundColor: "#1e2226", color: "#87919c", borderRight: "1px solid #2a3037" },
   ".cm-lineNumbers .cm-gutterElement": { minWidth: "42px" },
   "&.cm-focused": { outline: "none" },
-  ".cm-selectionBackground, &.cm-focused .cm-selectionBackground": { backgroundColor: "#264f78" },
-  ".document-find": { backgroundColor: "#765319" },
-  ".document-find-active": { backgroundColor: "#a06519", outline: "1px solid #e2c08d" },
+  ".cm-selectionBackground, &.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground": { backgroundColor: "#2f5742" },
+  ".document-find": { backgroundColor: "#3a424c", borderRadius: "3px" },
+  ".document-find-active": { backgroundColor: "#414a55", borderRadius: "3px", outline: "1px solid rgba(255, 255, 255, 0.22)" },
   "&.cm-merge-a .cm-changedLine": { backgroundColor: diffColors.deleted.background },
   "&.cm-merge-b .cm-changedLine": { backgroundColor: diffColors.added.background },
   ".cm-insertedLine, .cm-deletedLine": { textDecoration: "none" },
-  ".cm-blame-inline": { display: "inline-block", marginLeft: "1.5em", padding: "0 2px", borderRadius: "2px", color: "#747474", fontStyle: "italic", fontSize: "10px", lineHeight: "20px", whiteSpace: "nowrap", cursor: "pointer", userSelect: "none" },
+  ".cm-blame-inline": { display: "inline-block", marginLeft: "1.5em", padding: "0 2px", borderRadius: "4px", color: "#747474", fontStyle: "italic", fontSize: "10px", lineHeight: "20px", whiteSpace: "nowrap", cursor: "pointer", userSelect: "none" },
 }, { dark: true });
 const setSearchMarks = StateEffect.define<DecorationSet>();
 const searchMarks = StateField.define<DecorationSet>({
@@ -275,12 +275,12 @@ export function DocumentCodeEditor({ doc, wrap, original, activeTab, isActive = 
       </div>
       {original !== undefined && mergeView && <EditorDiffMinimap merge={mergeView} />}
     </div>
-    {blameCard && <div className="cm-blame-card absolute z-50 w-[300px] rounded border border-[#454545] bg-[#252526] p-2.5 text-[11px] text-[#cccccc] shadow-xl" style={{top: Math.min(blameCard.top, 260), left: Math.min(blameCard.left, 420)}}>
+    {blameCard && <div className="cm-blame-card absolute z-50 w-[300px] rounded-xl border border-white/10 bg-[#272b31] p-2.5 text-[11px] text-[#d4d9df] shadow-xl" style={{top: Math.min(blameCard.top, 260), left: Math.min(blameCard.left, 420)}}>
       <div className="font-medium">{blameCard.hunk.author}{blameCard.hunk.email ? " <" + blameCard.hunk.email + ">" : ""}</div>
-      <div className="mt-1 text-[#9d9d9d]">{blameCard.hunk.timestamp ? new Date(blameCard.hunk.timestamp * 1000).toLocaleString() : "未提交"}</div>
-      <div className="mt-1 truncate text-[#cccccc]" title={blameCard.hunk.summary}>{blameCard.hunk.summary}</div>
-      <code className="mt-1 block text-[10px] text-[#858585]">{blameCard.hunk.oid.slice(0, 7)}</code>
-      {onOpenCommit && !/^0+$/.test(blameCard.hunk.oid) && <button type="button" className="mt-2 cursor-pointer text-[#4daafc] hover:underline" onClick={() => { setBlameCard(null); onOpenCommit(blameCard.hunk.oid); }}>跳转到提交详情</button>}
+      <div className="mt-1 text-[#99a2ad]">{blameCard.hunk.timestamp ? new Date(blameCard.hunk.timestamp * 1000).toLocaleString() : "未提交"}</div>
+      <div className="mt-1 truncate text-[#d4d9df]" title={blameCard.hunk.summary}>{blameCard.hunk.summary}</div>
+      <code className="mt-1 block text-[10px] text-[#87919c]">{blameCard.hunk.oid.slice(0, 7)}</code>
+      {onOpenCommit && !/^0+$/.test(blameCard.hunk.oid) && <button type="button" className="mt-2 cursor-pointer text-[#8fd0ad] hover:underline" onClick={() => { setBlameCard(null); onOpenCommit(blameCard.hunk.oid); }}>跳转到提交详情</button>}
     </div>}
   </div>;
 }

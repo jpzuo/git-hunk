@@ -58,7 +58,7 @@ const INITIAL_SNAPSHOT: RailSnapshot = {
   items: NO_ITEMS,
 };
 
-const buttonClass = "pointer-events-auto inline-flex h-[22px] w-[18px] shrink-0 cursor-pointer items-center justify-center bg-transparent text-[#a8abb3] transition-colors hover:bg-[#ffffff12] hover:text-[#dfe1e5] focus-visible:z-10 focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#6b9bfa] disabled:cursor-default disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-[#a8abb3]";
+const buttonClass = "pointer-events-auto inline-flex h-[22px] w-[18px] shrink-0 cursor-pointer items-center justify-center rounded-lg bg-transparent text-[#a8abb3] transition-colors hover:bg-white/10 hover:text-[#f4f6f8] focus-visible:z-10 focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#3f8f68] disabled:cursor-default disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-[#a8abb3]";
 
 function sameSnapshot(a: RailSnapshot, b: RailSnapshot): boolean {
   return a.sourceHunks === b.sourceHunks
@@ -211,7 +211,7 @@ export function WorkdirHunkRail({
   const canSelect = Boolean(versionToken && onSelectHunk);
   return <div ref={rootRef} role="group" aria-label="工作区变更块操作" data-workdir-hunk-rail
     className="pointer-events-none absolute inset-y-0 z-20" style={{ left, width: HUNK_RAIL_WIDTH }}>
-    <div aria-hidden="true" data-workdir-hunk-rail-background className="absolute inset-0 border-x border-[#393b40] bg-[#1e1f22]" />
+    <div aria-hidden="true" data-workdir-hunk-rail-background className="absolute inset-0 bg-[#1b1e22]" />
     {visibleItems.map(({ hunk, controlTop, rangeTop, rangeBottom }) => {
       const selected = selectedHunkIndex === hunk.index;
       const color = diffColors[hunkRailTone(hunk)];
@@ -219,18 +219,18 @@ export function WorkdirHunkRail({
       return <Fragment key={`${hunk.index}:${hunk.old_start}:${hunk.old_lines}:${hunk.new_start}:${hunk.new_lines}`}>
         <div aria-hidden="true" data-workdir-hunk-span={hunk.index}
           onClick={canSelect ? () => selectHunk(hunk) : undefined}
-          className={`absolute left-1/2 z-10 w-[6px] -translate-x-1/2 rounded-[2px] border-x ${canSelect ? "pointer-events-auto cursor-pointer" : ""}`}
+          className={`absolute left-1/2 z-10 w-[6px] -translate-x-1/2 rounded-md border-x ${canSelect ? "pointer-events-auto cursor-pointer" : ""}`}
           style={{
             top: rangeTop,
             height: Math.max(1, rangeBottom - rangeTop),
-            backgroundColor: selected ? "#264f78" : color.background,
-            borderColor: selected ? "#6b9bfa" : color.border,
+            backgroundColor: selected ? "#3a424c" : color.background,
+            borderColor: selected ? "#8b96a3" : color.border,
             opacity: selected ? 1 : 0.8,
           }} />
         <div role="group" aria-label={`变更块 ${label} 操作`} data-workdir-hunk={hunk.index}
           data-workdir-hunk-selected={selected || undefined}
           onFocus={event => focus(event, hunk)} onBlur={blur}
-          className={`absolute inset-x-0 flex items-stretch justify-start rounded-[2px] shadow-[0_1px_3px_rgba(0,0,0,0.45)] ${selected ? "bg-[#04395e] ring-1 ring-inset ring-[#3794ff]" : "bg-[#25262a]"}`}
+          className={`absolute inset-x-0 flex items-stretch justify-start rounded-lg shadow-[0_1px_3px_rgba(0,0,0,0.45)] ${selected ? "bg-[#3a424c] ring-1 ring-inset ring-white/15" : "bg-[#292e34]"}`}
           style={{ top: controlTop, height: HUNK_RAIL_CONTROL_HEIGHT }}>
           {onStageHunk && <button type="button" className={buttonClass} aria-label={`暂存变更块 ${label}`} title={`暂存变更块 ${label}`}
             disabled={pending} onClick={() => void onStageHunk(hunk.index)}>

@@ -165,7 +165,7 @@ export function ConflictEditor({
       key={`${block?.index ?? "file"}-${resolution}`}
       type="button"
       disabled={!onResolve || busy}
-      className="px-1.5 py-0.5 rounded-sm text-[#4daafc] text-[11px] hover:bg-[#2a2d2e] disabled:text-[#6e7681] disabled:cursor-default"
+      className="px-1.5 py-0.5 rounded-lg text-[#93d2ae] text-[11px] hover:bg-[#2d3239] hover:text-[#f4f6f8] disabled:text-[#6e7681] disabled:cursor-default"
       onClick={() => void resolve(block, resolution)}
     >
       {label}
@@ -174,15 +174,15 @@ export function ConflictEditor({
 
   const renderConflictBlock = (block: ConflictBlock) => (
     <React.Fragment key={`${block.index}-${block.start_line}`}>
-      <div className="flex items-center gap-0.5 min-h-[26px] pl-[58px] border-y border-[#333333] bg-[#181818] font-sans">
-        <span className="mr-1 text-[10px] text-[#858585]">冲突</span>
+      <div className="flex items-center gap-0.5 min-h-[26px] pl-[58px] bg-[#17191d] font-sans">
+        <span className="mr-1 text-[10px] text-[#87919c]">冲突</span>
         {action("接受当前更改", block, "current")}
         <span className="text-[#555555]">·</span>
         {action("接受传入更改", block, "incoming")}
         <span className="text-[#555555]">·</span>
         {action("接受双方更改", block, "both")}
       </div>
-      <div className="grid grid-cols-2 border-l-2 border-[#4daafc]/55 bg-[#252526]">
+      <div className="grid grid-cols-2 bg-[#272b31]">
         {([
           ["current", "当前分支（Current）", block.current_content],
           ["incoming", "合并分支（Incoming）", block.incoming_content],
@@ -190,16 +190,16 @@ export function ConflictEditor({
           const sideLines = splitLines(text);
           const sideTokens = highlighted?.get(`${block.index}:${side}`);
           return (
-            <div key={side} className={`min-w-0 ${side === "current" ? "border-r border-[#3c3c3c]" : ""}`}>
-              <div className="min-h-[22px] bg-[#2a2d2e] px-2 py-0.5 font-sans text-[10px] text-[#9d9d9d]">
+            <div key={side} className={`min-w-0 ${side === "current" ? "border-r border-[#39414b]" : ""}`}>
+              <div className="min-h-[22px] bg-[#2d3239] px-2 py-0.5 font-sans text-[10px] text-[#99a2ad]">
                 {label}
               </div>
               {(sideLines.length ? sideLines : [""]).map((line, index) => (
-                <div key={`${side}-${index}`} className="flex min-h-[20px] bg-[#2a2d2e]/65">
+                <div key={`${side}-${index}`} className="flex min-h-[20px] bg-[#2d3239]/65">
                   <span className="w-[42px] shrink-0 pr-2 text-right text-[11px] text-[#6e7681] select-none">
                     {text ? block.start_line + 1 + index : ""}
                   </span>
-                  <span className="min-w-0 whitespace-pre px-2 text-[#cccccc]">
+                  <span className="min-w-0 whitespace-pre px-2 text-[#d4d9df]">
                     <CodeLine tokens={sideTokens?.[index] ?? null} fallback={line} />
                   </span>
                 </div>
@@ -209,9 +209,9 @@ export function ConflictEditor({
         })}
       </div>
       {block.base_content !== null && (
-        <details className="border-l-2 border-[#4daafc]/55 border-y border-[#333333] px-[58px] py-1 font-sans text-[10px] text-[#858585]">
+        <details className="bg-[#17191d] px-[58px] py-1 font-sans text-[10px] text-[#87919c]">
           <summary className="cursor-pointer">查看共同祖先版本</summary>
-          <pre className="m-0 whitespace-pre-wrap py-1 font-mono text-[11px] text-[#cccccc]">
+          <pre className="m-0 whitespace-pre-wrap py-1 font-mono text-[11px] text-[#d4d9df]">
             {splitLines(block.base_content).map((line, index) => (
               <React.Fragment key={index}>
                 <CodeLine
@@ -230,7 +230,7 @@ export function ConflictEditor({
   const content = pair.conflict_working_content;
   if (content === null) {
     return (
-      <div className="flex flex-wrap items-center gap-1 border-b border-[#2b2b2b] px-3 py-2 font-sans text-[11px] text-[#9d9d9d]">
+      <div className="flex flex-wrap items-center gap-1 border-b border-[#2a3037] px-3 py-2 font-sans text-[11px] text-[#99a2ad]">
         <span className="mr-2">
           {pair.truncated ? "文件过大，请打开文件手动解决" : "无法显示此冲突文件"}
         </span>
@@ -248,7 +248,7 @@ export function ConflictEditor({
   if (pair.conflict_blocks.length === 0) {
     return (
       <div className="flex min-h-0 flex-1 flex-col">
-        <div className="shrink-0 border-b border-[#2b2b2b] px-3 py-1 font-sans text-[11px] text-[#9d9d9d]">
+        <div className="shrink-0 border-b border-[#2a3037] px-3 py-1 font-sans text-[11px] text-[#99a2ad]">
           冲突标记已处理，检查结果后暂存文件以完成合并
         </div>
         <div className="flex-1 overflow-auto py-2 font-mono text-[12px] leading-5">
@@ -257,7 +257,7 @@ export function ConflictEditor({
               <span className="w-[54px] shrink-0 pr-3 text-right text-[11px] text-[#6e7681] select-none">
                 {index + 1}
               </span>
-              <span className="whitespace-pre px-2 text-[#cccccc]">
+              <span className="whitespace-pre px-2 text-[#d4d9df]">
                 <CodeLine tokens={highlighted?.get("working")?.[index] ?? null} fallback={line} />
               </span>
             </div>
@@ -277,7 +277,7 @@ export function ConflictEditor({
           <span className="w-[54px] shrink-0 pr-3 text-right text-[11px] text-[#6e7681] select-none">
             {lineCursor + 1}
           </span>
-          <span className="whitespace-pre px-2 text-[#cccccc]">
+          <span className="whitespace-pre px-2 text-[#d4d9df]">
             <CodeLine tokens={highlighted?.get("working")?.[lineCursor] ?? null} fallback={lines[lineCursor] || " "} />
           </span>
         </div>,
@@ -292,7 +292,7 @@ export function ConflictEditor({
         <span className="w-[54px] shrink-0 pr-3 text-right text-[11px] text-[#6e7681] select-none">
           {lineCursor + 1}
         </span>
-        <span className="whitespace-pre px-2 text-[#cccccc]">
+        <span className="whitespace-pre px-2 text-[#d4d9df]">
           <CodeLine tokens={highlighted?.get("working")?.[lineCursor] ?? null} fallback={lines[lineCursor] || " "} />
         </span>
       </div>,
@@ -301,7 +301,7 @@ export function ConflictEditor({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden font-mono text-[12px] leading-5">
-      <div className="shrink-0 border-b border-[#2b2b2b] px-3 py-1 font-sans text-[11px] text-[#9d9d9d]">
+      <div className="shrink-0 border-b border-[#2a3037] px-3 py-1 font-sans text-[11px] text-[#99a2ad]">
         选择冲突处理方式；处理完后暂存文件以完成合并
       </div>
       <div className="flex-1 overflow-auto py-2">{sections}</div>
@@ -845,7 +845,7 @@ const ReadOnlyDiff = React.memo(function ReadOnlyDiff({
   const actionsSlot = displayPair ? (
     <>
       {loading && (
-        <span className="inline-flex items-center mr-1 text-[#9d9d9d]" aria-label="刷新中">
+        <span className="inline-flex items-center mr-1 text-[#99a2ad]" aria-label="刷新中">
           <RefreshCw size={11} className="animate-spin" />
         </span>
       )}
@@ -920,7 +920,7 @@ const ReadOnlyDiff = React.memo(function ReadOnlyDiff({
       )}
     </>
   ) : loading ? (
-    <span className="inline-flex items-center text-[#9d9d9d]" aria-label="加载中">
+    <span className="inline-flex items-center text-[#99a2ad]" aria-label="加载中">
       <RefreshCw size={11} className="animate-spin" />
     </span>
   ) : null;
@@ -932,7 +932,7 @@ const ReadOnlyDiff = React.memo(function ReadOnlyDiff({
       rightSlot={<><CodeWrapButton />{actionsSlot}</>}
     />
   ) : actionsSlot ? (
-    <div className="flex items-center justify-end gap-1 min-h-[26px] px-3.5 py-0.5 bg-[#1f1f1f] shrink-0">
+    <div className="flex items-center justify-end gap-1 min-h-[26px] px-3.5 py-0.5 bg-[#1e2226] shrink-0">
       <CodeWrapButton />{actionsSlot}
     </div>
   ) : null;
@@ -946,16 +946,16 @@ const ReadOnlyDiff = React.memo(function ReadOnlyDiff({
     }));
     if (findOpen) for (const [i, match] of diffMatches.slice(0, 400).entries()) markers.push({
       from: rowLayout.offsets[match.rowIndex] / total, to: rowLayout.offsets[match.rowIndex + 1] / total,
-      color: i === activeMatchIdx ? "#f8c555" : "#3794ff",
+      color: i === activeMatchIdx ? "#f4f6f8" : "#7f8995",
     });
     return [{ markers }];
   }, [rows, rowLayout.offsets, rowLayout.total, overviewSpans, findOpen, diffMatches, activeMatchIdx]);
 
   if (loading && !displayPair) {
     return (
-      <div className="flex flex-col flex-1 min-h-0 bg-[#1f1f1f]">
+      <div className="flex flex-col flex-1 min-h-0 bg-[#1e2226]">
         {topBar}
-        <div className="flex flex-col items-center justify-center flex-1 text-[#868686] text-[13px]">
+        <div className="flex flex-col items-center justify-center flex-1 text-[#7f8995] text-[13px]">
           加载中…
         </div>
       </div>
@@ -964,11 +964,11 @@ const ReadOnlyDiff = React.memo(function ReadOnlyDiff({
 
   if (!displayPair) {
     return (
-      <div className="flex flex-col flex-1 min-h-0 bg-[#1f1f1f]">
+      <div className="flex flex-col flex-1 min-h-0 bg-[#1e2226]">
         {topBar}
-        <div className="flex flex-col items-center justify-center flex-1 text-[#868686] text-[13px] gap-1">
-          <p className="m-0 text-[#cccccc]">在左侧选择一个变更文件</p>
-          <p className="m-0 text-[12px] text-[#868686]">右侧会显示该文件的修改前后对比</p>
+        <div className="flex flex-col items-center justify-center flex-1 text-[#7f8995] text-[13px] gap-1">
+          <p className="m-0 text-[#d4d9df]">在左侧选择一个变更文件</p>
+          <p className="m-0 text-[12px] text-[#7f8995]">右侧会显示该文件的修改前后对比</p>
         </div>
       </div>
     );
@@ -976,14 +976,14 @@ const ReadOnlyDiff = React.memo(function ReadOnlyDiff({
 
   if (isConflict) {
     return (
-      <div className="flex min-h-0 flex-1 flex-col bg-[#1f1f1f]">
+      <div className="flex min-h-0 flex-1 flex-col bg-[#1e2226]">
         {topBar}
-        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 text-[#9d9d9d]">
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 text-[#99a2ad]">
           <span className="font-mono text-[12px]">{displayPair.path}</span>
           <span className="text-[12px]">此文件需要在三方合并工作区中解决</span>
           <button
             type="button"
-            className="rounded border border-[#454545] bg-[#252526] px-3 py-1.5 font-sans text-[12px] text-[#cccccc] hover:bg-[#333333]"
+            className="rounded-lg bg-[#272b31] px-3 py-1.5 font-sans text-[12px] text-[#d4d9df] hover:bg-[#2d3239] hover:text-[#f4f6f8]"
             onClick={onOpenConflictWorkspace}
           >
             打开合并工作区…
@@ -995,11 +995,11 @@ const ReadOnlyDiff = React.memo(function ReadOnlyDiff({
 
   if (displayPair.binary) {
     return (
-      <div className="flex flex-col flex-1 min-h-0 bg-[#1f1f1f]">
+      <div className="flex flex-col flex-1 min-h-0 bg-[#1e2226]">
         {topBar}
-        <div className="flex flex-col items-center justify-center flex-1 text-[#868686] text-[13px] gap-1">
-          <p className="m-0 text-[#cccccc]">二进制文件，无法以文本方式对比</p>
-          <p className="m-0 text-[12px] font-mono text-[#868686]">{displayPair.path}</p>
+        <div className="flex flex-col items-center justify-center flex-1 text-[#7f8995] text-[13px] gap-1">
+          <p className="m-0 text-[#d4d9df]">二进制文件，无法以文本方式对比</p>
+          <p className="m-0 text-[12px] font-mono text-[#7f8995]">{displayPair.path}</p>
         </div>
       </div>
     );
@@ -1007,11 +1007,11 @@ const ReadOnlyDiff = React.memo(function ReadOnlyDiff({
 
   if (displayPair.truncated) {
     return (
-      <div className="flex flex-col flex-1 min-h-0 bg-[#1f1f1f]">
+      <div className="flex flex-col flex-1 min-h-0 bg-[#1e2226]">
         {topBar}
-        <div className="flex flex-col items-center justify-center flex-1 text-[#868686] text-[13px] gap-1">
-          <p className="m-0 text-[#cccccc]">文件过大，已跳过全文预览</p>
-          <p className="m-0 text-[12px] text-[#868686]">
+        <div className="flex flex-col items-center justify-center flex-1 text-[#7f8995] text-[13px] gap-1">
+          <p className="m-0 text-[#d4d9df]">文件过大，已跳过全文预览</p>
+          <p className="m-0 text-[12px] text-[#7f8995]">
             {displayPair.path} · 共 {displayPair.additions} 行新增、{displayPair.deletions} 行删除
           </p>
         </div>
@@ -1026,7 +1026,7 @@ const ReadOnlyDiff = React.memo(function ReadOnlyDiff({
   );
 
   return (
-    <div className="flex flex-col flex-1 min-h-0 bg-[#1f1f1f] relative overflow-hidden">
+    <div className="flex flex-col flex-1 min-h-0 bg-[#1e2226] relative overflow-hidden">
       {topBar}
 
       {/* Diff 主区域 + 右侧文件变更鸟瞰缩略细条 */}
@@ -1047,12 +1047,12 @@ const ReadOnlyDiff = React.memo(function ReadOnlyDiff({
         {/* Diff 内容滚动区 */}
         <div
           data-diff-scroller="readonly"
-          className="flex-1 min-w-0 overflow-auto bg-[#1f1f1f] font-mono text-[12.5px] leading-[20px]"
+          className="flex-1 min-w-0 overflow-auto bg-[#1e2226] font-mono text-[12.5px] leading-[20px]"
           ref={scrollRef}
           onScroll={handleScroll}
         >
         {rows.length === 0 && (
-          <div className="flex items-center justify-center h-full text-[#868686] text-[13px] font-sans">
+          <div className="flex items-center justify-center h-full text-[#7f8995] text-[13px] font-sans">
             没有文本差异
           </div>
         )}
@@ -1070,10 +1070,11 @@ const ReadOnlyDiff = React.memo(function ReadOnlyDiff({
             return source[no - 1] ?? null;
           };
 
+          const hunkSelected = row.hunk?.index === selectedHunkIndex;
           const hunkBarEl = showHunkBar && (
-            <div className={`flex items-center justify-between px-3 py-1 border-y border-[#2b2b2b] text-[11px] font-sans ${row.hunk!.index === selectedHunkIndex ? "bg-[#04395e]" : "bg-[#181818]"}`}>
+            <div className={`mx-2 my-1 flex items-center justify-between gap-2 rounded-lg px-2.5 py-1 text-[11px] font-sans ${hunkSelected ? "bg-[#3a424c]" : "bg-[#17191d]"}`}>
               <div className="flex items-center gap-2.5 min-w-0">
-                <span className="font-mono text-[#9d9d9d] truncate">{row.hunk!.header}</span>
+                <span className={`font-mono truncate ${hunkSelected ? "text-[#f4f6f8]" : "text-[#99a2ad]"}`}>{row.hunk!.header}</span>
                 <span className="flex items-center gap-1.5 font-mono">
                   {row.hunk!.additions > 0 && (
                     <span className="text-[#73c991]">+{row.hunk!.additions}</span>
@@ -1131,11 +1132,11 @@ const ReadOnlyDiff = React.memo(function ReadOnlyDiff({
 
               {row.isContext ? (
                 <div className="grid grid-cols-2 min-h-[20px]">
-                  <div className="flex min-w-0 bg-[#1f1f1f] border-r border-[#2b2b2b]">
+                  <div className="flex min-w-0 bg-[#1e2226] border-r border-[#2a3037]">
                     <span className="w-[54px] shrink-0 text-right pr-3 text-[#6e7681] select-none text-[11.5px]">
                       {row.left?.no}
                     </span>
-                    <span data-code-side="old" className={`flex-1 px-2 text-[#cccccc] min-w-0 ${wrap ? "whitespace-pre-wrap [overflow-wrap:anywhere]" : "whitespace-pre overflow-x-hidden"}`}>
+                    <span data-code-side="old" className={`flex-1 px-2 text-[#d4d9df] min-w-0 ${wrap ? "whitespace-pre-wrap [overflow-wrap:anywhere]" : "whitespace-pre overflow-x-hidden"}`}>
                       <CodeLine
                         tokens={tokensFor("old", row.left?.no)}
                         fallback={row.left?.text ?? ""}
@@ -1143,11 +1144,11 @@ const ReadOnlyDiff = React.memo(function ReadOnlyDiff({
                       />
                     </span>
                   </div>
-                  <div className="flex min-w-0 bg-[#1f1f1f]">
+                  <div className="flex min-w-0 bg-[#1e2226]">
                     <span className="w-[54px] shrink-0 text-right pr-3 text-[#6e7681] select-none text-[11.5px]">
                       {row.right?.no}
                     </span>
-                    <span data-code-side="new" className={`flex-1 px-2 text-[#cccccc] min-w-0 ${wrap ? "whitespace-pre-wrap [overflow-wrap:anywhere]" : "whitespace-pre overflow-x-hidden"}`}>
+                    <span data-code-side="new" className={`flex-1 px-2 text-[#d4d9df] min-w-0 ${wrap ? "whitespace-pre-wrap [overflow-wrap:anywhere]" : "whitespace-pre overflow-x-hidden"}`}>
                       <CodeLine
                         tokens={tokensFor("new", row.right?.no)}
                         fallback={row.right?.text ?? ""}
@@ -1159,7 +1160,7 @@ const ReadOnlyDiff = React.memo(function ReadOnlyDiff({
               ) : (
                 <div className="grid grid-cols-2 min-h-[20px]">
                   <div
-                    className={`flex min-w-0 border-r border-[#2b2b2b] ${
+                    className={`flex min-w-0 border-r border-[#2a3037] ${
                       row.left ? "bg-vsc-diff-del" : "bg-diff-hatch"
                     }`}
                   >
@@ -1169,7 +1170,7 @@ const ReadOnlyDiff = React.memo(function ReadOnlyDiff({
                           <span>{row.left.no}</span>
                           <span className="w-2.5 text-center font-bold">-</span>
                         </span>
-                        <span data-code-side="old" className={`flex-1 px-2 text-[#cccccc] min-w-0 ${wrap ? "whitespace-pre-wrap [overflow-wrap:anywhere]" : "whitespace-pre overflow-x-hidden"}`}>
+                        <span data-code-side="old" className={`flex-1 px-2 text-[#d4d9df] min-w-0 ${wrap ? "whitespace-pre-wrap [overflow-wrap:anywhere]" : "whitespace-pre overflow-x-hidden"}`}>
                           <CodeLine
                             tokens={tokensFor("old", row.left.no)}
                             fallback={row.left.text}
@@ -1190,7 +1191,7 @@ const ReadOnlyDiff = React.memo(function ReadOnlyDiff({
                           <span>{row.right.no}</span>
                           <span className="w-2.5 text-center font-bold">+</span>
                         </span>
-                        <span data-code-side="new" className={`flex-1 px-2 text-[#cccccc] min-w-0 ${wrap ? "whitespace-pre-wrap [overflow-wrap:anywhere]" : "whitespace-pre overflow-x-hidden"}`}>
+                        <span data-code-side="new" className={`flex-1 px-2 text-[#d4d9df] min-w-0 ${wrap ? "whitespace-pre-wrap [overflow-wrap:anywhere]" : "whitespace-pre overflow-x-hidden"}`}>
                           <CodeLine
                             tokens={tokensFor("new", row.right.no)}
                             fallback={row.right.text}
@@ -1220,7 +1221,7 @@ const ReadOnlyDiff = React.memo(function ReadOnlyDiff({
 
       </div>
 
-      {!wrap && <div className="grid shrink-0 grid-cols-2 border-t border-[#2b2b2b] pr-[14px] font-mono text-[12.5px]">
+      {!wrap && <div className="grid shrink-0 grid-cols-2 border-t border-[#2a3037] pr-[14px] font-mono text-[12.5px]">
         {(["old", "new"] as const).map(side => <div key={side} className="min-w-0 pl-[54px]">
           <div ref={element => { if (element) horizontalBars.current[side] = element; }}
             role="region" aria-label={side === "old" ? "修改前横向滚动" : "修改后横向滚动"}
@@ -1230,7 +1231,7 @@ const ReadOnlyDiff = React.memo(function ReadOnlyDiff({
         </div>)}
       </div>}
       {highlighting && (
-        <div className="absolute bottom-2 right-6 px-2.5 py-1 rounded-[3px] bg-[#252526] border border-[#3c3c3c] text-[11px] text-[#9d9d9d] shadow-md pointer-events-none">
+        <div className="absolute bottom-2 right-6 px-3 py-1 rounded-full border border-white/10 bg-[#272b31] text-[11px] text-[#99a2ad] shadow-lg pointer-events-none">
           正在应用语法高亮…
         </div>
       )}

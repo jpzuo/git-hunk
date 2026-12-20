@@ -17,7 +17,7 @@ export function EditableWorkdirDiff(props: ComponentProps<typeof SideBySideDiff>
   const [pendingHunk, setPendingHunk] = useState<number | null>(null);
   const pendingRef = useRef(false);
   if (error) return <div className="p-4 text-[13px] text-[#e2c08d]">{error}</div>;
-  if (!doc || !pair) return <div className="p-4 text-[12px] text-[#858585]">正在打开差异编辑器…</div>;
+  if (!doc || !pair) return <div className="p-4 text-[12px] text-[#87919c]">正在打开差异编辑器…</div>;
   // Git hunk operations must use the saved disk version, never an unsaved draft.
   const hunkEnabled = !doc.dirty && !doc.saving && !doc.external && !props.loading
     && pair.new_content.replace(/\r\n/g, "\n").replace(/^\uFEFF/, "") === doc.text;
@@ -48,7 +48,7 @@ export function EditableWorkdirDiff(props: ComponentProps<typeof SideBySideDiff>
       : hunk.old_lines === 0 ? line === Math.max(1, hunk.old_start) : line >= hunk.old_start && line < hunk.old_start + hunk.old_lines);
     if (hunk) onSelectHunk?.(hunk.index, pair.version_token);
   };
-  return <div className="flex min-h-0 flex-1 flex-col bg-[#1f1f1f]">
+  return <div className="flex min-h-0 flex-1 flex-col bg-[#1e2226]">
     <EditorBreadcrumbs activeTab={activeTab ?? null} workdir={workdir ?? null} rightSlot={<>
       <CodeWrapButton />
       <span className="text-[11px]">{status}</span>

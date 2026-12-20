@@ -53,10 +53,10 @@ function renderTabIcon(tab: EditorTab) {
   if (ext === "py") return <span className="font-mono text-[10px] font-extrabold leading-none text-[#3572a5]">PY</span>;
 
   if (tab.kind !== "preview" && tab.kind !== "commit-preview") {
-    return <FileDiff size={13} className="text-[#3794ff]" />;
+    return <FileDiff size={13} className="text-[#8ac8a6]" />;
   }
   if (ext === "md" || ext === "markdown") {
-    return <FileText size={13} className="text-[#3794ff]" />;
+    return <FileText size={13} className="text-[#8ac8a6]" />;
   }
   if (["png", "jpg", "jpeg", "svg", "webp", "gif", "ico"].includes(ext)) {
     return <ImageIcon size={13} className="text-[#c586c0]" />;
@@ -64,7 +64,7 @@ function renderTabIcon(tab: EditorTab) {
   if (["json", "jsonc", "yaml", "yml", "toml", "xml", "css", "scss", "html"].includes(ext)) {
     return <FileCode size={13} className="text-[#e2c08d]" />;
   }
-  return <File size={13} className="text-[#9d9d9d]" />;
+  return <File size={13} className="text-[#99a2ad]" />;
 }
 
 export const EditorTabBar = React.memo(function EditorTabBar({
@@ -130,7 +130,7 @@ export const EditorTabBar = React.memo(function EditorTabBar({
   }
 
   return (
-    <div className="flex items-stretch h-[35px] bg-[#181818] border-b border-[#2b2b2b] shrink-0 select-none">
+    <div className="flex items-stretch h-[40px] gap-1 bg-[#1a1d22] px-2 py-1.5 border-b border-[#242a31] shrink-0 select-none">
       <div
         ref={containerRef}
         className="flex items-stretch overflow-x-auto overflow-y-hidden flex-1 scrollbar-none"
@@ -138,16 +138,16 @@ export const EditorTabBar = React.memo(function EditorTabBar({
       >
         {tabs.map((tab, idx) => {
           const isActive = tab.id === activeTabId;
-          const statusColor = tab.statusKind ? (STATUS_COLOR_MAP[tab.statusKind] ?? "text-[#cccccc]") : "text-[#cccccc]";
+          const statusColor = tab.statusKind ? (STATUS_COLOR_MAP[tab.statusKind] ?? "text-[#d4d9df]") : "text-[#d4d9df]";
 
           return (
             <div
               key={tab.id}
               data-tab-id={tab.id}
-              className={`group inline-flex items-center h-full pl-3 pr-2 text-[12px] border-r border-[#2b2b2b] cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+              className={`group inline-flex items-center h-full pl-3 pr-2 text-[12px] rounded-[10px] cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
                 isActive
-                  ? "bg-[#1f1f1f] text-white font-medium relative after:content-[''] after:absolute after:left-0 after:right-0 after:-bottom-[1px] after:h-[1px] after:bg-[#1f1f1f]"
-                  : "bg-[#181818] text-[#9d9d9d] hover:bg-[#1f1f1f]/60 hover:text-[#cccccc]"
+                  ? "bg-[#303840] text-white font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
+                  : "bg-transparent text-[#99a2ad] hover:bg-[#242a31] hover:text-[#d4d9df]"
               }`}
               onClick={() => onSelectTab(tab.id)}
               onAuxClick={(e) => {
@@ -187,7 +187,7 @@ export const EditorTabBar = React.memo(function EditorTabBar({
               {tab.subtitle && (
                 <span
                   className={`ml-1.5 text-[11px] font-normal whitespace-nowrap ${
-                    isActive ? "text-[#9d9d9d]" : "text-[#7a7a7a]"
+                    isActive ? "text-[#99a2ad]" : "text-[#7a7a7a]"
                   }`}
                   title={tab.subtitle}
                 >
@@ -204,11 +204,11 @@ export const EditorTabBar = React.memo(function EditorTabBar({
                 </span>
               )}
 
-              {tab.isDirty && <span className="ml-2 h-2 w-2 shrink-0 rounded-full bg-[#cccccc]" title="未保存修改" aria-label="未保存修改"/>}
+              {tab.isDirty && <span className="ml-2 h-2 w-2 shrink-0 rounded-full bg-[#d4d9df]" title="未保存修改" aria-label="未保存修改"/>}
               {tab.isReadOnly && (
                 <span
                   className={`inline-flex items-center ml-1.5 shrink-0 ${
-                    isActive ? "text-[#9d9d9d]" : "text-[#7a7a7a]"
+                    isActive ? "text-[#99a2ad]" : "text-[#7a7a7a]"
                   }`}
                   title="只读"
                 >
@@ -218,7 +218,7 @@ export const EditorTabBar = React.memo(function EditorTabBar({
 
               <button
                 type="button"
-                className={`inline-flex items-center justify-center w-[18px] h-[18px] ml-2 border-none bg-transparent text-current rounded-[3px] p-0 cursor-pointer transition-opacity shrink-0 hover:bg-white/15 ${
+                className={`inline-flex items-center justify-center w-[18px] h-[18px] ml-2 border-none bg-transparent text-current rounded-lg p-0 cursor-pointer transition-opacity shrink-0 hover:bg-white/15 ${
                   isActive ? "opacity-75 hover:opacity-100" : "opacity-0 group-hover:opacity-75 hover:!opacity-100"
                 }`}
                 title="关闭 (Ctrl+W)"
@@ -235,7 +235,7 @@ export const EditorTabBar = React.memo(function EditorTabBar({
       </div>
 
       {(showHistoryAction || tabs.length > 1) && (
-        <div className="flex items-center gap-0.5 px-1.5 border-l border-[#2b2b2b] bg-[#181818] shrink-0">
+        <div className="flex items-center gap-0.5 px-1 shrink-0">
           {showHistoryAction && onShowHistory && (
             <IconButton
               tooltip="回到提交历史列表"
@@ -257,7 +257,7 @@ export const EditorTabBar = React.memo(function EditorTabBar({
       {contextMenu && (
         <div
           ref={contextMenuRef}
-          className="fixed z-50 min-w-[175px] bg-[#252526] border border-[#454545] rounded-[4px] py-1 shadow-[0_6px_20px_rgba(0,0,0,0.6)] text-[12px] text-[#cccccc]"
+          className="fixed z-50 min-w-[180px] bg-[#272b31] border border-[#39414b] rounded-xl py-1.5 shadow-[0_16px_40px_rgba(0,0,0,0.55)] text-[12px] text-[#d4d9df]"
           style={{
             left: Math.min(contextMenu.x, window.innerWidth - 200),
             top: Math.min(contextMenu.y, window.innerHeight - 220),
@@ -265,7 +265,7 @@ export const EditorTabBar = React.memo(function EditorTabBar({
         >
           <button
             type="button"
-            className="flex items-center gap-2 w-full text-left px-3 py-1.5 bg-transparent border-none text-inherit cursor-pointer hover:bg-[#04395e] hover:text-white"
+            className="flex items-center gap-2 w-full text-left rounded-lg px-3 py-1.5 bg-transparent border-none text-inherit cursor-pointer hover:bg-[#38414b] hover:text-white"
             onClick={() => {
               onCloseTab(contextMenu.tab.id);
               setContextMenu(null);
@@ -276,7 +276,7 @@ export const EditorTabBar = React.memo(function EditorTabBar({
           </button>
           <button
             type="button"
-            className="flex items-center gap-2 w-full text-left px-3 py-1.5 bg-transparent border-none text-inherit cursor-pointer hover:bg-[#04395e] hover:text-white"
+            className="flex items-center gap-2 w-full text-left rounded-lg px-3 py-1.5 bg-transparent border-none text-inherit cursor-pointer hover:bg-[#38414b] hover:text-white"
             onClick={() => {
               onCloseOtherTabs?.(contextMenu.tab.id);
               setContextMenu(null);
@@ -287,7 +287,7 @@ export const EditorTabBar = React.memo(function EditorTabBar({
           {contextMenu.index < tabs.length - 1 && (
             <button
               type="button"
-              className="flex items-center gap-2 w-full text-left px-3 py-1.5 bg-transparent border-none text-inherit cursor-pointer hover:bg-[#04395e] hover:text-white"
+              className="flex items-center gap-2 w-full text-left rounded-lg px-3 py-1.5 bg-transparent border-none text-inherit cursor-pointer hover:bg-[#38414b] hover:text-white"
               onClick={() => {
                 onCloseTabsToRight?.(contextMenu.tab.id);
                 setContextMenu(null);
@@ -298,7 +298,7 @@ export const EditorTabBar = React.memo(function EditorTabBar({
           )}
           <button
             type="button"
-            className="flex items-center gap-2 w-full text-left px-3 py-1.5 bg-transparent border-none text-inherit cursor-pointer hover:bg-[#04395e] hover:text-white"
+            className="flex items-center gap-2 w-full text-left rounded-lg px-3 py-1.5 bg-transparent border-none text-inherit cursor-pointer hover:bg-[#38414b] hover:text-white"
             onClick={() => {
               onCloseAllTabs?.();
               setContextMenu(null);
@@ -307,13 +307,13 @@ export const EditorTabBar = React.memo(function EditorTabBar({
             <span>全部关闭</span>
           </button>
 
-          <div className="h-[1px] bg-[#3c3c3c] my-1" />
+          <div className="h-[1px] bg-[#39414b] my-1" />
 
           {contextMenu.tab.path && (
             <>
               <button
                 type="button"
-                className="flex items-center gap-2 w-full text-left px-3 py-1.5 bg-transparent border-none text-inherit cursor-pointer hover:bg-[#04395e] hover:text-white"
+                className="flex items-center gap-2 w-full text-left rounded-lg px-3 py-1.5 bg-transparent border-none text-inherit cursor-pointer hover:bg-[#38414b] hover:text-white"
                 onClick={() => {
                   onCopyPath?.(contextMenu.tab.path);
                   setContextMenu(null);
@@ -324,7 +324,7 @@ export const EditorTabBar = React.memo(function EditorTabBar({
               </button>
               {contextMenu.tab.kind !== "commit-preview" && <button
                 type="button"
-                className="flex items-center gap-2 w-full text-left px-3 py-1.5 bg-transparent border-none text-inherit cursor-pointer hover:bg-[#04395e] hover:text-white"
+                className="flex items-center gap-2 w-full text-left rounded-lg px-3 py-1.5 bg-transparent border-none text-inherit cursor-pointer hover:bg-[#38414b] hover:text-white"
                 onClick={() => {
                   onRevealInExplorer?.(contextMenu.tab.path);
                   setContextMenu(null);

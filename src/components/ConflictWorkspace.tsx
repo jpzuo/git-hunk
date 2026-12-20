@@ -30,8 +30,8 @@ interface Props {
   onSelectFile?: (path: string) => void;
   closeGuard?: { current: () => Promise<boolean> };
 }
-const action = "inline-flex shrink-0 items-center gap-1 rounded px-2 py-1 text-[11px] text-[#b9bdc5] hover:bg-[#393b40] disabled:opacity-35 disabled:cursor-default";
-const primary = "rounded bg-[#365880] px-3 py-1.5 text-[12px] text-white hover:bg-[#416b9e] disabled:opacity-40";
+const action = "inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-[11px] text-[#b9bdc5] transition-colors hover:bg-[#2d3239] hover:text-[#f4f6f8] disabled:opacity-35 disabled:cursor-default";
+const primary = "rounded-lg bg-[#3f8f68] px-3 py-1.5 text-[12px] text-white hover:bg-[#357a59] disabled:opacity-40";
 
 /** File selection belongs to Source Control. This area only hosts the merge editor. */
 export function ConflictWorkspace(props: Props) {
@@ -47,12 +47,12 @@ export function ConflictWorkspace(props: Props) {
     catch (error) { setContinueError(String(error)); }
     finally { setContinuing(false); }
   };
-  return <section role="region" aria-label="解决合并冲突" className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-[#1e1f22]">
-    {props.loading ? <div className="flex flex-1 items-center justify-center text-[13px] text-[#9da0a8]">正在读取冲突文件…</div>
+  return <section role="region" aria-label="解决合并冲突" className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-[#1e2226]">
+    {props.loading ? <div className="flex flex-1 items-center justify-center text-[13px] text-[#99a2ad]">正在读取冲突文件…</div>
       : props.error ? <div role="alert" className="p-4 text-[13px] text-[#f48771]">{props.error}<button className={action} onClick={() => void props.onReload()}>重新加载</button></div>
       : selected ? <MergeFile key={(props.workspace ?? "") + selected.path + selected.version_token + selected.worktree_token + reload}
         {...props} file={selected} onReload={async () => { await props.onReload(); setReload(value => value + 1); }} />
-      : <div className="flex flex-1 flex-col items-center justify-center gap-3 text-[13px] text-[#9da0a8]">
+      : <div className="flex flex-1 flex-col items-center justify-center gap-3 text-[13px] text-[#99a2ad]">
         <span>没有未解决的冲突文件</span>
         {continueError && <span role="alert" className="text-[#f48771]">{continueError}</span>}
         <div className="flex gap-2">{props.operation && props.onContinue && <button className={primary} disabled={continuing} onClick={() => void continueOperation()}>{continuing ? "正在继续…" : "继续 " + props.operation}</button>}<button className={action} disabled={continuing} onClick={props.onClose}>关闭</button></div>
@@ -267,7 +267,7 @@ function MergeFile({ file, workspace = "", files, onApply, onReload, onClose, on
     return false;
   };
   const pane = (side: MergeSide, title: string, value: string) => <section className="flex min-h-0 min-w-0 flex-col">
-    <div className="flex h-[26px] shrink-0 items-center gap-1.5 border-b border-[#393b40] bg-[#25262a] px-3 text-[11px] text-[#a8abb3]" title={side === "result" && !showBase ? "可编辑合并结果" : "只读版本"}>
+    <div className="flex h-[26px] shrink-0 items-center gap-1.5 bg-[#292e34] px-3 text-[11px] text-[#a8abb3]" title={side === "result" && !showBase ? "可编辑合并结果" : "只读版本"}>
       {(side !== "result" || showBase) && <LockKeyhole size={11} className="shrink-0 text-[#6f737a]" aria-hidden="true" />}
       {title}
     </div>
@@ -277,14 +277,14 @@ function MergeFile({ file, workspace = "", files, onApply, onReload, onClose, on
       onChange={(text, edits?: MergeTextEdit[]) => { activeSide.current = "result"; commit(editMergeSession(sessionRef.current, text, edits ?? []), true, true); }} /></div>
   </section>;
   return <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-merge-history={historyVersion}>
-    <header role="toolbar" aria-label="合并工具栏" className="relative z-20 flex h-8 min-w-0 shrink-0 items-center gap-1 border-b border-[#393b40] bg-[#25262a] px-2">
-      <span title={file.path} className="min-w-0 flex-1 truncate px-1 font-mono text-[12px] text-[#dfe1e5]">{file.path}</span>
+    <header role="toolbar" aria-label="合并工具栏" className="relative z-20 flex h-8 min-w-0 shrink-0 items-center gap-1 bg-[#292e34] px-2">
+      <span title={file.path} className="min-w-0 flex-1 truncate px-1 font-mono text-[12px] text-[#e5e9ee]">{file.path}</span>
       {!file.binary && <>
         <button className={action} title="撤销 (Ctrl+Z)" aria-label="撤销合并编辑" disabled={busy || showBase || !undoStack.current.length} onClick={undo}><Undo2 size={14} /></button>
         <button className={action} title="重做 (Ctrl+Shift+Z)" aria-label="重做合并编辑" disabled={busy || showBase || !redoStack.current.length} onClick={redo}><Redo2 size={14} /></button>
         <CodeWrapButton />
         {simple.length > 0 && <button className={action} title="应用全部非冲突更改" aria-label="应用全部非冲突更改" disabled={busy || showBase} onClick={() => applySimple()}><CheckCheck size={14} /></button>}
-        <span className="mx-1 h-3 border-l border-[#45474c]" />
+        <span className="mx-1 h-3 border-l border-white/10" />
         <button className={action} title="上一个未处理块 (Shift+F7)" aria-label="上一个未处理块" disabled={busy || showBase || !(onlyConflicts ? conflicts : pending).length} onClick={() => navigate(-1)}><ArrowUp size={14} /></button>
         <button className={action} title="下一个未处理块 (F7)" aria-label="下一个未处理块" disabled={busy || showBase || !(onlyConflicts ? conflicts : pending).length} onClick={() => navigate(1)}><ArrowDown size={14} /></button>
       </>}
@@ -292,7 +292,7 @@ function MergeFile({ file, workspace = "", files, onApply, onReload, onClose, on
         if (event.key === "Escape") { event.preventDefault(); event.currentTarget.open = false; event.currentTarget.querySelector("summary")?.focus(); }
       }} onBlur={event => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget as Node)) event.currentTarget.open = false; }}>
         <summary aria-label="更多合并操作" title="更多合并操作" className={action + " list-none cursor-pointer [&::-webkit-details-marker]:hidden"}><MoreHorizontal size={15} /></summary>
-        <div role="menu" aria-label="更多合并操作" className="absolute right-0 top-full z-50 mt-1 w-52 rounded border border-[#45474c] bg-[#2b2d30] p-1 text-[12px] text-[#dfe1e5] shadow-xl" onClick={event => {
+        <div role="menu" aria-label="更多合并操作" className="absolute right-0 top-full z-50 mt-1 w-52 rounded-xl border border-white/10 bg-[#272b31] p-1 text-[12px] text-[#e5e9ee] shadow-[0_12px_32px_rgba(0,0,0,0.55)]" onClick={event => {
           const target = (event.target as HTMLElement).closest("button");
           if (target && !target.disabled && moreMenu.current) moreMenu.current.open = false;
         }}>
@@ -300,30 +300,30 @@ function MergeFile({ file, workspace = "", files, onApply, onReload, onClose, on
             <button role="menuitem" className={action + " w-full text-left"} disabled={busy || showBase || !simple.some(change => change.oursChanged)} onClick={() => applySimple("ours")}>应用左侧非冲突更改</button>
             <button role="menuitem" className={action + " w-full text-left"} disabled={busy || showBase || !simple.some(change => change.theirsChanged)} onClick={() => applySimple("theirs")}>应用右侧非冲突更改</button>
             <button role="menuitem" className={action + " w-full text-left"} disabled={busy || file.base_content === null} onClick={() => setShowBase(value => !value)}>{showBase ? "返回合并结果" : "查看基准版本"}</button>
-            <label className="flex items-center gap-2 rounded px-2 py-1 text-[11px] text-[#b9bdc5]"><input type="checkbox" checked={onlyConflicts} onChange={event => setOnlyConflicts(event.target.checked)} />仅定位冲突</label>
-            <div className="my-1 border-t border-[#45474c]" />
+            <label className="flex items-center gap-2 rounded-lg px-2 py-1 text-[11px] text-[#b9bdc5]"><input type="checkbox" className="accent-[#3f8f68]" checked={onlyConflicts} onChange={event => setOnlyConflicts(event.target.checked)} />仅定位冲突</label>
+            <div className="my-1 border-t border-white/5" />
             <button role="menuitem" className={action + " w-full text-left"} disabled={busy || showBase} onClick={() => acceptFile("ours")}>使用整个本地版本</button>
             <button role="menuitem" className={action + " w-full text-left"} disabled={busy || showBase} onClick={() => acceptFile("theirs")}>使用整个传入版本</button>
-            <div className="my-1 border-t border-[#45474c]" />
+            <div className="my-1 border-t border-white/5" />
           </>}
           <button role="menuitem" className={action + " w-full text-left"} disabled={busy} onClick={() => void reload()}>重新读取磁盘</button>
           <button role="menuitem" className={action + " w-full text-left"} disabled={busy} onClick={() => void canClose().then(allowed => { if (allowed) onClose(); })}>关闭合并编辑器</button>
         </div>
       </details>
     </header>
-    {file.binary ? <div className="flex flex-1 flex-col items-center justify-center gap-3 text-[13px] text-[#9da0a8]">
+    {file.binary ? <div className="flex flex-1 flex-col items-center justify-center gap-3 text-[13px] text-[#9ba4af]">
       <span>二进制文件：选择保留的版本</span><div className="flex gap-2"><button className={primary} disabled={busy} onClick={() => void apply("ours")}>接受本地版本</button><button className={primary} disabled={busy} onClick={() => void apply("theirs")}>接受传入版本</button></div>
     </div> : <>
       <div className="flex min-h-0 flex-1">
       <div className="grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)_36px_minmax(0,1fr)_36px_minmax(0,1fr)]">
         {pane("ours", "本地版本", file.ours_content ?? "")}
-        <div className="flex min-h-0 flex-col"><div className="h-[26px] shrink-0 border-b border-[#393b40] bg-[#25262a]" /><MergeConnector fragments={fragments} layout={layout} metrics={metrics} side="ours" locked={busy || showBase} onChoose={choose} /></div>
+        <div className="flex min-h-0 flex-col"><div className="h-[26px] shrink-0 bg-[#292e34]" /><MergeConnector fragments={fragments} layout={layout} metrics={metrics} side="ours" locked={busy || showBase} onChoose={choose} /></div>
         {pane("result", showBase ? "共同基准版本" : "合并结果", resultText)}
-        <div className="flex min-h-0 flex-col"><div className="h-[26px] shrink-0 border-b border-[#393b40] bg-[#25262a]" /><MergeConnector fragments={fragments} layout={layout} metrics={metrics} side="theirs" locked={busy || showBase} onChoose={choose} /></div>
+        <div className="flex min-h-0 flex-col"><div className="h-[26px] shrink-0 bg-[#292e34]" /><MergeConnector fragments={fragments} layout={layout} metrics={metrics} side="theirs" locked={busy || showBase} onChoose={choose} /></div>
         {pane("theirs", "传入版本", file.theirs_content ?? "")}
       </div>
       <div className="grid w-[14px] shrink-0 grid-rows-[26px_minmax(0,1fr)]">
-        <div className="h-[26px] shrink-0 border-b border-l border-[#393b40] bg-[#25262a]"
+        <div className="h-[26px] shrink-0 bg-[#292e34]"
           title="蓝色：本地版本 · 绿色：合并结果 · 紫色：传入版本" />
         <DiffMinimap layers={minimapLayers} viewport={metrics.result?.minimapViewport ?? { from: 0, to: 1 }}
           label="合并冲突概览尺"
@@ -340,18 +340,18 @@ function MergeFile({ file, workspace = "", files, onApply, onReload, onClose, on
       </div>
       </div>
     </>}
-    {error && <div role="alert" className="shrink-0 whitespace-pre-wrap border-t border-[#393b40] px-3 py-2 text-[12px] text-[#f48771]">{error}</div>}
-    <footer className="flex h-10 min-w-0 shrink-0 items-center gap-2 border-t border-[#393b40] px-3 py-1.5 text-[11px] text-[#9da0a8]">
+    {error && <div role="alert" className="shrink-0 whitespace-pre-wrap bg-[#17191d] px-3 py-2 text-[12px] text-[#f48771]">{error}</div>}
+    <footer className="flex h-10 min-w-0 shrink-0 items-center gap-2 bg-[#17191d] px-3 py-1.5 text-[11px] text-[#99a2ad]">
       <span className="mr-auto min-w-0 truncate">{conflicts.length ? conflicts.length + " 个冲突未解决" : "所有冲突已解决"}{simple.length ? " · " + simple.length + " 个非冲突更改待处理" : ""}{!persistent && " · 草稿仅保存在内存"}</span>
-      <label className="flex items-center gap-1 whitespace-nowrap"><input type="checkbox" checked={autoStage} disabled={busy} onChange={event => { const next = event.target.checked; setAutoStage(next); try { localStorage.setItem("git-hunk.merge.auto-stage", String(next)); } catch { /* Keep the preference in memory. */ } }} />应用后暂存</label>
+      <label className="flex items-center gap-1 whitespace-nowrap"><input type="checkbox" className="accent-[#3f8f68]" checked={autoStage} disabled={busy} onChange={event => { const next = event.target.checked; setAutoStage(next); try { localStorage.setItem("git-hunk.merge.auto-stage", String(next)); } catch { /* Keep the preference in memory. */ } }} />应用后暂存</label>
       {!file.binary && <>
         <button className={action} disabled={busy || pending.length > 0 || containsConflictMarker(session.text)} onClick={() => void apply(undefined, true)}>保存并关闭</button>
         <button className={primary} disabled={busy || pending.length > 0 || containsConflictMarker(session.text)} onClick={() => void apply()}>{busy ? "应用中…" : "应用更改"}</button>
       </>}
     </footer>
-    {olderDraft && <div className="shrink-0 border-t border-[#393b40] px-3 py-2 text-[11px] text-[#d7ba7d]">磁盘内容已变化，发现旧版本草稿。<button className={action} disabled={busy} onClick={() => { commit(restoreMergeSession(model, olderDraft, null), olderDraft.exists); setOlderDraft(null); }}>恢复旧草稿</button><button className={action} onClick={() => setOlderDraft(null)}>忽略</button></div>}
-    {menu && <div role="menu" className="fixed z-[90] min-w-40 rounded border border-[#45474c] bg-[#2b2d30] py-1 text-[12px] text-[#dfe1e5] shadow-xl" style={{ left: Math.min(menu.x, window.innerWidth - 190), top: Math.min(menu.y, window.innerHeight - 190) }}>
-      {([ ["ours", "使用左侧解决"], ["theirs", "使用右侧解决"], ["both", "接受双方"], ["base", "保留基准内容"], ["manual", "标记此块已解决"], ["pending", "撤销此块的解决"] ] as const).map(([choice, title]) => <button key={choice} role="menuitem" className="block w-full px-3 py-1.5 text-left hover:bg-[#2e436e]" onClick={() => choose(menu.index, choice)}>{title}</button>)}
+    {olderDraft && <div className="shrink-0 bg-[#17191d] px-3 py-2 text-[11px] text-[#d7ba7d]">磁盘内容已变化，发现旧版本草稿。<button className={action} disabled={busy} onClick={() => { commit(restoreMergeSession(model, olderDraft, null), olderDraft.exists); setOlderDraft(null); }}>恢复旧草稿</button><button className={action} onClick={() => setOlderDraft(null)}>忽略</button></div>}
+    {menu && <div role="menu" className="fixed z-[90] min-w-40 rounded-xl border border-white/10 bg-[#272b31] py-1 text-[12px] text-[#e5e9ee] shadow-[0_12px_32px_rgba(0,0,0,0.55)]" style={{ left: Math.min(menu.x, window.innerWidth - 190), top: Math.min(menu.y, window.innerHeight - 190) }}>
+      {([ ["ours", "使用左侧解决"], ["theirs", "使用右侧解决"], ["both", "接受双方"], ["base", "保留基准内容"], ["manual", "标记此块已解决"], ["pending", "撤销此块的解决"] ] as const).map(([choice, title]) => <button key={choice} role="menuitem" className="block w-full px-3 py-1.5 text-left hover:bg-[#2d3239]" onClick={() => choose(menu.index, choice)}>{title}</button>)}
     </div>}
   </div>;
 }

@@ -38,16 +38,16 @@ interface Props {
 }
 
 const ECOSYSTEM_BADGE: Record<string, { label: string; cls: string }> = {
-  node: { label: "JS/TS", cls: "border-[#3178c6]/40 bg-[#3178c6]/15 text-[#75beff]" },
-  rust: { label: "Rust", cls: "border-[#ce9178]/40 bg-[#ce9178]/15 text-[#e2c08d]" },
-  python: { label: "Python", cls: "border-[#73c991]/40 bg-[#73c991]/15 text-[#73c991]" },
-  go: { label: "Go", cls: "border-[#4ec9b0]/40 bg-[#4ec9b0]/15 text-[#4ec9b0]" },
-  java: { label: "Java", cls: "border-[#e2c08d]/40 bg-[#e2c08d]/15 text-[#e2c08d]" },
-  dotnet: { label: ".NET", cls: "border-[#c586c0]/40 bg-[#c586c0]/15 text-[#c586c0]" },
-  php: { label: "PHP", cls: "border-[#c586c0]/40 bg-[#c586c0]/15 text-[#c586c0]" },
-  make: { label: "Task", cls: "border-[#868686]/40 bg-[#333333] text-[#cccccc]" },
-  vscode: { label: "Tasks", cls: "border-[#0078d4]/40 bg-[#04395e] text-[#75beff]" },
-  docker: { label: "Docker", cls: "border-[#3794ff]/40 bg-[#3794ff]/15 text-[#75beff]" },
+  node: { label: "JS/TS", cls: "bg-[#3178c6]/15 text-[#8ab4e8]" },
+  rust: { label: "Rust", cls: "bg-[#ce9178]/15 text-[#e2c08d]" },
+  python: { label: "Python", cls: "bg-[#73c991]/15 text-[#73c991]" },
+  go: { label: "Go", cls: "bg-[#4ec9b0]/15 text-[#4ec9b0]" },
+  java: { label: "Java", cls: "bg-[#e2c08d]/15 text-[#e2c08d]" },
+  dotnet: { label: ".NET", cls: "bg-[#c586c0]/15 text-[#c586c0]" },
+  php: { label: "PHP", cls: "bg-[#c586c0]/15 text-[#c586c0]" },
+  make: { label: "Task", cls: "bg-[#313840] text-[#d4d9df]" },
+  vscode: { label: "Tasks", cls: "bg-[#3a424c] text-[#d4d9df]" },
+  docker: { label: "Docker", cls: "bg-[#3794ff]/15 text-[#8ab4e8]" },
 };
 
 export const ScriptsPanel = React.memo(function ScriptsPanel({
@@ -121,20 +121,20 @@ export const ScriptsPanel = React.memo(function ScriptsPanel({
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-[#181818]">
+    <div className="flex h-full min-h-0 flex-col bg-[#17191d]">
       {/* 头部标题 + 纯图标工具栏 */}
       <div className="flex min-h-[35px] shrink-0 items-center justify-between px-3 py-2">
         <div className="flex items-center gap-2 overflow-hidden">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-[#cccccc]">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-[#d4d9df]">
             项目脚本
           </span>
           {totalScripts > 0 && (
-            <span className="rounded-full bg-[#252526] border border-[#3c3c3c] px-1.5 py-px text-[10px] tabular-nums text-[#9d9d9d]">
+            <span className="rounded-full bg-[#272b31] px-1.5 py-px text-[10px] tabular-nums text-[#99a2ad]">
               {totalScripts}
             </span>
           )}
           {runningCount > 0 && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-[#73c991]/15 border border-[#73c991]/40 px-1.5 py-px text-[10px] font-medium tabular-nums text-[#73c991]">
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#73c991]/15 px-1.5 py-px text-[10px] font-medium tabular-nums text-[#73c991]">
               <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#73c991]" />
               {runningCount}
             </span>
@@ -164,9 +164,9 @@ export const ScriptsPanel = React.memo(function ScriptsPanel({
       </div>
 
       {/* 过滤框 */}
-      <div className="shrink-0 bg-[#181818] px-2.5 py-1.5">
-        <div className="relative flex h-[26px] items-center rounded-[2px] border border-[#3c3c3c] bg-[#313131] px-2 focus-within:border-[#0078d4]">
-          <Search size={12} className="shrink-0 text-[#868686]" />
+      <div className="shrink-0 bg-[#17191d] px-2.5 py-1.5">
+        <div className="relative flex h-[26px] items-center rounded-lg bg-[#2b3037] px-2 focus-within:ring-1 focus-within:ring-[#3f8f68]/70">
+          <Search size={12} className="shrink-0 text-[#7f8995]" />
           <input
             type="text"
             value={filterText}
@@ -178,13 +178,13 @@ export const ScriptsPanel = React.memo(function ScriptsPanel({
               }
             }}
             placeholder="筛选脚本名、命令或语言…"
-            className="ml-1.5 w-full border-none bg-transparent text-[12px] text-[#cccccc] placeholder-[#868686] outline-none"
+            className="ml-1.5 w-full border-none bg-transparent text-[12px] text-[#d4d9df] placeholder-[#7f8995] outline-none"
           />
           {filterText && (
             <button
               type="button"
               title="清除筛选"
-              className="flex cursor-pointer items-center justify-center border-none bg-transparent p-0.5 text-[#9d9d9d] hover:text-white"
+              className="flex cursor-pointer items-center justify-center rounded-lg border-none bg-transparent p-0.5 text-[#99a2ad] hover:bg-white/10 hover:text-white"
               onClick={() => setFilterText("")}
             >
               <X size={12} />
@@ -196,15 +196,15 @@ export const ScriptsPanel = React.memo(function ScriptsPanel({
       {/* 脚本分组列表 */}
       <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
         {!workdir ? (
-          <div className="px-4 py-9 text-center text-[12px] text-[#868686]">
+          <div className="px-4 py-9 text-center text-[12px] text-[#7f8995]">
             请先打开一个工作区
           </div>
         ) : loading && groups.length === 0 ? (
-          <div className="px-4 py-9 text-center text-[12px] text-[#868686]">
+          <div className="px-4 py-9 text-center text-[12px] text-[#7f8995]">
             正在解析项目可执行脚本…
           </div>
         ) : filteredGroups.length === 0 ? (
-          <div className="px-4 py-9 text-center text-[12px] leading-relaxed text-[#868686]">
+          <div className="px-4 py-9 text-center text-[12px] leading-relaxed text-[#7f8995]">
             {groups.length === 0
               ? "未在当前项目发现常见脚本配置（支持 package.json、Cargo.toml、pyproject.toml、go.mod、Makefile 等）"
               : `未找到匹配 "${filterText.trim()}" 的脚本`}
@@ -219,7 +219,7 @@ export const ScriptsPanel = React.memo(function ScriptsPanel({
                 <div key={group.key} className="select-none">
                   {/* 分组头 */}
                   <div
-                    className="group flex h-[28px] cursor-pointer items-center gap-1.5 px-2 text-[11.5px] text-[#cccccc] hover:bg-[#2a2d2e]"
+                    className="group mx-1.5 flex h-[28px] cursor-pointer items-center gap-1.5 rounded-lg px-1.5 text-[11.5px] text-[#d4d9df] hover:bg-[#2d3239]"
                     title={`${group.source_label}\n目录: ${group.cwd}`}
                     onClick={() => {
                       setCollapsedGroups((prev) => {
@@ -230,15 +230,15 @@ export const ScriptsPanel = React.memo(function ScriptsPanel({
                       });
                     }}
                   >
-                    <span className="flex h-4 w-4 shrink-0 items-center justify-center text-[#9d9d9d]">
+                    <span className="flex h-4 w-4 shrink-0 items-center justify-center text-[#99a2ad]">
                       {isCollapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
                     </span>
                     <span
-                      className={`shrink-0 rounded-[3px] border px-1 py-[1px] text-[9.5px] font-semibold leading-none ${badge.cls}`}
+                      className={`shrink-0 rounded-full px-1.5 py-[1px] text-[9.5px] font-semibold leading-none ${badge.cls}`}
                     >
                       {group.package_manager?.toUpperCase() || badge.label}
                     </span>
-                    <span className="min-w-0 flex-1 truncate font-medium text-[#cccccc]">
+                    <span className="min-w-0 flex-1 truncate font-medium text-[#d4d9df]">
                       {group.source_label}
                     </span>
 
@@ -253,7 +253,7 @@ export const ScriptsPanel = React.memo(function ScriptsPanel({
                         }}
                       />
                     </div>
-                    <span className="shrink-0 rounded-full bg-[#252526] px-1.5 py-px text-[10px] tabular-nums text-[#868686]">
+                    <span className="shrink-0 rounded-full bg-[#272b31] px-1.5 py-px text-[10px] tabular-nums text-[#7f8995]">
                       {group.scripts.length}
                     </span>
                   </div>
@@ -268,10 +268,10 @@ export const ScriptsPanel = React.memo(function ScriptsPanel({
                         return (
                           <div
                             key={script.id}
-                            className={`group flex min-h-[34px] cursor-pointer items-center gap-2 py-1 pl-6 pr-2 transition-colors ${
+                            className={`group mx-1.5 flex min-h-[34px] cursor-pointer items-center gap-2 rounded-lg py-1 pl-6 pr-2 transition-colors ${
                               isSelected
-                                ? "bg-[#04395e] text-white"
-                                : "text-[#cccccc] hover:bg-[#2a2d2e]"
+                                ? "bg-[#3a424c] text-[#f4f6f8]"
+                                : "text-[#d4d9df] hover:bg-[#2d3239]"
                             }`}
                             title={`${script.display_command}${script.detail ? `\n${script.detail}` : ""}\n工作目录: ${script.cwd}`}
                             onClick={() => {
@@ -290,7 +290,7 @@ export const ScriptsPanel = React.memo(function ScriptsPanel({
                                   title="正在运行"
                                 />
                               ) : (
-                                <span className="h-1.5 w-1.5 rounded-full bg-[#505050] group-hover:bg-[#868686]" />
+                                <span className="h-1.5 w-1.5 rounded-full bg-[#4c5560] group-hover:bg-[#7f8995]" />
                               )}
                             </span>
 
@@ -301,10 +301,10 @@ export const ScriptsPanel = React.memo(function ScriptsPanel({
                                 </span>
                                 {script.is_long_running && (
                                   <span
-                                    className={`shrink-0 rounded-[2px] border px-1 py-0 text-[9px] leading-[13px] ${
+                                    className={`shrink-0 rounded-full px-1.5 py-0 text-[9px] leading-[13px] ${
                                       isSelected
-                                        ? "border-white/30 bg-white/15 text-white"
-                                        : "border-[#3c3c3c] bg-[#252526] text-[#9d9d9d]"
+                                        ? "bg-white/10 text-white/85"
+                                        : "bg-white/5 text-[#99a2ad]"
                                     }`}
                                   >
                                     服务
@@ -313,7 +313,7 @@ export const ScriptsPanel = React.memo(function ScriptsPanel({
                               </div>
                               <div
                                 className={`truncate font-mono text-[10.5px] ${
-                                  isSelected ? "text-white/75" : "text-[#868686]"
+                                  isSelected ? "text-[#f4f6f8]/70" : "text-[#7f8995]"
                                 }`}
                               >
                                 {script.detail || script.display_command}
