@@ -2,13 +2,13 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AiCommitAssistant } from "../../components/AiCommitAssistant";
-import type { AiPlanResult, AiProfileView, AiSettingsView } from "../types";
+import { ConventionalCommitForm } from "../../components/ConventionalCommitForm";
+import type { AiGenerationEvent, AiGenerationResult, AiProfileView, AiSettingsView } from "../types";
 
 const mocks = vi.hoisted(() => ({ api: null as Record<string, ReturnType<typeof vi.fn>> | null }));
 vi.mock("../api", () => ({
   aiApi: () => mocks.api,
-  errorMessage: (error: unknown) => error instanceof Error ? error.message : String(error),
+  errorMessage: (error: unknown) => (error instanceof Error ? error.message : String(error)),
 }));
 
 const profile: AiProfileView = {
@@ -21,41 +21,86 @@ const profile: AiProfileView = {
   hasApiKey: false,
   keyStorage: "none",
 };
-const settings: AiSettingsView = { profiles: [profile], activeProfileId: "p1", rules: "使用中文", defaultRules: "默认规则" };
-const result: AiPlanResult = {
+const configured: AiSettingsView = { profiles: [profile], activeProfileId: "p1", rules: "使用中文", defaultRules: "默认规则" };
+const generated: AiGenerationResult = {
   fingerprint: "fp-1",
-  units: [{ id: 1, path: "src/a.ts" }],
-  commits: [{ unitIds: [1], type: "fix", scope: "ai", subject: "修复提交助手", body: "调整状态处理。", breaking: "" }],
+  draft: {
+    type: "fix",
+    scope: "ai",
+    subject: "修复提交信息生成",
+    body: "只在核对暂存区后回填一条消息。",
+    breaking: "旧的生成命令不再兼容。",
+  },
 };
 
 let host: HTMLDivElement;
 let root: Root;
+let releaseGeneration: ((value: AiGenerationResult) => void) | null;
+let emitProgress: ((event: AiGenerationEvent) => void) | null;
+
 const flush = async (rounds = 8) => {
   for (let i = 0; i < rounds; i++) await act(async () => { await Promise.resolve(); });
 };
+
+function makeApi() {
+  return {
+    getAiSettings: vi.fn(async () => configured),
+    saveAiProfile: vi.fn(async () => configured),
+    deleteAiProfile: vi.fn(async () => configured),
+    selectAiProfile: vi.fn(async () => configured),
+    saveAiRules: vi.fn(async () => configured),
+    generateAiCommit: vi.fn((_request: unknown, onEvent: (event: AiGenerationEvent) => void) => new Promise<AiGenerationResult>((resolve) => {
+      releaseGeneration = resolve;
+      emitProgress = onEvent;
+    })),
+    cancelAiGeneration: vi.fn(async () => {}),
+    verifyAiStaged: vi.fn(async () => true),
+  };
+}
+
+function setControlValue(element: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement, value: string) {
+  const prototype = element instanceof HTMLTextAreaElement
+    ? HTMLTextAreaElement.prototype
+    : element instanceof HTMLSelectElement
+      ? HTMLSelectElement.prototype
+      : HTMLInputElement.prototype;
+  Object.getOwnPropertyDescriptor(prototype, "value")!.set!.call(element, value);
+  element.dispatchEvent(new Event(element instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }));
+}
+
+const field = (placeholderPart: string) => host.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[placeholder*="${placeholderPart}"]`)!;
+const aiButton = () => host.querySelector<HTMLButtonElement>('button[aria-label="AI 生成提交信息"]')!;
+const buttons = () => [...host.querySelectorAll<HTMLButtonElement>("button")];
+const buttonByText = (text: string) => buttons().find((button) => button.textContent?.includes(text));
+const statusText = () => host.querySelector('[role="status"]')?.textContent ?? "";
+
+async function renderForm(overrides: Record<string, unknown> = {}) {
+  const props = {
+    noVerify: false,
+    onNoVerifyChange: vi.fn(),
+    initialMessage: "",
+    onMessageChange: vi.fn(),
+    branch: "main",
+    stagedCount: 1,
+    hasConflicts: false,
+    aiContext: { workspace: "/repo" },
+    onCommit: vi.fn(),
+    onCommitAndPush: vi.fn(),
+    ...overrides,
+  };
+  await act(async () => { root.render(<ConventionalCommitForm {...props} />); });
+  await flush();
+  return props;
+}
 
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  mocks.api = {
-    getAiSettings: vi.fn(async () => settings),
-    saveAiProfile: vi.fn(),
-    deleteAiProfile: vi.fn(),
-    selectAiProfile: vi.fn(),
-    saveAiRules: vi.fn(),
-    generateAiPlan: vi.fn(async (_request, onEvent) => {
-      onEvent({ name: "progress", phase: "collecting", message: "正在读取改动…" });
-      onEvent({ name: "commit_started", index: 0, total: 1 });
-      onEvent({ name: "delta", index: 0, text: "fix(ai): 修复提交助手" });
-      onEvent({ name: "commit_ready", index: 0, total: 1 });
-      return result;
-    }),
-    cancelAiPlan: vi.fn(async () => {}),
-    verifyAiContext: vi.fn(async () => true),
-    commitPlan: vi.fn(),
-  };
+  releaseGeneration = null;
+  emitProgress = null;
+  mocks.api = makeApi();
 });
 afterEach(async () => {
   await act(async () => root.unmount());
@@ -63,134 +108,166 @@ afterEach(async () => {
   vi.clearAllMocks();
 });
 
-describe("AiCommitAssistant", () => {
-  it("打开后自动生成，预览后核对上下文并填入，不改写其它内容", async () => {
-    const apply = vi.fn();
-    const context = { workspace: "/repo", scope: "staged" as const, amend: false };
-    await act(async () => {
-      root.render(
-        <AiCommitAssistant
-          context={context}
-          stagedCount={1}
-          hasConflicts={false}
-          allowedTypes={["fix", "feat"]}
-          currentFields={{ type: "feat", scope: "", subject: "", body: "", breaking: "" }}
-          touched={new Set()}
-          onApplyDraft={apply}
-        />,
-      );
-    });
-    const button = host.querySelector<HTMLButtonElement>('button[aria-label="AI 提交助手"]')!;
-    expect(button.textContent).not.toContain("AI");
-    expect(button.querySelector("svg")).toBeTruthy();
-    await act(async () => button.click());
-    await flush();
+describe("提交区 AI 生成", () => {
+  it("一次点击只发起一次生成，核对指纹后直接回填，不自动提交或改写 ISSUE", async () => {
+    const api = mocks.api!;
+    const props = await renderForm({ initialMessage: "feat: 已有手写消息" });
+    await act(async () => buttonByText("更多")!.click());
+    const issue = field("关闭的 ISSUE");
+    await act(async () => setControlValue(issue, "#42"));
 
-    const generate = mocks.api!.generateAiPlan;
-    expect(generate).toHaveBeenCalledTimes(1);
-    expect(generate.mock.calls[0][0]).toMatchObject({
-      workspace: "/repo", scope: "staged", amend: false, singleOnly: false, allowedTypes: ["fix", "feat"], profileId: "p1",
-    });
-    expect(document.body.textContent).toContain("生成完成");
-    expect(document.body.textContent).toContain("fix(ai): 修复提交助手");
+    await act(async () => aiButton().click());
+    await flush(4);
 
-    const applyButton = [...document.body.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent?.includes("填入表单"));
-    expect(applyButton).toBeTruthy();
-    await act(async () => applyButton!.click());
-    await flush();
-
-    expect(mocks.api!.verifyAiContext).toHaveBeenCalledWith({ workspace: "/repo", scope: "staged", amend: false, fingerprint: "fp-1" });
-    expect(apply).toHaveBeenCalledTimes(1);
-    expect(apply.mock.calls[0][0]).toMatchObject({ type: "fix", scope: "ai", subject: "修复提交助手", body: "调整状态处理。", breaking: "" });
-  });
-
-  it("停止会取消请求并丢弃草稿，不调用填入", async () => {
-    let rejectPlan: (reason?: unknown) => void = () => {};
-    mocks.api!.generateAiPlan = vi.fn((_request, onEvent) => new Promise((_resolve, reject) => {
-      rejectPlan = reject;
-      onEvent({ name: "commit_started", index: 0, total: 1 });
-      onEvent({ name: "delta", index: 0, text: "未完成" });
-    }));
-    const apply = vi.fn();
-    await act(async () => {
-      root.render(
-        <AiCommitAssistant
-          context={{ workspace: "/repo", scope: "staged", amend: false }}
-          stagedCount={1}
-          hasConflicts={false}
-          allowedTypes={["feat"]}
-          currentFields={{ type: "feat", scope: "", subject: "", body: "", breaking: "" }}
-          touched={new Set()}
-          onApplyDraft={apply}
-        />,
-      );
-    });
-    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="AI 提交助手"]')!.click());
-    await flush();
-    expect(document.body.textContent).toContain("未完成");
-    const stop = [...document.body.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent?.trim() === "停止");
-    await act(async () => stop!.click());
-    await flush();
-    expect(mocks.api!.cancelAiPlan).toHaveBeenCalledTimes(1);
-    await act(async () => rejectPlan(new Error("取消")));
-    await flush();
-    expect(apply).not.toHaveBeenCalled();
-    expect(document.body.textContent).toContain("草稿已丢弃");
-    expect(document.body.textContent).not.toContain("未完成");
-  });
-
-  it("多提交计划先审阅，执行时逐条反馈进度，完成后才回调并关闭", async () => {
-    const multi: AiPlanResult = {
-      fingerprint: "fp-multi",
-      units: [{ id: 1, path: "src/a.ts" }, { id: 2, path: "src/b.ts" }],
-      commits: [
-        { unitIds: [1], type: "feat", scope: "ai", subject: "第一步", body: "", breaking: "" },
-        { unitIds: [2], type: "test", scope: "ai", subject: "补充测试", body: "覆盖拆分流程。", breaking: "" },
-      ],
-    };
-    mocks.api!.generateAiPlan = vi.fn(async () => multi);
-    mocks.api!.commitPlan = vi.fn(async (_args, onEvent) => {
-      onEvent({ name: "phase", phase: "committing", message: "正在提交…", completed: 0, total: 2 });
-      onEvent({ name: "commit_started", index: 0, total: 2, message: "feat(ai): 第一步" });
-      onEvent({ name: "commit_done", index: 0, total: 2, oid: "a".repeat(40), summary: "feat(ai): 第一步" });
-      onEvent({ name: "commit_started", index: 1, total: 2, message: "test(ai): 补充测试" });
-      onEvent({ name: "commit_done", index: 1, total: 2, oid: "b".repeat(40), summary: "test(ai): 补充测试" });
-      return { oids: ["a".repeat(40), "b".repeat(40)] };
-    });
-    const committed = vi.fn(async () => {});
-    await act(async () => {
-      root.render(
-        <AiCommitAssistant
-          context={{ workspace: "/repo", scope: "staged", amend: false, onPlanCommitted: committed }}
-          stagedCount={2}
-          hasConflicts={false}
-          allowedTypes={["feat", "test"]}
-          noVerify
-          currentFields={{ type: "feat", scope: "", subject: "", body: "", breaking: "" }}
-          touched={new Set()}
-          onApplyDraft={() => {}}
-        />,
-      );
-    });
-    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="AI 提交助手"]')!.click());
-    await flush();
-    expect(document.body.textContent).toContain("已生成 2 个提交的拆组计划");
-    const review = [...document.body.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent?.includes("审阅并执行"));
-    await act(async () => review!.click());
-    await flush();
-    expect(document.body.textContent).toContain("审阅提交计划");
-    expect(document.body.textContent).toContain("src/a.ts");
-    expect(document.body.textContent).toContain("src/b.ts");
-    const execute = [...document.body.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent?.includes("确认并提交 2 个提交"));
-    expect(execute).toBeTruthy();
-    await act(async () => execute!.click());
-    await flush(12);
-    expect(mocks.api!.commitPlan).toHaveBeenCalledTimes(1);
-    expect(mocks.api!.commitPlan.mock.calls[0][0]).toMatchObject({
+    expect(api.getAiSettings).toHaveBeenCalledTimes(1);
+    expect(api.generateAiCommit).toHaveBeenCalledTimes(1);
+    expect(api.generateAiCommit.mock.calls[0][0]).toEqual({
+      requestId: expect.any(String),
       workspace: "/repo",
-      request: { fingerprint: "fp-multi", scope: "staged", noVerify: true, commits: multi.commits },
+      allowedTypes: expect.arrayContaining(["feat", "fix", "test"]),
     });
-    expect(committed).toHaveBeenCalledTimes(1);
-    expect(document.body.textContent).not.toContain("审阅提交计划");
+    expect(api.generateAiCommit.mock.calls[0][0]).not.toHaveProperty("profileId");
+    expect(api.verifyAiStaged).not.toHaveBeenCalled();
+    expect(aiButton().getAttribute("aria-busy")).toBe("true");
+    expect(field("消息 (Ctrl+Enter 提交)").disabled).toBe(true);
+    expect(field("模块 (选填)").disabled).toBe(true);
+    expect(field("关闭的 ISSUE").disabled).toBe(true);
+    expect(buttonByText("提交 (1)")!.disabled).toBe(true);
+    expect(buttonByText("停止")).toBeTruthy();
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+
+    await act(async () => emitProgress!({ name: "progress", phase: "generating", message: "正在生成提交信息…" }));
+    expect(statusText()).toContain("正在生成提交信息…");
+    expect(field("消息 (Ctrl+Enter 提交)").value).toBe("已有手写消息");
+
+    await act(async () => releaseGeneration!(generated));
+    await flush(10);
+
+    expect(api.verifyAiStaged).toHaveBeenCalledTimes(1);
+    expect(api.verifyAiStaged).toHaveBeenCalledWith({ workspace: "/repo", fingerprint: "fp-1" });
+    expect(host.querySelector("select")!.value).toBe("fix");
+    expect(field("模块 (选填)").value).toBe("ai");
+    expect(field("消息 (Ctrl+Enter 提交)").value).toBe("修复提交信息生成");
+    expect(field("详细说明").value).toBe("只在核对暂存区后回填一条消息。");
+    expect(field("破坏性更新").value).toBe("旧的生成命令不再兼容。");
+    expect(field("关闭的 ISSUE").value).toBe("#42");
+    expect(field("消息 (Ctrl+Enter 提交)").disabled).toBe(false);
+    expect(buttonByText("提交 (1)")!.disabled).toBe(false);
+    expect(statusText()).toContain("已填入提交信息");
+    const messageCalls = props.onMessageChange.mock.calls;
+    const lastMessage = messageCalls[messageCalls.length - 1]?.[0] as string;
+    expect(lastMessage).toContain("fix(ai): 修复提交信息生成");
+    expect(lastMessage).toContain("BREAKING CHANGE: 旧的生成命令不再兼容。");
+    expect(lastMessage).toContain("Closes #42");
+    expect(props.onCommit).not.toHaveBeenCalled();
+    expect(props.onCommitAndPush).not.toHaveBeenCalled();
+    expect(api.saveAiProfile).not.toHaveBeenCalled();
+    expect(api.selectAiProfile).not.toHaveBeenCalled();
+    expect(api.saveAiRules).not.toHaveBeenCalled();
+  });
+
+  it("停止会取消唯一请求并丢弃迟到结果，不改表单", async () => {
+    const api = mocks.api!;
+    await renderForm({ initialMessage: "feat: 手写内容" });
+    await act(async () => buttonByText("更多")!.click());
+    await act(async () => aiButton().click());
+    await flush(4);
+    const request = api.generateAiCommit.mock.calls[0][0] as { requestId: string };
+    const message = host.querySelector<HTMLInputElement>('input.commit-input')!;
+
+    await act(async () => buttonByText("停止")!.click());
+    expect(api.cancelAiGeneration).toHaveBeenCalledTimes(1);
+    expect(api.cancelAiGeneration).toHaveBeenCalledWith(request.requestId);
+    await act(async () => releaseGeneration!(generated));
+    await flush(8);
+
+    expect(api.verifyAiStaged).not.toHaveBeenCalled();
+    expect(message.value).toBe("手写内容");
+    expect(host.querySelector("select")!.value).toBe("feat");
+    expect(field("详细说明").value).toBe("");
+    expect(statusText()).toContain("已停止生成");
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it("失败或指纹过期时显示内联提示且不改表单", async () => {
+    const api = mocks.api!;
+    await renderForm({ initialMessage: "feat: 原有消息" });
+    await act(async () => buttonByText("更多")!.click());
+    api.generateAiCommit.mockRejectedValueOnce(new Error("服务鉴权失败 (401)"));
+    await act(async () => aiButton().click());
+    await flush(8);
+
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("服务鉴权失败");
+    expect(field("消息 (Ctrl+Enter 提交)").value).toBe("原有消息");
+    expect(api.verifyAiStaged).not.toHaveBeenCalled();
+
+    api.verifyAiStaged.mockResolvedValueOnce(false);
+    await act(async () => aiButton().click());
+    await flush(4);
+    await act(async () => releaseGeneration!(generated));
+    await flush(10);
+
+    expect(api.verifyAiStaged).toHaveBeenCalledTimes(1);
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("已过期");
+    expect(field("消息 (Ctrl+Enter 提交)").value).toBe("原有消息");
+    expect(field("模块 (选填)").value).toBe("");
+    expect(host.querySelector("select")!.value).toBe("feat");
+    expect(field("详细说明").value).toBe("");
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("未配置时只显示内联指引，不生成、不打开设置也不修改表单", async () => {
+    const api = mocks.api!;
+    api.getAiSettings.mockResolvedValue({ profiles: [], activeProfileId: null, rules: "", defaultRules: "默认规则" });
+    await renderForm({ initialMessage: "feat: 保留内容" });
+    await act(async () => aiButton().click());
+    await flush(8);
+
+    expect(api.generateAiCommit).not.toHaveBeenCalled();
+    expect(api.verifyAiStaged).not.toHaveBeenCalled();
+    expect(aiButton().disabled).toBe(false);
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+    expect(host.textContent).toContain("尚未配置 AI 服务");
+    expect(host.textContent).toContain("系统设置");
+    expect(field("消息 (Ctrl+Enter 提交)").value).toBe("保留内容");
+    expect(api.saveAiProfile).not.toHaveBeenCalled();
+    expect(api.deleteAiProfile).not.toHaveBeenCalled();
+    expect(api.selectAiProfile).not.toHaveBeenCalled();
+  });
+
+  it("无暂存、冲突或提交中时禁用图标并说明原因", async () => {
+    await renderForm({ stagedCount: 0 });
+    expect(aiButton().disabled).toBe(true);
+    expect(aiButton().title).toContain("先暂存");
+
+    await act(async () => root.render(
+      <ConventionalCommitForm
+        noVerify={false}
+        onNoVerifyChange={vi.fn()}
+        initialMessage=""
+        onMessageChange={vi.fn()}
+        branch="main"
+        stagedCount={1}
+        hasConflicts
+        aiContext={{ workspace: "/repo" }}
+        onCommit={vi.fn()}
+        onCommitAndPush={vi.fn()}
+      />,
+    ));
+    expect(aiButton().disabled).toBe(true);
+    expect(aiButton().title).toContain("冲突");
+
+    let finishCommit: (() => void) | null = null;
+    const onCommit = vi.fn(() => new Promise<void>((resolve) => { finishCommit = resolve; }));
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await renderForm({ initialMessage: "feat: 可提交内容", onCommit });
+    await act(async () => buttonByText("提交 (1)")!.click());
+    await flush(2);
+    expect(onCommit).toHaveBeenCalledTimes(1);
+    expect(aiButton().disabled).toBe(true);
+    expect(aiButton().title).toContain("正在提交");
+    await act(async () => finishCommit?.());
+    await flush(4);
   });
 });

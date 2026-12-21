@@ -9,7 +9,6 @@
 
 mod ai;
 mod catalog;
-mod commit_plan;
 mod commands;
 mod documents;
 mod content_search;
@@ -341,10 +340,9 @@ pub fn run() {
             ai::ai_delete_profile,
             ai::ai_select_profile,
             ai::ai_save_rules,
-            ai::ai_generate_plan,
-            ai::ai_cancel_plan,
-            ai::ai_verify_context,
-            commit_plan::repo_commit_plan,
+            ai::ai_generate_commit,
+            ai::ai_cancel_generation,
+            ai::ai_verify_staged,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

@@ -35,7 +35,7 @@ export const gitWriteCommands = new Set([
   "repo_pull_prepare", "repo_pull_apply", "repo_push_prepare", "repo_push_apply", "repo_push_check",
   "repo_merge_branch",
   "repo_worktree_create",
-  "repo_commit", "repo_commit_plan", "repo_amend", "repo_undo_commit", "repo_sync",
+  "repo_commit", "repo_amend", "repo_undo_commit", "repo_sync",
   "repo_fetch", "repo_pull", "repo_push", "repo_publish_branch",
   "repo_stage_file", "repo_stage_paths", "repo_stage_hunk",
   "repo_unstage_file", "repo_unstage_paths", "repo_unstage_hunk", "repo_unstage_all",

@@ -22,7 +22,12 @@ pub const DEFAULT_CONTEXT_WINDOW_TOKENS: u32 = 32_768;
 pub const DEFAULT_MAX_OUTPUT_TOKENS: u32 = 4_096;
 const KEYRING_SERVICE: &str = "git-hunk.ai";
 
-pub const DEFAULT_RULES: &str = "请根据本次所有改动自行判断需要几个提交，每个提交必须是一个逻辑内聚的完整变更：不要把同一功能或修复强拆，也不要仅因文件多、路径不同就硬合并。每个提交自身应尽可能完整、可构建、可独立理解；按依赖关系安排顺序，前一个提交不能依赖后一个提交才出现的代码。\n\n提交信息使用简体中文（代码标识符和必要技术术语保留原文）。主题简洁明确，说明用户可见的结果；正文说明改了什么、为什么以及影响，避免逐文件罗列。仅当该组改动确实包含对外行为、API、配置或数据格式的不兼容变化时，才写 BREAKING CHANGE，并说明受影响范围和迁移方式；不确定时不要声称破坏性更新。不要虚构 Issue、需求或未出现的改动。";
+pub const CONFIG_VERSION: u32 = 2;
+
+pub const DEFAULT_RULES: &str = "请为本次全部暂存改动撰写一条 Conventional Commit 提交信息。提交信息使用简体中文（代码标识符和必要技术术语保留原文）。主题简洁明确，说明用户可见的结果；正文说明改了什么、为什么以及影响，避免逐文件罗列。仅当本次改动确实包含对外行为、API、配置或数据格式的不兼容变化时，才写 BREAKING CHANGE，并说明受影响范围和迁移方式；不确定时不要声称破坏性更新。不要虚构 Issue、需求或未出现的改动。";
+
+/// 多提交规划阶段的内置默认规则。旧版本会把它原样写入配置文件，升级后需自动迁移。
+const LEGACY_MULTI_COMMIT_RULES: &str = "请根据本次所有改动自行判断需要几个提交，每个提交必须是一个逻辑内聚的完整变更：不要把同一功能或修复强拆，也不要仅因文件多、路径不同就硬合并。每个提交自身应尽可能完整、可构建、可独立理解；按依赖关系安排顺序，前一个提交不能依赖后一个提交才出现的代码。\n\n提交信息使用简体中文（代码标识符和必要技术术语保留原文）。主题简洁明确，说明用户可见的结果；正文说明改了什么、为什么以及影响，避免逐文件罗列。仅当该组改动确实包含对外行为、API、配置或数据格式的不兼容变化时，才写 BREAKING CHANGE，并说明受影响范围和迁移方式；不确定时不要声称破坏性更新。不要虚构 Issue、需求或未出现的改动。";
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -165,8 +170,11 @@ impl AiState {
             rules: DEFAULT_RULES.to_string(),
         };
         let persisted = read_persisted(&config_path);
+        let mut migrated_rules = false;
         if let Some(config) = persisted {
-            inner.rules = config.rules.unwrap_or_else(|| DEFAULT_RULES.to_string());
+            let (rules, migrated) = migrate_rules(config.rules);
+            inner.rules = rules;
+            migrated_rules = migrated;
             for profile in config.profiles {
                 let secret = if profile.key_in_memory_only {
                     Secret::default()
@@ -189,12 +197,19 @@ impl AiState {
             }
         }
         inner.profiles.sort_by(|a, b| a.profile.name.cmp(&b.profile.name));
-        Self {
+        let state = Self {
             inner: Mutex::new(inner),
             config_path,
             jobs: Mutex::new(HashMap::new()),
             job_sequence: AtomicU64::new(1),
+        };
+        if migrated_rules {
+            // 迁移后的规则立即写回；写入失败时内存中仍使用新默认规则。
+            if let Ok(inner) = state.inner.lock() {
+                let _ = persist_config(&state.config_path, &inner);
+            }
         }
+        state
     }
 
     pub(crate) fn begin_job(&self, request_id: &str) -> (u64, CancellationToken) {
@@ -411,26 +426,39 @@ impl AiState {
         Ok(inner.view())
     }
 
-    pub(crate) fn resolve_profile(
-        &self,
-        requested_id: Option<&str>,
-    ) -> AppResult<ResolvedProfile> {
+    /// 只使用系统设置中当前选中的服务；生成请求不能再指定 profile。
+    pub(crate) fn resolve_active_profile(&self) -> AppResult<ResolvedProfile> {
         let inner = self.lock()?;
-        let id = requested_id
-            .filter(|id| !id.is_empty())
-            .map(str::to_string)
-            .or_else(|| inner.active_profile_id.clone())
-            .ok_or_else(|| AppError::State("尚未配置 AI 服务，请先在 AI 设置中添加服务".into()))?;
+        let id = inner.active_profile_id.clone().ok_or_else(|| {
+            AppError::State("尚未配置 AI 服务，请先在左下角系统设置中配置".into())
+        })?;
         let record = inner
             .profiles
             .iter()
             .find(|r| r.profile.id == id)
-            .ok_or_else(|| AppError::State("所选 AI 服务不存在，请重新选择服务".into()))?;
+            .ok_or_else(|| {
+                AppError::State(
+                    "当前选中的 AI 服务不存在，请先在左下角系统设置中重新选择".into(),
+                )
+            })?;
         Ok(ResolvedProfile {
             profile: record.profile.clone(),
             api_key: record.secret.value.clone(),
             rules: inner.rules.clone(),
         })
+    }
+}
+
+/// 旧配置的迁移：缺失、空白或旧多提交默认规则都换成新的单提交默认规则，
+/// 用户写过的其他规则原样保留。
+fn migrate_rules(stored: Option<String>) -> (String, bool) {
+    match stored {
+        Some(rules)
+            if !rules.trim().is_empty() && rules.trim() != LEGACY_MULTI_COMMIT_RULES =>
+        {
+            (rules, false)
+        }
+        Some(_) | None => (DEFAULT_RULES.to_string(), true),
     }
 }
 
@@ -488,7 +516,7 @@ fn persist_config(path: &Path, inner: &Inner) -> AppResult<()> {
     fs::create_dir_all(dir)
         .map_err(|e| AppError::State(format!("无法创建 AI 配置目录：{e}")))?;
     let persisted = PersistedConfig {
-        version: 1,
+        version: CONFIG_VERSION,
         profiles: inner.profiles.iter().map(|r| r.profile.clone()).collect(),
         active_profile_id: inner.active_profile_id.clone(),
         rules: Some(inner.rules.clone()),
@@ -784,5 +812,55 @@ mod tests {
         let text = fs::read_to_string(&path).unwrap();
         assert!(!text.contains("sk-secret-for-test"));
         assert!(!text.contains("apiKey"));
+    }
+
+    #[test]
+    fn migrates_legacy_and_empty_rules_but_preserves_custom_rules() {
+        let legacy = LEGACY_MULTI_COMMIT_RULES.to_string();
+        for stored in [None, Some(String::new()), Some(" \n\t ".into()), Some(legacy)] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("ai-profiles.json");
+            let mut config = serde_json::json!({
+                "version": 1,
+                "profiles": [],
+                "activeProfileId": null,
+            });
+            if let Some(rules) = stored {
+                config["rules"] = serde_json::Value::String(rules);
+            }
+            fs::write(&path, serde_json::to_vec(&config).unwrap()).unwrap();
+
+            let state = AiState::from_path(path.clone());
+            assert_eq!(state.view().unwrap().rules, DEFAULT_RULES);
+            // 迁移后的规则立即写回，下一次启动不再依赖旧默认串。
+            let persisted: serde_json::Value =
+                serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+            assert_eq!(persisted["rules"], DEFAULT_RULES);
+            assert_eq!(persisted["version"], CONFIG_VERSION);
+        }
+
+        let custom = "所有提交信息用英文，正文只列用户可见变化。";
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ai-profiles.json");
+        let config = serde_json::json!({
+            "version": 1,
+            "profiles": [],
+            "activeProfileId": null,
+            "rules": custom,
+        });
+        fs::write(&path, serde_json::to_vec(&config).unwrap()).unwrap();
+        let state = AiState::from_path(path.clone());
+        assert_eq!(state.view().unwrap().rules, custom);
+        let persisted: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(persisted["rules"], custom);
+    }
+
+    #[test]
+    fn missing_active_profile_has_actionable_chinese_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AiState::from_path(dir.path().join("ai-profiles.json"));
+        let error = state.resolve_active_profile().unwrap_err().to_string();
+        assert!(error.contains("尚未配置 AI 服务，请先在左下角系统设置中配置"));
     }
 }

@@ -1,15 +1,12 @@
-/** AI 能力的前端调用面。只做类型收敛，真正的 IPC 方法在 src/api.ts 的 api 单例上。 */
+/** AI 能力的前端调用面；实际 IPC 方法在 src/api.ts 的 api 单例上。 */
 import { api } from "../api";
 import type {
-  AiContextVerifyArgs,
-  AiPlanEvent,
-  AiPlanRequest,
-  AiPlanResult,
+  AiGenerateCommitRequest,
+  AiGenerationEvent,
+  AiGenerationResult,
   AiSaveProfileInput,
   AiSettingsView,
-  CommitPlanProgress,
-  CommitPlanRequest,
-  CommitPlanResult,
+  AiVerifyStagedArgs,
 } from "./types";
 
 export interface AiApi {
@@ -18,16 +15,14 @@ export interface AiApi {
   deleteAiProfile(id: string): Promise<AiSettingsView>;
   selectAiProfile(id: string): Promise<AiSettingsView>;
   saveAiRules(rules: string): Promise<AiSettingsView>;
-  generateAiPlan(request: AiPlanRequest, onEvent: (event: AiPlanEvent) => void): Promise<AiPlanResult>;
-  cancelAiPlan(requestId: string): Promise<void>;
-  verifyAiContext(args: AiContextVerifyArgs): Promise<boolean>;
-  commitPlan(
-    args: { workspace: string; request: CommitPlanRequest },
-    onEvent: (event: CommitPlanProgress) => void,
-  ): Promise<CommitPlanResult>;
+  generateAiCommit(
+    request: AiGenerateCommitRequest,
+    onEvent: (event: AiGenerationEvent) => void,
+  ): Promise<AiGenerationResult>;
+  cancelAiGeneration(requestId: string): Promise<void>;
+  verifyAiStaged(args: AiVerifyStagedArgs): Promise<boolean>;
 }
 
-/** api 单例由主集成层扩展；接口缺失时给出可读错误而不是 undefined 调用。 */
 export function aiApi(): AiApi {
   return api as unknown as AiApi;
 }

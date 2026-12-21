@@ -47,8 +47,6 @@ interface Props {
   onCommit: (message: string) => void | boolean | Promise<void | boolean>;
   onCommitAndPush: (message: string) => void | boolean | Promise<void | boolean>;
   onAmend: (message: string) => void;
-  /** AI 多提交计划执行完成后的刷新回调（由 App 传入 reloadAfterCommit）。 */
-  onPlanCommitted?: () => void | Promise<void>;
   onStageAllAndCommit?: (message: string) => void;
   onStageAll: () => void;
   onRefresh: () => void;
@@ -560,13 +558,7 @@ export const SourceControlPanel = React.memo(function SourceControlPanel(props: 
         onCommit={props.onCommit}
         onCommitAndPush={props.onCommitAndPush}
         onAmend={props.onAmend}
-        aiContext={{
-          workspace: status.workdir,
-          scope: "staged",
-          amend: false,
-          operationInProgress: status.operation != null,
-          onPlanCommitted: props.onPlanCommitted,
-        }}
+        aiContext={{ workspace: status.workdir }}
         needsPublish={!status.detached && (status.needs_publish ?? status.upstream === null)}
         canPublish={status.has_head !== false}
         ahead={status.ahead}

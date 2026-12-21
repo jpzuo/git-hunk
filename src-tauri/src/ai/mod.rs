@@ -1,11 +1,12 @@
-//! 提交区 AI 后端：多服务配置、变更采集、流式 OpenAI 兼容客户端与提交规划。
+//! 提交区 AI 后端：多服务配置、只读暂存区采集、流式 OpenAI 兼容客户端与单提交生成。
 //!
-//! 应用入口需要 `mod ai;`、`.manage(ai::AiState::new(&app.handle().clone()))`
-//! 并注册本模块导出的 `ai_*` 命令。模块内所有网络访问都在 Rust 侧完成。
+//! AI 只生成一条提交信息供用户确认回填，不暂存、不提交、不修改任何 Git 引用。
+//! 应用入口需要 `mod ai;`、`.manage(ai::AiState::new(app.handle()))` 并注册本模块
+//! 导出的 `ai_*` 命令；所有网络访问都在 Rust 侧完成。
 
 pub mod client;
 pub mod context;
-pub mod planner;
+mod generator;
 pub mod settings;
 
 use git2::Repository;
@@ -18,22 +19,18 @@ pub use settings::{AiSaveProfileInput, AiSettingsView, AiState};
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 
+/// 单提交生成请求：只指定仓库与当前表单允许的类型，不携带服务、范围或数量。
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct AiPlanRequest {
+pub struct AiGenerateCommitRequest {
     pub request_id: String,
     pub workspace: String,
-    pub scope: String,
-    pub amend: bool,
-    pub single_only: bool,
     pub allowed_types: Vec<String>,
-    pub profile_id: String,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AiCommitDraft {
-    pub unit_ids: Vec<u32>,
     #[serde(rename = "type")]
     pub r#type: String,
     pub scope: String,
@@ -42,53 +39,32 @@ pub struct AiCommitDraft {
     pub breaking: String,
 }
 
+/// 一次生成只返回一份草稿和采集时的暂存区指纹；不返回计划或变更单元。
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct AiUnitView {
-    pub id: u32,
-    pub path: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub status: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub additions: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub deletions: Option<u32>,
-}
-
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AiPlanResult {
+pub struct AiGenerationResult {
     pub fingerprint: String,
-    pub units: Vec<AiUnitView>,
-    pub commits: Vec<AiCommitDraft>,
+    pub draft: AiCommitDraft,
 }
 
-/// 事件对外使用 `name` 判别式，名称与前端契约保持一致（如 `commit_started`）。
+#[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum AiGenerationPhase {
+    Collecting,
+    Analyzing,
+    Generating,
+    Validating,
+    Done,
+}
+
+/// 只保留阶段进度；模型原始增量与多提交事件不再传给前端。
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "name", rename_all = "snake_case")]
-pub enum AiPlanEvent {
+pub enum AiGenerationEvent {
     Progress {
-        phase: String,
+        phase: AiGenerationPhase,
         #[serde(skip_serializing_if = "Option::is_none")]
         message: Option<String>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        index: Option<usize>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        total: Option<usize>,
-    },
-    CommitStarted {
-        index: usize,
-        total: usize,
-    },
-    Delta {
-        index: usize,
-        text: String,
-    },
-    CommitReady {
-        index: usize,
-        total: usize,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        commit: Option<AiCommitDraft>,
     },
 }
 
@@ -134,21 +110,18 @@ fn resolve_workspace(app: &AppHandle, workspace: &str) -> AppResult<std::path::P
 }
 
 #[tauri::command]
-pub async fn ai_generate_plan(
+pub async fn ai_generate_commit(
     app: AppHandle,
     state: State<'_, AiState>,
-    request: AiPlanRequest,
-    on_event: Channel<AiPlanEvent>,
-) -> AppResult<AiPlanResult> {
+    request: AiGenerateCommitRequest,
+    on_event: Channel<AiGenerationEvent>,
+) -> AppResult<AiGenerationResult> {
     if request.request_id.trim().is_empty() {
         return Err(AppError::State("缺少 AI 生成请求 ID".into()));
     }
-    if request.scope != "staged" && request.scope != "all" {
-        return Err(AppError::State("AI 生成范围无效，只能是 staged 或 all".into()));
-    }
     let workspace_path = resolve_workspace(&app, &request.workspace)?;
     let (sequence, cancel) = state.begin_job(&request.request_id);
-    let result = planner::generate_plan(
+    let result = generator::generate_commit(
         workspace_path,
         &state,
         &request,
@@ -161,29 +134,30 @@ pub async fn ai_generate_plan(
 }
 
 #[tauri::command]
-pub async fn ai_cancel_plan(state: State<'_, AiState>, request_id: String) -> AppResult<()> {
+pub async fn ai_cancel_generation(
+    state: State<'_, AiState>,
+    request_id: String,
+) -> AppResult<()> {
     state.cancel_job(&request_id);
     Ok(())
 }
 
+/// 仅供回填前核对：重新采集暂存区并比较指纹，不暂存、不提交、不改写任何引用。
 #[tauri::command]
-pub async fn ai_verify_context(
+pub async fn ai_verify_staged(
     app: AppHandle,
     workspace: String,
-    scope: String,
-    amend: bool,
     fingerprint: String,
 ) -> AppResult<bool> {
     if fingerprint.trim().is_empty() {
-        return Err(AppError::State("缺少变更指纹，无法校验上下文".into()));
+        return Err(AppError::State("缺少暂存区变更指纹，无法校验".into()));
     }
     let path = resolve_workspace(&app, &workspace)?;
     tauri::async_runtime::spawn_blocking(move || -> AppResult<bool> {
         let repo = Repository::open(&path)
             .map_err(|e| AppError::State(format!("无法打开当前仓库：{e}")))?;
-        let snapshot = context::collect_change_snapshot(&repo, &scope, amend)?;
-        Ok(snapshot.fingerprint == fingerprint)
+        generator::verify_staged_fingerprint(&repo, &fingerprint)
     })
     .await
-    .map_err(|e| AppError::State(format!("校验变更上下文的后台任务异常：{e}")))?
+    .map_err(|e| AppError::State(format!("校验暂存区的后台任务异常：{e}")))?
 }
