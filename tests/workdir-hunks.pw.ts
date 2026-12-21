@@ -151,12 +151,16 @@ test("insertions, replacements and deletions keep their controls at the measured
   expect(boxes.map(item => item.index)).toEqual([0, 1, 2, 3]);
   for (const item of boxes) expect(item.x).toBeCloseTo(railX, 0);
 
-  const top = async (side: "a" | "b", text: string) => (await box(await line(page, side, text))).y;
-  const near = (actual: number, expected: number) => expect(Math.abs(actual - expected)).toBeLessThanOrEqual(2);
-  near(boxes[0].y, await top("b", "export const insertedTop1 = 1;"));
-  near(boxes[1].y, await top("b", 'export const row8 = "edited";'));
-  near(boxes[2].y, await top("a", "export const row14 = 14;"));
-  near(boxes[3].y, await top("a", "export const row23 = 23;"));
+  const center = (value: { y: number; height: number }) => value.y + value.height / 2;
+  const centeredOn = async (group: typeof boxes[number], side: "a" | "b", first: string, last: string) => {
+    const firstBox = await box(await line(page, side, first));
+    const lastBox = await box(await line(page, side, last));
+    expect(Math.abs(center(group) - (firstBox.y + lastBox.y + lastBox.height) / 2)).toBeLessThanOrEqual(2);
+  };
+  await centeredOn(boxes[0], "b", "export const insertedTop1 = 1;", "export const insertedTop3 = 3;");
+  await centeredOn(boxes[1], "b", 'export const row8 = "edited";', 'export const row8 = "edited";');
+  await centeredOn(boxes[2], "a", "export const row14 = 14;", "export const row15 = 15;");
+  await centeredOn(boxes[3], "a", "export const row23 = 23;", "export const row24 = 24;");
   // A deleted-only hunk owns the whole blank aligned to the deleted lines.
   expect((await box(page.locator('[data-workdir-hunk-span="2"]'))).height).toBeCloseTo(40, 0);
   expect((await box(page.locator('[data-workdir-hunk-span="3"]'))).height).toBeCloseTo(40, 0);
@@ -271,7 +275,7 @@ test("start deletions and empty baselines anchor controls at the measured union"
   expect(emptyGroup.y + emptyGroup.height).toBeGreaterThan(firstAdded.y);
 });
 
-test("a hunk taller than the viewport keeps its controls inside the visible part", async ({ page }) => {
+test("a hunk taller than the viewport keeps its controls centered on the visible change", async ({ page }) => {
   await openDiff(page, "hunkrail-long&changed");
   const scroller = page.locator('[data-diff-scroller="merge"]');
   const rail = page.locator("[data-workdir-hunk-rail]");
@@ -279,16 +283,20 @@ test("a hunk taller than the viewport keeps its controls inside the visible part
     box(rail), box(page.locator('[data-workdir-hunk="0"]')),
     box(await line(page, "a", "const longRow10 = 10;")),
   ]);
-  expect(initialGroup.y).toBeLessThan(firstChanged.y + firstChanged.height);
-  expect(initialGroup.y + initialGroup.height).toBeGreaterThan(firstChanged.y);
+  expect(initialGroup.y + initialGroup.height / 2).toBeGreaterThan(firstChanged.y);
+  expect(Math.abs(initialGroup.y + initialGroup.height / 2 - (firstChanged.y + railTop.y + railTop.height) / 2))
+    .toBeLessThanOrEqual(2);
 
   await scroller.evaluate(element => { element.scrollTop = 700; });
   await expect.poll(async () => {
-    const [railBox, group, bottomLine] = await Promise.all([
+    const [railBox, group, firstVisibleLine, bottomLine] = await Promise.all([
       box(rail), box(page.locator('[data-workdir-hunk="0"]')),
+      box(await line(page, "a", "const longRow10 = 10;")),
       box(await line(page, "a", "const longRow60 = 60;")),
     ]);
-    return Math.abs(group.y - railBox.y) <= 2 && bottomLine.y > railBox.y && bottomLine.y < railBox.y + railBox.height;
+    return Math.abs(group.y + group.height / 2 - (railBox.y + railBox.height / 2)) <= 2
+      && firstVisibleLine.y + firstVisibleLine.height < railBox.y
+      && bottomLine.y > railBox.y && bottomLine.y < railBox.y + railBox.height;
   }).toBe(true);
   const groupOnScreen = await box(page.locator('[data-workdir-hunk="0"]'));
   const railBoxOnScreen = await box(rail);

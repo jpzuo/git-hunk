@@ -39,6 +39,35 @@ const hunkRailNewLines = [
 ];
 const hunkRailOldContent = `${hunkRailOldLines.join("\n")}\n`;
 const hunkRailNewContent = `${hunkRailNewLines.join("\n")}\n`;
+const wholeDeleteLines = ["const removed1 = 1;", "const removed2 = 2;", "const removed3 = 3;", "const removed4 = 4;"];
+const wholeDeleteContent = `${wholeDeleteLines.join("\n")}\n`;
+const wholeDeleteHunks = [{
+  index: 0, header: "@@ -1,4 +0,0 @@", old_start: 1, old_lines: 4, new_start: 0, new_lines: 0,
+  additions: 0, deletions: 4,
+  lines: wholeDeleteLines.map((content, index) => ({
+    kind: "deletion" as const, content, old_lineno: index + 1, new_lineno: null, no_newline: false,
+  })),
+}];
+const contextOldLines = Array.from({ length: 32 }, (_, index) => `const contextRow${index + 1} = ${index + 1};`);
+const contextAddedLines = Array.from({ length: 5 }, (_, index) => `const insertedLine${index + 1} = ${index + 1};`);
+const contextNewLines = [...contextOldLines.slice(0, 20), ...contextAddedLines, ...contextOldLines.slice(20)];
+const contextOldContent = `${contextOldLines.join("\n")}\n`;
+const contextNewContent = `${contextNewLines.join("\n")}\n`;
+const contextHunk = {
+  index: 0, header: "@@ -17,9 +17,14 @@", old_start: 17, old_lines: 9, new_start: 17, new_lines: 14,
+  additions: 5, deletions: 0,
+  lines: [
+    ...contextOldLines.slice(16, 20).map((content, index) => ({
+      kind: "context" as const, content, old_lineno: index + 17, new_lineno: index + 17, no_newline: false,
+    })),
+    ...contextAddedLines.map((content, index) => ({
+      kind: "addition" as const, content, old_lineno: null, new_lineno: index + 21, no_newline: false,
+    })),
+    ...contextOldLines.slice(20, 25).map((content, index) => ({
+      kind: "context" as const, content, old_lineno: index + 21, new_lineno: index + 26, no_newline: false,
+    })),
+  ],
+};
 const untrackedLines = ["const untracked1 = 1;", "const untracked2 = 2;", "const untracked3 = 3;"];
 const untrackedContent = `${untrackedLines.join("\n")}\n`;
 const untrackedHunks = [
@@ -92,8 +121,12 @@ const status: RepoStatus = {
   detached: query.has("detached"),
   ahead: query.has("ahead") ? 2 : 0,
   behind: 0,
-  staged: query.has("staged") ? [{ ...change, area: "staged" }] : [],
-  unstaged: query.has("changed") ? [change] : [],
+  staged: query.has("staged")
+    ? [query.has("whole-delete") ? { ...change, area: "staged", status: "deleted", additions: 0, deletions: 4 } : { ...change, area: "staged" }]
+    : [],
+  unstaged: query.has("changed")
+    ? [query.has("whole-delete") ? { ...change, status: "deleted", additions: 0, deletions: 4 } : change]
+    : [],
   untracked: query.has("hunkrail-untracked")
     ? [{ ...change, status: "untracked", area: "untracked", additions: 3, deletions: 0 }]
     : [],
@@ -141,7 +174,7 @@ const scriptsFixture = query.has("scripts");
 const scriptRunRecords = new Map<string, Record<string, unknown>>();
 function documentContent(workspace: unknown, file: unknown) {
   const key = `${workspace}/${file}`;
-  if (!documentFiles.has(key)) documentFiles.set(key, query.has("hunkrail-untracked") ? untrackedContent : query.has("hunkrail-start-delete") ? startDeleteNewContent : query.has("hunkrail-empty") ? emptyNewContent : query.has("hunkrail-long") ? longHunkNewContent : query.has("hunkrail") ? hunkRailNewContent : query.has("longdiff") ? longNewContent : query.has("mixed-eol") ? "\uFEFFone\r\ntwo\nlast" : query.has("documents") ? String(file).endsWith(".md") ? "# Title\n\nHello Markdown\n" : "const next = 2;\n" : query.has("breadcrumbs") ? `preview: ${file}` : query.has("reveal") ? "preview" : "const next = 2;\n");
+if (!documentFiles.has(key)) documentFiles.set(key, query.has("context-hunk") ? contextNewContent : query.has("hunkrail-untracked") ? untrackedContent : query.has("hunkrail-start-delete") ? startDeleteNewContent : query.has("hunkrail-empty") ? emptyNewContent : query.has("hunkrail-long") ? longHunkNewContent : query.has("hunkrail") ? hunkRailNewContent : query.has("longdiff") ? longNewContent : query.has("mixed-eol") ? "\uFEFFone\r\ntwo\nlast" : query.has("documents") ? String(file).endsWith(".md") ? "# Title\n\nHello Markdown\n" : "const next = 2;\n" : query.has("breadcrumbs") ? `preview: ${file}` : query.has("reveal") ? "preview" : "const next = 2;\n");
   return documentFiles.get(key)!;
 }
 const diskDocument = (workspace: unknown, file: unknown) => { const content = documentContent(workspace, file); return {path: String(file), content, version: documentVersion(content), exists: content !== null, read_only_reason: null}; };
@@ -426,6 +459,22 @@ Object.assign(window, {
           version_token: "edge-version", additions: 81, deletions: 81,
           conflict_blocks: [], conflict_working_content: null, hunks: longHunkHunks,
         };
+      if (command === "repo_workdir_file_pair" && query.has("context-hunk"))
+        return {
+          path: String(args.path), old_path: null, status: "modified",
+          old_content: contextOldContent, new_content: contextNewContent,
+          old_exists: true, new_exists: true, binary: false, truncated: false,
+          version_token: "context-version", additions: 5, deletions: 0,
+          conflict_blocks: [], conflict_working_content: null, hunks: [contextHunk],
+        };
+      if (command === "repo_workdir_file_pair" && query.has("whole-delete"))
+        return {
+          path: String(args.path), old_path: null, status: "deleted",
+          old_content: wholeDeleteContent, new_content: "",
+          old_exists: true, new_exists: false, binary: false, truncated: false,
+          version_token: "deleted-version", additions: 0, deletions: 4,
+          conflict_blocks: [], conflict_working_content: null, hunks: wholeDeleteHunks,
+        };
       if (command === "repo_workdir_file_pair" || (query.has("snapshot") && command === "repo_commit_file_pair"))
         return {
           path: String(args.path),
@@ -567,6 +616,26 @@ Object.assign(window, {
         }
         if (command === "repo_read_file") return { path: args.path, name: "file.ts", text_content: "current workspace version", is_binary: false, is_image: false, is_markdown: false, size: 25, line_count: 1 };
       }
+      if (query.has("stashed") && command === "repo_commit_detail") return {
+        oid: args.oid, short_oid: String(args.oid).slice(0, 7), message: "stashed changes\n", summary: "stashed changes",
+        author_name: "Fixture Author", author_email: "fixture@example.com", timestamp: 1700000000, parents: [],
+        files: [{ ...change, path: "stashed.ts", status: "modified" }], file_count: 1, additions: 1, deletions: 1,
+      };
+      if (query.has("stashed") && command === "repo_commit_file_pair") return {
+        path: String(args.path), old_path: null, status: "modified",
+        old_content: "const stashedBefore = 1;\n", new_content: "const stashedAfter = 1;\n",
+        old_exists: true, new_exists: true, binary: false, truncated: false,
+        version_token: "stash-version", additions: 1, deletions: 1,
+        conflict_blocks: [], conflict_working_content: null,
+        hunks: [{
+          index: 0, header: "@@ -1 +1 @@", old_start: 1, old_lines: 1, new_start: 1, new_lines: 1,
+          additions: 1, deletions: 1,
+          lines: [
+            { kind: "deletion", content: "const stashedBefore = 1;", old_lineno: 1, new_lineno: null, no_newline: false },
+            { kind: "addition", content: "const stashedAfter = 1;", old_lineno: null, new_lineno: 1, no_newline: false },
+          ],
+        }],
+      };
       if (command === "repo_history")
         return { commits: [], has_more: false };
       if (command === "repo_file_blame") return query.has("pending-blame") ? [

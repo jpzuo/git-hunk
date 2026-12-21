@@ -16,7 +16,7 @@ import { EditorDiffMinimap } from "./EditorDiffMinimap";
 import { diffColors } from "../utils/diffAppearance";
 import { createDiffGeometry, type DiffGeometry } from "../utils/diffGeometry";
 
-const theme = EditorView.theme({
+export const editorTheme = EditorView.theme({
   "&": { height: "100%", backgroundColor: "#1e2226", color: "#d4d9df" },
   ".cm-scroller": { overflow: "auto", fontFamily: "'JetBrains Mono', 'Cascadia Code', Consolas, monospace", fontSize: "12.5px", lineHeight: "20px" },
   ".cm-content": { padding: "8px 0", caretColor: "#fff" },
@@ -79,7 +79,7 @@ function blameExtension(hunks: FileBlameHunk[], activeLine: number, onClick: (hu
   }, {decorations: value => value.decorations});
 }
 
-async function language(path: string): Promise<Extension> {
+export async function loadEditorLanguage(path: string): Promise<Extension> {
   switch (detectLanguage(path)) {
     case "typescript": case "tsx": case "javascript": case "jsx": return (await import("@codemirror/lang-javascript")).javascript({ typescript: /\.tsx?$/.test(path), jsx: /\.[jt]sx$/.test(path) });
     case "json": case "jsonc": return (await import("@codemirror/lang-json")).json();
@@ -94,8 +94,8 @@ async function language(path: string): Promise<Extension> {
     default: return [];
   }
 }
-interface Props { doc: DocumentModel; wrap: boolean; original?: string; activeTab?: EditorTab | null; isActive?: boolean; readOnly?: boolean; onSelectLine?: (line: number) => void; onSelectBaselineLine?: (line: number) => void; blame?: FileBlameHunk[]; blameEnabled?: boolean; onOpenCommit?: (oid: string) => void; renderMergeOverlay?: (geometry: DiffGeometry, restoreFocus: () => void) => ReactNode }
-export function DocumentCodeEditor({ doc, wrap, original, activeTab, isActive = true, readOnly = false, onSelectLine, onSelectBaselineLine, blame = [], blameEnabled = true, onOpenCommit, renderMergeOverlay }: Props) {
+interface Props { doc: DocumentModel; wrap: boolean; original?: string; originalExists?: boolean; activeTab?: EditorTab | null; isActive?: boolean; readOnly?: boolean; onSelectLine?: (line: number) => void; onSelectBaselineLine?: (line: number) => void; blame?: FileBlameHunk[]; blameEnabled?: boolean; onOpenCommit?: (oid: string) => void; renderMergeOverlay?: (geometry: DiffGeometry, restoreFocus: () => void) => ReactNode }
+export function DocumentCodeEditor({ doc, wrap, original, originalExists = true, activeTab, isActive = true, readOnly = false, onSelectLine, onSelectBaselineLine, blame = [], blameEnabled = true, onOpenCommit, renderMergeOverlay }: Props) {
   const contentVersion = useSyncExternalStore(fn => subscribeDocumentContent(doc.key, fn), () => doc.contentRevision);
   const host = useRef<HTMLDivElement>(null), view = useRef<EditorView | null>(null);
   const leftView = useRef<EditorView | null>(null);
@@ -134,7 +134,7 @@ export function DocumentCodeEditor({ doc, wrap, original, activeTab, isActive = 
     if (!host.current) return;
     const config = configuration.current;
     const rawField = rawDocumentField(doc);
-    const extensions: Extension[] = [minimalSetup, lineNumbers(), theme, keymap.of([{key: "Mod-Shift-z", run: redo, preventDefault: true}, ...historyKeymap, indentWithTab]),
+    const extensions: Extension[] = [minimalSetup, lineNumbers(), editorTheme, keymap.of([{key: "Mod-Shift-z", run: redo, preventDefault: true}, ...historyKeymap, indentWithTab]),
       config.wrap.of(wrap ? EditorView.lineWrapping : []), config.syntax.of([]), searchMarks, documentSyntaxHighlight(doc.path),
       config.permission.of([EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)]),
       config.blame.of(blameEnabled ? blameExtension(blame, activeLine, handleBlameClick) : []),
@@ -163,7 +163,7 @@ export function DocumentCodeEditor({ doc, wrap, original, activeTab, isActive = 
     let mergeGeometry: (DiffGeometry & { dispose(): void }) | null = null;
     if (original !== undefined) {
       merge = new MergeView({ parent: host.current,
-        a: { doc: original.replace(/\r\n/g, "\n"), extensions: [minimalSetup, lineNumbers(), theme, searchMarks, documentSyntaxHighlight(doc.path), EditorState.readOnly.of(true), EditorView.editable.of(false), config.leftWrap.of(wrap ? EditorView.lineWrapping : []),
+        a: { doc: original.replace(/\r\n/g, "\n"), extensions: [minimalSetup, ...(originalExists ? [lineNumbers()] : []), editorTheme, searchMarks, documentSyntaxHighlight(doc.path), EditorState.readOnly.of(true), EditorView.editable.of(false), config.leftWrap.of(wrap ? EditorView.lineWrapping : []),
           EditorView.updateListener.of(update => {
             if (!update.selectionSet) return;
             const line = update.state.doc.lineAt(update.state.selection.main.head).number;
@@ -176,6 +176,7 @@ export function DocumentCodeEditor({ doc, wrap, original, activeTab, isActive = 
       merge.dom.style.height = "100%";
       merge.dom.style.overflow = "auto";
       merge.dom.dataset.diffScroller = "merge";
+      merge.dom.dataset.diffMode = "editable";
       if (renderMergeOverlay) {
         merge.dom.classList.add("cm-merge-with-center-rail");
         mergeGeometry = createDiffGeometry(merge, host.current);
@@ -191,7 +192,7 @@ export function DocumentCodeEditor({ doc, wrap, original, activeTab, isActive = 
     editor.dispatch({annotations: isolateHistory.of("full")});
     verticalScroller.scrollTop = doc.scrollTop; editor.scrollDOM.scrollLeft = doc.scrollLeft;
     verticalScroller.addEventListener("scroll", rememberScroll, { passive: true });
-    void language(doc.path).then(extension => { if (view.current === editor) { editor.dispatch({effects: config.syntax.reconfigure(extension)}); if (merge) merge.a.dispatch({effects: StateEffect.appendConfig.of(extension)}); } }).catch(() => { /* Editing remains available if a language chunk fails to load. */ });
+    void loadEditorLanguage(doc.path).then(extension => { if (view.current === editor) { editor.dispatch({effects: config.syntax.reconfigure(extension)}); if (merge) merge.a.dispatch({effects: StateEffect.appendConfig.of(extension)}); } }).catch(() => { /* Editing remains available if a language chunk fails to load. */ });
     return () => {
       verticalScroller.removeEventListener("scroll", rememberScroll);
       if (!readOnly && doc.normalized.eq(editor.state.doc)) { doc.state = editor.state; doc.scrollTop = verticalScroller.scrollTop; doc.scrollLeft = editor.scrollDOM.scrollLeft; }
@@ -201,7 +202,7 @@ export function DocumentCodeEditor({ doc, wrap, original, activeTab, isActive = 
     // Mounts preserve document selection and history across both editor surfaces.
     // `original` is deliberately not a dependency: baseline updates are applied in place below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doc.key, doc.generation, original !== undefined, readOnly, Boolean(renderMergeOverlay)]);
+  }, [doc.key, doc.generation, original !== undefined, originalExists, readOnly, Boolean(renderMergeOverlay)]);
   // A refreshed baseline only replaces the read-only side's text; both editor
   // instances, the undo history and the selection of the editable side stay alive.
   useLayoutEffect(() => {

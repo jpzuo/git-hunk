@@ -19,6 +19,19 @@ export interface HunkRailRange {
   bottom: number;
 }
 
+/** One contiguous block of lines that actually changed on a document side. */
+export interface ChangedLineRange {
+  /** 1-based first line for a non-empty range, or the number of lines before a boundary. */
+  startLine: number;
+  /** Zero represents an insertion/deletion boundary between two lines. */
+  lineCount: number;
+}
+
+export interface HunkChangedRanges {
+  old: ChangedLineRange[];
+  new: ChangedLineRange[];
+}
+
 export interface ProjectedHunkRailRange {
   /** Top of the hunk's visible range, clipped to the viewport. */
   rangeTop: number;
@@ -57,21 +70,80 @@ function projectSide(
 function placeControl(
   rangeTop: number,
   rangeBottom: number,
-  rawTop: number,
   viewportHeight: number,
   controlHeight: number,
 ): number {
-  let top: number;
-  if (rangeBottom - rangeTop >= controlHeight) {
-    // Once the start of a long hunk scrolls above the viewport, its controls
-    // stay at the top only while some of that same hunk remains visible.
-    top = Math.max(rangeTop, Math.min(rawTop, rangeBottom - controlHeight));
-  } else {
-    // A sliver shorter than the button row: center the row on the visible
-    // sliver, but never let it leave the viewport.
-    top = (rangeTop + rangeBottom - controlHeight) / 2;
-  }
+  // Always center on the visible part of the change. A short change and a
+  // tall hunk scrolled partly out of view follow the same rule, and clamping
+  // keeps the button row reachable when a sliver touches the viewport edge.
+  const top = (rangeTop + rangeBottom - controlHeight) / 2;
   return Math.max(0, Math.min(top, viewportHeight - controlHeight));
+}
+
+function contiguousRanges(lineNumbers: readonly number[]): ChangedLineRange[] {
+  const sorted = [...new Set(lineNumbers)].sort((a, b) => a - b);
+  const ranges: ChangedLineRange[] = [];
+  for (const line of sorted) {
+    const last = ranges[ranges.length - 1];
+    if (last && line === last.startLine + last.lineCount) last.lineCount += 1;
+    else ranges.push({ startLine: line, lineCount: 1 });
+  }
+  return ranges;
+}
+
+/**
+ * Git hunk line counts include surrounding context. The action rail instead
+ * follows only the lines that actually changed, so its controls land in the
+ * middle of the edit rather than at the beginning of the hunk header.
+ */
+export function hunkChangedRanges(hunk: Hunk): HunkChangedRanges {
+  if (!hunk.lines.some(line => line.kind === "addition" || line.kind === "deletion")) {
+    // Older snapshots and fixtures can carry only the hunk header. Without
+    // per-line data there is no context to exclude, so the whole hunk is the
+    // closest available change extent.
+    return {
+      old: hunk.old_lines > 0
+        ? [{ startLine: hunk.old_start, lineCount: hunk.old_lines }]
+        : [{ startLine: hunk.old_start, lineCount: 0 }],
+      new: hunk.new_lines > 0
+        ? [{ startLine: hunk.new_start, lineCount: hunk.new_lines }]
+        : [{ startLine: hunk.new_start, lineCount: 0 }],
+    };
+  }
+  const oldLines: number[] = [];
+  const newLines: number[] = [];
+  let oldBeforeBoundary = 0;
+  let newBeforeBoundary = 0;
+  let oldBoundaryFromContext = false;
+  let newBoundaryFromContext = false;
+  let sawAddition = false;
+  let sawDeletion = false;
+  for (const line of hunk.lines) {
+    if (line.kind === "deletion") {
+      sawDeletion = true;
+      if (line.old_lineno !== null) oldLines.push(line.old_lineno);
+      if (line.new_lineno !== null) newBeforeBoundary = Math.max(newBeforeBoundary, line.new_lineno);
+    } else if (line.kind === "addition") {
+      sawAddition = true;
+      if (line.new_lineno !== null) newLines.push(line.new_lineno);
+      if (line.old_lineno !== null) oldBeforeBoundary = Math.max(oldBeforeBoundary, line.old_lineno);
+    } else {
+      if (!sawAddition && line.old_lineno !== null) {
+        oldBeforeBoundary = Math.max(oldBeforeBoundary, line.old_lineno);
+        oldBoundaryFromContext = true;
+      }
+      if (!sawDeletion && line.new_lineno !== null) {
+        newBeforeBoundary = Math.max(newBeforeBoundary, line.new_lineno);
+        newBoundaryFromContext = true;
+      }
+    }
+  }
+  const old = contiguousRanges(oldLines);
+  const next = contiguousRanges(newLines);
+  return {
+    old: old.length ? old : [{ startLine: oldBoundaryFromContext ? oldBeforeBoundary : hunk.old_start, lineCount: 0 }],
+    new: next.length ? next : [{ startLine: newBoundaryFromContext ? newBeforeBoundary : hunk.new_start, lineCount: 0 }],
+  };
 }
 
 /**
@@ -85,30 +157,26 @@ export function projectHunkRailSides(
   controlHeight = HUNK_RAIL_CONTROL_HEIGHT,
 ): ProjectedHunkRailRange | null {
   if (!Number.isFinite(viewportHeight) || viewportHeight <= 0 || controlHeight <= 0) return null;
-  const projected: { screen: MergeScreenRange; rawTop: number }[] = [];
+  const projected: MergeScreenRange[] = [];
   for (const side of sides) {
     if (!side.range) continue;
     const screen = projectSide(side.range, side.documentOffset, viewportHeight);
     if (!screen || screen.visibility === "unmeasured") continue;
-    projected.push({
-      screen,
-      rawTop: Math.min(side.range.top, side.range.bottom) + side.documentOffset,
-    });
+    projected.push(screen);
   }
   if (!projected.length) return null;
   const visible = projected.length > 1
     ? projected.some((item, index) =>
-      projected.slice(index + 1).some(other => shouldConnectMergeRanges(item.screen, other.screen)))
-    : projected[0].screen.visibility === "visible";
+      projected.slice(index + 1).some(other => shouldConnectMergeRanges(item, other)))
+    : projected[0].visibility === "visible";
   if (!visible) return null;
-  const rangeTop = Math.min(...projected.map(item => item.screen.top));
-  const rangeBottom = Math.max(...projected.map(item => item.screen.bottom));
+  const rangeTop = Math.min(...projected.map(item => item.top));
+  const rangeBottom = Math.max(...projected.map(item => item.bottom));
   if (rangeBottom <= rangeTop) return null;
-  const rawTop = Math.min(...projected.map(item => item.rawTop));
   return {
     rangeTop,
     rangeBottom,
-    controlTop: placeControl(rangeTop, rangeBottom, rawTop, viewportHeight, controlHeight),
+    controlTop: placeControl(rangeTop, rangeBottom, viewportHeight, controlHeight),
   };
 }
 

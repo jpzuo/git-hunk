@@ -55,7 +55,7 @@ async function dragNativeScrollbar(page: Page, scroller: Locator, ratio: number)
 
 test("an editable workdir diff scrolls by wheel and minimap and restores its position after remount", async ({ page }) => {
   await openChangedFile(page, "changed");
-  const scroller = page.locator('[data-diff-scroller="merge"]');
+  const scroller = page.locator('[data-diff-scroller="merge"][data-diff-mode="editable"]');
   await expectOverflowing(scroller);
   const minimap = page.getByRole("scrollbar", { name: "差异概览尺" });
 
@@ -95,7 +95,7 @@ test("an editable workdir diff scrolls by wheel and minimap and restores its pos
 
 test("a staged read-only diff scrolls inside its bounded viewport", async ({ page }) => {
   await openChangedFile(page, "staged");
-  const scroller = page.locator('[data-diff-scroller="readonly"]');
+  const scroller = page.locator('[data-diff-scroller="merge"][data-diff-mode="readonly"]');
   await expectOverflowing(scroller);
 
   const before = await scroller.evaluate((element) => element.scrollTop);
@@ -103,7 +103,8 @@ test("a staged read-only diff scrolls inside its bounded viewport", async ({ pag
   await page.mouse.move(box!.x + box!.width / 2, box!.y + 160);
   await page.mouse.wheel(0, 360);
   await expect.poll(() => scroller.evaluate((element) => element.scrollTop)).toBeGreaterThan(before + 100);
-  await expect(page.locator("[data-code-row]").first()).toBeVisible();
+  await expect(page.locator('.cm-merge-a .cm-line').first()).toBeVisible();
+  await expect(page.locator('.cm-content[contenteditable="true"]')).toHaveCount(0);
 });
 
 test("staged and unstaged diff tabs keep independent bounded scrollers", async ({ page }) => {
@@ -113,7 +114,7 @@ test("staged and unstaged diff tabs keep independent bounded scrollers", async (
     page.locator("aside section").filter({ has: page.locator("header span", { hasText: new RegExp(`^${title}$`) }) });
 
   await group("已暂存的更改").getByText("file.ts", { exact: true }).click();
-  const readOnly = page.locator('[data-diff-scroller="readonly"]');
+  const readOnly = page.locator('[data-diff-scroller="merge"][data-diff-mode="readonly"]');
   await expectOverflowing(readOnly);
   const readOnlyBox = await readOnly.boundingBox();
   await page.mouse.move(readOnlyBox!.x + readOnlyBox!.width / 2, readOnlyBox!.y + 160);
@@ -121,7 +122,7 @@ test("staged and unstaged diff tabs keep independent bounded scrollers", async (
   await expect.poll(() => readOnly.evaluate((element) => element.scrollTop)).toBeGreaterThan(100);
 
   await group("更改").getByText("file.ts", { exact: true }).click();
-  const editable = page.locator('[data-diff-scroller="merge"]');
+  const editable = page.locator('[data-diff-scroller="merge"][data-diff-mode="editable"]');
   await expectOverflowing(editable);
   await editable.evaluate((element) => { element.scrollTop = 1400; });
   await expect.poll(() => editable.evaluate((element) => element.scrollTop)).toBe(1400);
@@ -145,7 +146,7 @@ test("native scrollbar thumbs scroll editable and read-only diffs", async ({ pag
   await dragNativeScrollbar(page, editable, 0.7);
 
   await openChangedFile(page, "staged");
-  const readOnly = page.locator('[data-diff-scroller="readonly"]');
+  const readOnly = page.locator('[data-diff-scroller="merge"][data-diff-mode="readonly"]');
   await expectOverflowing(readOnly);
   await dragNativeScrollbar(page, readOnly, 0.7);
 });
