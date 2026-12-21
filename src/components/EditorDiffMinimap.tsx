@@ -22,17 +22,24 @@ export function EditorDiffMinimap({ merge }: { merge: MergeView }) {
         setViewport({ from: scroller.scrollTop / total, to: Math.min(1, (scroller.scrollTop + scroller.clientHeight) / total) });
         if (!invalid) return;
         invalid = false;
-        const editor = merge.b, doc = editor.state.doc;
+        // A whole-file deletion has an empty right document; follow the old
+        // side instead so the overview still spans the visible change.
+        const followOld = merge.b.state.doc.length === 0 && merge.a.state.doc.length > 0;
+        const editor = followOld ? merge.a : merge.b, doc = editor.state.doc;
         const padding = editor.documentTop - scroller.getBoundingClientRect().top + scroller.scrollTop;
         const position = (index: number) => {
           if (index >= doc.lines) return (padding + editor.contentHeight) / total;
           return (padding + editor.lineBlockAt(doc.line(Math.max(1, index + 1)).from).top) / total;
         };
         const markers = merge.chunks.map(chunk => {
-          const first = doc.lineAt(Math.min(doc.length, chunk.fromB)).number - 1;
-          const end = chunk.toB === chunk.fromB ? first : doc.lineAt(Math.max(0, Math.min(doc.length, chunk.toB - 1))).number;
+          const from = followOld ? chunk.fromA : chunk.fromB;
+          const to = followOld ? chunk.toA : chunk.toB;
+          const first = doc.lineAt(Math.min(doc.length, from)).number - 1;
+          const end = to === from ? first : doc.lineAt(Math.max(0, Math.min(doc.length, to - 1))).number;
           return { from: position(first), to: position(end),
-            color: chunk.fromB === chunk.toB ? diffColors.deleted.border : chunk.fromA === chunk.toA ? diffColors.added.border : diffColors.modified.border };
+            color: chunk.fromB === chunk.toB ? diffColors.deleted.border
+              : chunk.fromA === chunk.toA ? diffColors.added.border
+                : diffColors.modified.border };
         });
         setLayers([{ markers }]);
       });

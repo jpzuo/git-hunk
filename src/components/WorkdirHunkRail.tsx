@@ -5,6 +5,7 @@ import type { DiffDocumentRange, DiffGeometry } from "../utils/diffGeometry";
 import {
   HUNK_RAIL_CONTROL_HEIGHT,
   HUNK_RAIL_WIDTH,
+  hunkChangedRanges,
   hunkRailTone,
   projectHunkRailSides,
   type ProjectedHunkRailRange,
@@ -19,18 +20,31 @@ interface WorkdirHunkRailProps {
   pending?: boolean;
   onSelectHunk?: (hunkIndex: number, expectedVersion: string) => void;
   onStageHunk?: (hunkIndex: number) => void | Promise<void>;
+  onUnstageHunk?: (hunkIndex: number) => void | Promise<void>;
   onDiscardHunk?: (hunkIndex: number) => void | Promise<void>;
   onRestoreFocus?: () => void;
 }
 
+interface RailMarker {
+  top: number;
+  bottom: number;
+}
+
 interface RailItem extends ProjectedHunkRailRange {
   hunk: Hunk;
+  markers: RailMarker[];
+}
+
+interface MeasuredHunkRange {
+  side: "left" | "right";
+  range: DiffDocumentRange;
+  /** False for a zero-height insertion/deletion boundary. */
+  changed: boolean;
 }
 
 interface HunkDocumentRanges {
   hunk: Hunk;
-  left: DiffDocumentRange | null;
-  right: DiffDocumentRange | null;
+  ranges: MeasuredHunkRange[];
 }
 
 interface GeometryCache {
@@ -71,8 +85,22 @@ function sameSnapshot(a: RailSnapshot, b: RailSnapshot): boolean {
       return next.hunk === item.hunk
         && next.controlTop === item.controlTop
         && next.rangeTop === item.rangeTop
-        && next.rangeBottom === item.rangeBottom;
+        && next.rangeBottom === item.rangeBottom
+        && next.markers.length === item.markers.length
+        && next.markers.every((marker, markerIndex) =>
+          marker.top === item.markers[markerIndex].top && marker.bottom === item.markers[markerIndex].bottom);
     });
+}
+
+function mergeIntervals(intervals: RailMarker[]): RailMarker[] {
+  const sorted = [...intervals].sort((a, b) => a.top - b.top);
+  const merged: RailMarker[] = [];
+  for (const interval of sorted) {
+    const last = merged[merged.length - 1];
+    if (last && interval.top <= last.bottom) last.bottom = Math.max(last.bottom, interval.bottom);
+    else merged.push({ ...interval });
+  }
+  return merged;
 }
 
 /** Per-hunk controls in the fixed gutter between the old and working versions. */
@@ -85,6 +113,7 @@ export function WorkdirHunkRail({
   pending = false,
   onSelectHunk,
   onStageHunk,
+  onUnstageHunk,
   onDiscardHunk,
   onRestoreFocus,
 }: WorkdirHunkRailProps) {
@@ -116,12 +145,19 @@ export function WorkdirHunkRail({
       || cache.hunks !== currentHunks
       || cache.versionToken !== token
       || cache.revision !== viewport.revision) {
-      // Measure each hunk's two versions once per document/layout revision.
-      ranges = currentHunks.map(hunk => ({
-        hunk,
-        left: currentGeometry.measureRange("left", hunk.old_start, hunk.old_lines),
-        right: currentGeometry.measureRange("right", hunk.new_start, hunk.new_lines),
-      }));
+      // Measure only lines that changed, excluding the hunk's context. Both
+      // versions are measured once per document/layout revision.
+      ranges = currentHunks.map(hunk => {
+        const changed = hunkChangedRanges(hunk);
+        const measured: MeasuredHunkRange[] = [];
+        for (const [side, entries] of [["left", changed.old], ["right", changed.new]] as const) {
+          for (const entry of entries) {
+            const range = currentGeometry.measureRange(side, entry.startLine, entry.lineCount);
+            if (range) measured.push({ side, range, changed: entry.lineCount > 0 });
+          }
+        }
+        return { hunk, ranges: measured };
+      });
       cacheRef.current = {
         geometry: currentGeometry,
         hunks: currentHunks,
@@ -136,11 +172,20 @@ export function WorkdirHunkRail({
     if (enabledRef.current && viewport.viewportHeight > 0) {
       for (const entry of ranges) {
         // Only scrolling changes the offsets here; document coordinates stay valid.
-        const projected = projectHunkRailSides([
-          { range: entry.left, documentOffset: viewport.leftOffset },
-          { range: entry.right, documentOffset: viewport.rightOffset },
-        ], viewport.viewportHeight);
-        if (projected) items.push({ hunk: entry.hunk, ...projected });
+        const sides = entry.ranges.map(({ side, range }) => ({
+          range,
+          documentOffset: side === "left" ? viewport.leftOffset : viewport.rightOffset,
+        }));
+        const projected = projectHunkRailSides(sides, viewport.viewportHeight);
+        if (!projected) continue;
+        const markers = mergeIntervals(entry.ranges.flatMap(({ side, range, changed }) => {
+          if (!changed) return [];
+          const visible = projectHunkRailSides([
+            { range, documentOffset: side === "left" ? viewport.leftOffset : viewport.rightOffset },
+          ], viewport.viewportHeight);
+          return visible ? [{ top: visible.rangeTop, bottom: visible.rangeBottom }] : [];
+        }));
+        items.push({ hunk: entry.hunk, markers, ...projected });
       }
     }
     const next: RailSnapshot = {
@@ -209,24 +254,25 @@ export function WorkdirHunkRail({
     ? `calc(50% - ${HUNK_RAIL_WIDTH / 2}px)`
     : snapshot.laneCenter - HUNK_RAIL_WIDTH / 2;
   const canSelect = Boolean(versionToken && onSelectHunk);
-  return <div ref={rootRef} role="group" aria-label="工作区变更块操作" data-workdir-hunk-rail
+  return <div ref={rootRef} role="group" aria-label="差异变更块操作" data-workdir-hunk-rail
     className="pointer-events-none absolute inset-y-0 z-20" style={{ left, width: HUNK_RAIL_WIDTH }}>
     <div aria-hidden="true" data-workdir-hunk-rail-background className="absolute inset-0 bg-[#1b1e22]" />
-    {visibleItems.map(({ hunk, controlTop, rangeTop, rangeBottom }) => {
+    {visibleItems.map(({ hunk, controlTop, markers }) => {
       const selected = selectedHunkIndex === hunk.index;
       const color = diffColors[hunkRailTone(hunk)];
       const label = hunk.index + 1;
       return <Fragment key={`${hunk.index}:${hunk.old_start}:${hunk.old_lines}:${hunk.new_start}:${hunk.new_lines}`}>
-        <div aria-hidden="true" data-workdir-hunk-span={hunk.index}
-          onClick={canSelect ? () => selectHunk(hunk) : undefined}
-          className={`absolute left-1/2 z-10 w-[6px] -translate-x-1/2 rounded-md border-x ${canSelect ? "pointer-events-auto cursor-pointer" : ""}`}
-          style={{
-            top: rangeTop,
-            height: Math.max(1, rangeBottom - rangeTop),
-            backgroundColor: selected ? "#3a424c" : color.background,
-            borderColor: selected ? "#8b96a3" : color.border,
-            opacity: selected ? 1 : 0.8,
-          }} />
+        {markers.map((marker, markerIndex) => <div key={markerIndex} aria-hidden="true" data-workdir-hunk-span={hunk.index}
+            data-workdir-hunk-segment={markers.length > 1 ? markerIndex : undefined}
+            onClick={canSelect ? () => selectHunk(hunk) : undefined}
+            className={`absolute left-1/2 z-10 w-[6px] -translate-x-1/2 rounded-md border-x ${canSelect ? "pointer-events-auto cursor-pointer" : ""}`}
+            style={{
+              top: marker.top,
+              height: Math.max(1, marker.bottom - marker.top),
+              backgroundColor: selected ? "#3a424c" : color.background,
+              borderColor: selected ? "#8b96a3" : color.border,
+              opacity: selected ? 1 : 0.8,
+            }} />)}
         <div role="group" aria-label={`变更块 ${label} 操作`} data-workdir-hunk={hunk.index}
           data-workdir-hunk-selected={selected || undefined}
           onFocus={event => focus(event, hunk)} onBlur={blur}
@@ -235,6 +281,10 @@ export function WorkdirHunkRail({
           {onStageHunk && <button type="button" className={buttonClass} aria-label={`暂存变更块 ${label}`} title={`暂存变更块 ${label}`}
             disabled={pending} onClick={() => void onStageHunk(hunk.index)}>
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m12 4-4 4 4 4M7 4 3 8l4 4" /></svg>
+          </button>}
+          {onUnstageHunk && <button type="button" className={buttonClass} aria-label={`取消暂存变更块 ${label}`} title={`取消暂存变更块 ${label}`}
+            disabled={pending} onClick={() => void onUnstageHunk(hunk.index)}>
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m4 4 4 4-4 4m5-8 4 4-4 4" /></svg>
           </button>}
           {onDiscardHunk && <button type="button" className={buttonClass} aria-label={`丢弃变更块 ${label}`} title={`丢弃变更块 ${label}`}
             disabled={pending} onClick={() => void onDiscardHunk(hunk.index)}>

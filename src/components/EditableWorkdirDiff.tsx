@@ -60,7 +60,7 @@ export function EditableWorkdirDiff(props: ComponentProps<typeof SideBySideDiff>
     </>} />
     <DocumentStatus doc={doc} />
     {!doc.disk.exists && !doc.dirty ? <div className="p-5 text-[12px] text-[#e2c08d]">工作区文件已被删除</div> : doc.disk.content === null && !doc.dirty ? <div className="p-5 text-[12px] text-[#e2c08d]">{doc.disk.read_only_reason}</div> :
-      <DocumentCodeEditor doc={doc} wrap={wrap} original={pair.old_content} activeTab={activeTab} isActive={props.isActive ?? true} readOnly={Boolean(doc.disk.read_only_reason)}
+      <DocumentCodeEditor doc={doc} wrap={wrap} original={pair.old_content} originalExists={pair.old_exists} activeTab={activeTab} isActive={props.isActive ?? true} readOnly={Boolean(doc.disk.read_only_reason)}
         onSelectLine={line => selectHunkAtLine(line, "new")}
         onSelectBaselineLine={line => selectHunkAtLine(line, "old")}
         renderMergeOverlay={(geometry, restoreFocus) => <WorkdirHunkRail
