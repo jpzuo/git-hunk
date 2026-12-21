@@ -24,6 +24,7 @@ import {
   RefreshCw,
   ChevronDown,
   Search,
+  Settings as SettingsIcon,
   X,
   Check,
   Globe,
@@ -79,6 +80,7 @@ import { WorkdirDiffTabs } from "./components/WorkdirDiffTabs";
 import { createRefreshCounters, createRefreshScheduler, type RefreshDomain } from "./hooks/refreshScheduler";
 import { gitCommandAvailability } from "./commands/availability";
 import { SourceControlPanel } from "./components/SourceControlPanel";
+import { SystemSettingsDialog } from "./components/SystemSettingsDialog";
 import { IconButton } from "./components/IconButton";
 import { CommitStatistics } from "./components/CommitStatistics";
 import { StashPanel } from "./components/StashPanel";
@@ -267,6 +269,7 @@ export default function App() {
   // 自动更新：检查 / 下载 / 安装状态机 + 关于弹窗开关
   const updater = useUpdater();
   const [updaterOpen, setUpdaterOpen] = useState(false);
+  const [systemSettingsOpen, setSystemSettingsOpen] = useState(false);
   // 界面缩放（Ctrl+= / Ctrl+- / Ctrl+0）
   const {
     zoom: zoomLevel,
@@ -3191,6 +3194,20 @@ export default function App() {
               打开仓库
             </span>
           </button>
+          <button
+            type="button"
+            aria-label="系统设置"
+            title="系统设置"
+            className="group relative flex h-[40px] w-[38px] shrink-0 cursor-pointer items-center justify-center rounded-[10px] border-0 bg-transparent text-[#7f8995] transition-colors hover:bg-[#22272d] hover:text-[#eef1f4]"
+            onClick={() => setSystemSettingsOpen(true)}
+          >
+            <span className="flex items-center justify-center">
+              <SettingsIcon size={18} strokeWidth={1.75} />
+            </span>
+            <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-2 hidden -translate-y-1/2 whitespace-nowrap rounded-lg border border-[#49525d] bg-[#272b31] px-2 py-1 text-[11px] font-normal text-[#d4d9df] shadow-[0_2px_8px_rgba(0,0,0,0.5)] group-hover:block">
+              系统设置
+            </span>
+          </button>
         </nav>
 
         <ResizableSplit
@@ -4617,6 +4634,7 @@ export default function App() {
           onSkip={updater.skip}
         />
       )}
+      {systemSettingsOpen && <SystemSettingsDialog onClose={() => setSystemSettingsOpen(false)} />}
 
       <NotificationCenter
         notifications={notifications}

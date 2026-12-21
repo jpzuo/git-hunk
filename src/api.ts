@@ -67,6 +67,14 @@ import type {
   FileHistoryPage,
   FileBlameHunk,
 } from "./historyTypes";
+import type {
+  AiGenerateCommitRequest,
+  AiGenerationEvent,
+  AiGenerationResult,
+  AiSaveProfileInput,
+  AiSettingsView,
+  AiVerifyStagedArgs,
+} from "./ai/types";
 
 export class GitHunkError extends Error {}
 
@@ -515,6 +523,30 @@ export function createApi(workspace: string | null) {
       channel.onmessage = onProgress;
       return call<void>("update_install", { onEvent: channel });
     },
+
+    // ---------------- AI 提交助手 ----------------
+    getAiSettings: () => call<AiSettingsView>("ai_get_settings"),
+    saveAiProfile: (input: AiSaveProfileInput) =>
+      call<AiSettingsView>("ai_save_profile", { profile: input }),
+    deleteAiProfile: (id: string) =>
+      call<AiSettingsView>("ai_delete_profile", { profileId: id }),
+    selectAiProfile: (id: string) =>
+      call<AiSettingsView>("ai_select_profile", { profileId: id }),
+    saveAiRules: (rules: string) => call<AiSettingsView>("ai_save_rules", { rules }),
+    generateAiCommit: (
+      request: AiGenerateCommitRequest,
+      onEvent: (event: AiGenerationEvent) => void,
+    ) => {
+      const channel = new Channel<AiGenerationEvent>();
+      channel.onmessage = onEvent;
+      return call<AiGenerationResult>("ai_generate_commit", { request, onEvent: channel }, true);
+    },
+    cancelAiGeneration: (requestId: string) =>
+      invoke<void>("ai_cancel_generation", { requestId }).catch(error => {
+        throw new GitHunkError(typeof error === "string" ? error : error instanceof Error ? error.message : String(error));
+      }),
+    verifyAiStaged: (args: AiVerifyStagedArgs) =>
+      call<boolean>("ai_verify_staged", { ...args }),
   };
 }
 

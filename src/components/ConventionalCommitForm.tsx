@@ -3,8 +3,15 @@
  */
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, Check, Loader2, MoreHorizontal } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, ChevronUp, Loader2, MoreHorizontal, Sparkles, Square } from "lucide-react";
 import type { MenuEntry } from "../commands/menus";
+import type { AiCommitDraft } from "../ai/types";
+import { useAiCommitGeneration } from "../ai/useAiCommitGeneration";
+
+/** AI 只读取对应工作区的暂存区；命令面板不提供 AI 入口。 */
+export interface CommitAiContext {
+  workspace: string;
+}
 
 export interface CommitTypeOption {
   value: string;
@@ -61,6 +68,8 @@ export const COMMIT_TYPES: CommitTypeOption[] = [
     badgeColor: "#e11d48",
   },
 ];
+
+const ALLOWED_COMMIT_TYPES = COMMIT_TYPES.map((type) => type.value);
 
 export function buildCommitMessage(
   type: string,
@@ -176,6 +185,8 @@ interface Props {
   /** 嵌入命令面板时去掉侧栏底色并允许焦点直接落在消息输入框。 */
   embedded?: boolean;
   autoFocus?: boolean;
+  /** 提供后显示 AI 生成图标；只生成并回填一条消息，不会暂存或提交。 */
+  aiContext?: CommitAiContext;
 }
 
 const inputCls =
@@ -205,6 +216,7 @@ export const ConventionalCommitForm = React.memo(
     onMenuCommand,
     embedded = false,
     autoFocus = false,
+    aiContext,
   }: Props) {
     const initial = useRef(
       initialMessage.match(
@@ -239,6 +251,45 @@ export const ConventionalCommitForm = React.memo(
     const [submissionError, setSubmissionError] = useState<string | null>(null);
     const submitting = useRef(false);
 
+    const applyAiDraft = (draft: AiCommitDraft) => {
+      if (COMMIT_TYPES.some((option) => option.value === draft.type)) setType(draft.type);
+      setScope(draft.scope);
+      setSubject(draft.subject);
+      setBody(draft.body);
+      setBreaking(draft.breaking);
+      if (draft.body.trim() || draft.breaking.trim()) setShowMore(true);
+      setSubmissionError(null);
+    };
+
+    const ai = useAiCommitGeneration({
+      workspace: aiContext?.workspace ?? "",
+      allowedTypes: ALLOWED_COMMIT_TYPES,
+      disabled: !aiContext || committing || syncLoading,
+      onApplyDraft: applyAiDraft,
+    });
+    const aiActive = ai.active;
+    const fieldsDisabled = committing || aiActive;
+    const aiDisabled = aiActive || committing || syncLoading || hasConflicts || stagedCount <= 0;
+    const aiTitle = hasConflicts
+      ? "存在未解决的冲突文件，无法生成提交信息"
+      : stagedCount <= 0
+        ? "请先暂存要提交的更改（AI 仅使用暂存区）"
+        : committing
+          ? "正在提交，暂时无法使用 AI 生成提交信息"
+          : syncLoading
+            ? "正在执行 Git 操作，暂时无法使用 AI 生成提交信息"
+            : aiActive
+              ? "正在生成提交信息…"
+              : "AI 生成提交信息（仅使用暂存区）";
+    const aiNoticeClass =
+      ai.status === "error"
+        ? "border-[#c74e39]/25 bg-[#c74e39]/10 text-[#f4aa9d]"
+        : ai.status === "unconfigured"
+          ? "border-[#d7ba7d]/25 bg-[#d7ba7d]/10 text-[#e7cfa7]"
+          : ai.status === "success"
+            ? "border-[#3f8f68]/30 bg-[#3f8f68]/10 text-[#a9d8bd]"
+            : "border-white/[0.06] bg-white/[0.03] text-[#b9c6d3]";
+
     const activeMessage = useMemo(() => {
       return buildCommitMessage(type, scope, subject, body, breaking, closes);
     }, [type, scope, subject, body, breaking, closes]);
@@ -266,6 +317,8 @@ export const ConventionalCommitForm = React.memo(
         !isMessageValid ||
         hasConflicts ||
         stagedCount === 0 ||
+        aiActive ||
+        committing ||
         submitting.current
       )
         return;
@@ -294,7 +347,7 @@ export const ConventionalCommitForm = React.memo(
     };
 
     const handlePushOnly = async () => {
-      if (!onPush || pushLoading) return;
+      if (!onPush || pushLoading || aiActive) return;
       setPushLoading(true);
       setSubmissionError(null);
       try {
@@ -313,7 +366,7 @@ export const ConventionalCommitForm = React.memo(
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center gap-1.5">
             <select
-              disabled={committing}
+              disabled={fieldsDisabled}
               className="flex-1 min-w-0 bg-[#2b3037] text-[#d4d9df] border border-[#39414b] focus:border-[#3f8f68] outline-none rounded-lg px-1.5 py-1 text-[12px] cursor-pointer"
               value={type}
               onChange={(e) => setType(e.target.value)}
@@ -331,7 +384,7 @@ export const ConventionalCommitForm = React.memo(
             </select>
 
             <input
-              disabled={committing}
+              disabled={fieldsDisabled}
               type="text"
               className="w-[108px] shrink-0 bg-[#2b3037] text-[#d4d9df] placeholder-[#7f8995] border border-[#39414b] focus:border-[#3f8f68] outline-none rounded-lg px-2 py-1 text-[12px]"
               placeholder="模块 (选填)"
@@ -340,21 +393,68 @@ export const ConventionalCommitForm = React.memo(
             />
           </div>
 
-          <input
-            disabled={committing}
-            autoFocus={autoFocus}
-            type="text"
-            className={`${inputCls} commit-input`}
-            placeholder="消息 (Ctrl+Enter 提交)"
-            value={subject}
-            onChange={(e) => setSubject(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-                e.preventDefault();
-                handleExecuteCommit("commit");
-              }
-            }}
-          />
+          <div className="flex items-center gap-1.5">
+            <input
+              disabled={fieldsDisabled}
+              autoFocus={autoFocus}
+              type="text"
+              className={`${inputCls} commit-input min-w-0 flex-1`}
+              placeholder="消息 (Ctrl+Enter 提交)"
+              value={subject}
+              onChange={(e) => setSubject(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+                  e.preventDefault();
+                  handleExecuteCommit("commit");
+                }
+              }}
+            />
+            {aiContext && (
+              <button
+                type="button"
+                className="inline-flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-lg border border-[#4a7f64]/45 bg-[#233a2f] p-0 text-[#b5dfc5] transition-colors hover:border-[#5d9e7b]/60 hover:bg-[#2a4939] hover:text-white focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#7db696] disabled:cursor-default disabled:opacity-45"
+                aria-label="AI 生成提交信息"
+                aria-busy={aiActive}
+                title={aiTitle}
+                disabled={aiDisabled}
+                onClick={ai.start}
+              >
+                {aiActive ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} strokeWidth={2} />}
+              </button>
+            )}
+          </div>
+
+          {ai.message && (
+            <div
+              role={ai.status === "error" ? "alert" : "status"}
+              className={`flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] leading-snug ${aiNoticeClass}`}
+            >
+              {aiActive ? (
+                <Loader2 size={12} className="shrink-0 animate-spin text-[#8fc9aa]" />
+              ) : ai.status === "success" ? (
+                <Check size={12} className="shrink-0" />
+              ) : ai.status === "error" || ai.status === "unconfigured" ? (
+                <AlertTriangle size={12} className="shrink-0" />
+              ) : (
+                <Sparkles size={12} className="shrink-0" />
+              )}
+              <span
+                className={aiActive ? "min-w-0 flex-1 truncate" : "min-w-0 flex-1 break-words"}
+                title={aiActive && ai.message ? ai.message : undefined}
+              >
+                {ai.message}
+              </span>
+              {aiActive && (
+                <button
+                  type="button"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-md border border-white/10 bg-white/5 px-1.5 py-0.5 text-[10.5px] text-[#d7dee5] transition-colors hover:bg-white/10"
+                  onClick={ai.stop}
+                >
+                  <Square size={8} fill="currentColor" /> 停止
+                </button>
+              )}
+            </div>
+          )}
 
           <div className="flex items-center">
             <button
@@ -379,7 +479,7 @@ export const ConventionalCommitForm = React.memo(
           {showMore && (
             <div className="flex flex-col gap-1.5 pt-0.5">
               <textarea
-                disabled={committing}
+                disabled={fieldsDisabled}
                 className={`${inputCls} resize-y min-h-[54px]`}
                 placeholder="详细说明 (选填，分行描述变更细节)"
                 rows={3}
@@ -393,7 +493,7 @@ export const ConventionalCommitForm = React.memo(
                 }}
               />
               <textarea
-                disabled={committing}
+                disabled={fieldsDisabled}
                 className={`${inputCls} resize-y min-h-[40px]`}
                 placeholder="破坏性更新 (选填，例如 BREAKING CHANGE 说明)"
                 rows={2}
@@ -401,7 +501,7 @@ export const ConventionalCommitForm = React.memo(
                 onChange={(e) => setBreaking(e.target.value)}
               />
               <input
-                disabled={committing}
+                disabled={fieldsDisabled}
                 type="text"
                 className={inputCls}
                 placeholder="关闭的 ISSUE (选填，例如 #123)"
@@ -427,7 +527,7 @@ export const ConventionalCommitForm = React.memo(
         </div>
 
         <label className="flex items-center gap-2 text-[11px] text-[#99a2ad]" title="使用 --no-verify 跳过本次提交的 pre-commit 和 commit-msg 校验；提交成功后自动恢复">
-          <input type="checkbox" className="accent-[#3f8f68]" checked={noVerify} disabled={committing || syncLoading} onChange={event => onNoVerifyChange?.(event.target.checked)} />
+          <input type="checkbox" className="accent-[#3f8f68]" checked={noVerify} disabled={fieldsDisabled || syncLoading} onChange={event => onNoVerifyChange?.(event.target.checked)} />
           跳过本次校验
         </label>
         {submissionError && (
@@ -442,6 +542,7 @@ export const ConventionalCommitForm = React.memo(
             disabled={
               pushLoading ||
               committing ||
+              aiActive ||
               syncLoading ||
               (stagedCount === 0
                 ? (!needsPublish && ahead === 0) || !onPush || !canPublish
@@ -453,7 +554,9 @@ export const ConventionalCommitForm = React.memo(
               else void handleExecuteCommit("commit");
             }}
             title={
-              stagedCount === 0 && needsPublish
+              aiActive
+                ? "AI 正在生成提交信息，请等待完成或先停止生成"
+                : stagedCount === 0 && needsPublish
                 ? canPublish
                   ? "发布当前本地分支到远程，并设置上游"
                   : "请先创建第一个提交，再发布分支"
@@ -495,11 +598,12 @@ export const ConventionalCommitForm = React.memo(
             <div className="relative shrink-0">
               <button
                 type="button"
-                className="flex h-[28px] w-[26px] items-center justify-center rounded-lg border-0 bg-white/5 text-[#d4d9df] transition-colors hover:bg-[#2d3239] hover:text-white"
+                className="flex h-[28px] w-[26px] items-center justify-center rounded-lg border-0 bg-white/5 text-[#d4d9df] transition-colors hover:bg-[#2d3239] hover:text-white disabled:cursor-default disabled:opacity-40"
                 aria-haspopup="menu"
                 aria-expanded={menuOpen}
                 aria-label="更多提交操作"
                 title="更多提交操作"
+                disabled={aiActive || committing || syncLoading}
                 onClick={() => setMenuOpen((open) => !open)}
               >
                 <MoreHorizontal size={14} strokeWidth={2} />
