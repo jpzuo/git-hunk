@@ -88,7 +88,7 @@ test("restoring a workdir diff tab keeps the same hunk control position", async 
   await expect(button(page, "暂存变更块 2")).toBeVisible();
   await page.getByRole("button", { name: "文件目录", exact: true }).click();
   await page.locator("aside").getByText("README.md", { exact: true }).click();
-  await expect(page.getByRole("textbox", { name: "文件内容编辑器", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "查看源码", exact: true })).toBeVisible();
   await page.locator('[data-tab-id="workdir:unstaged:file.ts"]').click();
   const remounted = page.locator('[data-diff-scroller="merge"]');
   await expect.poll(() => remounted.evaluate(element => element.scrollTop)).toBe(3600);

@@ -46,10 +46,24 @@ export function WorkspaceFilePage({workspace, path, refreshNonce, activeTab, onN
     return () => { current = false; if (timer !== undefined) window.clearTimeout(timer); };
   }, [api, path, doc?.key, doc?.generation, doc?.contentRevision, blameContentVersion, blameRetry, blameEnabled]);
   const wrap = useCodeWrap();
-  const [preview, setPreview] = useState(false);
-  const contentVersion = useSyncExternalStore(fn => preview ? subscribeDocumentContent(documentKey(workspace, path), fn) : () => {}, () => preview ? doc?.contentRevision ?? 0 : 0);
   const markdown = /\.(md|markdown|mdown|mkd)$/i.test(path);
-  const html = useMemo(() => preview && markdown && doc ? sanitizeMarkdownHtml(marked.parse(doc.text, {gfm: true, breaks: true}) as string) : "", [preview, markdown, doc?.key, doc?.generation, contentVersion]);
+  // 手动切换只对当前 path 生效；path/跳转目标变化后立即回到该文件类型的默认视图。
+  // 带目标行（全局搜索命中）时保留源码视图，确保行定位和命中高亮仍然有效。
+  const jumpNonce = activeTab?.jumpNonce;
+  const defaultPreview = markdown && activeTab?.targetLine === undefined;
+  const [viewOverride, setViewOverride] = useState<{path: string; jumpNonce?: number; preview: boolean} | null>(null);
+  const preview = viewOverride?.path === path && viewOverride.jumpNonce === jumpNonce ? viewOverride.preview : defaultPreview;
+  useEffect(() => { setViewOverride(null); }, [path, jumpNonce]);
+  const contentVersion = useSyncExternalStore(fn => preview ? subscribeDocumentContent(documentKey(workspace, path), fn) : () => {}, () => preview ? doc?.contentRevision ?? 0 : 0);
+  const html = useMemo(() => {
+    if (!preview || !markdown || !doc) return "";
+    try {
+      return sanitizeMarkdownHtml(marked.parse(doc.text, {gfm: true, breaks: true}) as string);
+    } catch (cause) {
+      console.error("Markdown 解析异常:", cause);
+      return "<p>Markdown 解析失败，请查看源码。</p>";
+    }
+  }, [preview, markdown, doc?.key, doc?.generation, contentVersion]);
   const report = (cause: unknown) => onShowToast?.("error", String(cause));
   if (error) return <div className="flex-1 p-6 text-[13px] text-[#e2c08d]">无法打开工作区文件：{path}<p>{error}</p><button className="ml-1 cursor-pointer rounded-lg border-none bg-[#2b3037] px-2.5 py-1 text-[12px] text-[#d4d9df] transition-colors hover:bg-[#39414b] hover:text-white" onClick={() => onOpenFileExternal?.(path)}>外部打开</button></div>;
   if (!doc) return <div className="flex-1 p-4 text-[12px] text-[#87919c]">正在打开文件…</div>;
@@ -61,7 +75,7 @@ export function WorkspaceFilePage({workspace, path, refreshNonce, activeTab, onN
       <CodeWrapButton />
       {blameError && <button type="button" title={blameError} className="cursor-pointer px-1 text-[10px] text-[#e2c08d] hover:text-white" onClick={() => setBlameRetry(n => n + 1)}>行归属读取失败 · 重试</button>}
       {onOpenFileHistory && <IconButton tooltip="查看文件历史" icon={<GitCommitHorizontal size={13}/>} onClick={() => onOpenFileHistory(path)}/>}
-      {markdown && <IconButton tooltip={preview ? "查看源码" : "预览 Markdown"} icon={preview ? <Code size={13}/> : <Eye size={13}/>} onClick={() => setPreview(value => !value)}/>}
+      {markdown && <IconButton tooltip={preview ? "查看源码" : "预览 Markdown"} icon={preview ? <Code size={13}/> : <Eye size={13}/>} onClick={() => setViewOverride({path, jumpNonce, preview: !preview})}/>}
       {!preview && <IconButton tooltip="在当前文件中查找 (Ctrl+F)" icon={<Search size={13}/>} onClick={() => requestFind()}/>}
       <IconButton tooltip="复制文件内容" icon={<Copy size={13}/>} onClick={() => void navigator.clipboard.writeText(doc.raw).catch(report)}/>
       {onOpenFileExternal && <IconButton tooltip="外部打开" icon={<ExternalLink size={13}/>} onClick={() => onOpenFileExternal(path)}/>}
