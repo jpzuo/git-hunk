@@ -52,7 +52,7 @@ export const DiffMinimap = memo(function DiffMinimap({ layers, viewport, onNavig
   };
   return <div ref={host} role="scrollbar" tabIndex={0} aria-label={label} aria-orientation="vertical"
     aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(clamp(viewport.from) * 100)}
-    className="relative w-[14px] shrink-0 touch-none select-none overflow-hidden border-l border-[#2b2b2b] bg-[#181818] outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[#0078d4]"
+    className="relative w-[14px] shrink-0 touch-none select-none overflow-hidden border-l border-[#2a3037] bg-[#17191d] outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[#3f8f68]"
     title="点击定位，拖动浏览代码"
     onPointerDown={event => {
       if (event.button !== 0) return;

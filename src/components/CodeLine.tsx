@@ -61,8 +61,8 @@ function renderHighlightedSegment(
           style={style}
           className={
             h.active
-              ? "rounded-[2px] bg-[#9e6a03]/85 ring-1 ring-[#f8c555]/90"
-              : "rounded-[2px] bg-[#613214]/90"
+              ? "rounded-md bg-[#414a55] ring-1 ring-white/20"
+              : "rounded-md bg-[#3a424c]/70"
           }
         >
           {text.slice(ovStart - segStart, ovEnd - segStart)}

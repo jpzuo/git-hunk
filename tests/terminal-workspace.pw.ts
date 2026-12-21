@@ -51,7 +51,7 @@ test("脚本角标和控制台实例跟随当前工作区", async ({ page }) => 
   await expect(page.getByText("a-only", { exact: true })).toBeVisible();
 
   await page.locator(`[data-ws-path="${other}"]`).click();
-  await expect(page.locator('[data-ws-path="/fixture/other"]')).toHaveClass(/bg-\[#1f1f1f\]/);
+  await expect(page.locator('[data-ws-path="/fixture/other"]')).toHaveClass(/bg-\[#252c34\]/);
   await expect(page.locator("[data-run-id]")).toHaveCount(1);
   await expect(page.locator('[data-run-id="run-b"]')).toBeVisible();
   await expect(page.getByText("b-only", { exact: true })).toBeVisible();

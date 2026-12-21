@@ -16,8 +16,8 @@ interface Props {
   onShowChanges: () => void;
   onOpenOrigin: () => Promise<void>;
 }
-const field = "w-full bg-[#313131] border border-[#454545] focus:border-[#0078d4] outline-none rounded px-2 py-1.5";
-const button = "px-3 py-1.5 rounded border border-[#454545] disabled:opacity-40 disabled:cursor-default cursor-pointer";
+const field = "w-full bg-[#2b3037] border border-white/10 focus:border-[#3f8f68] outline-none rounded-lg px-2.5 py-1.5";
+const button = "px-3 py-1.5 rounded-lg text-[#d4d9df] hover:bg-white/10 disabled:opacity-40 disabled:cursor-default cursor-pointer";
 const name = (reference: string) => reference.replace(/^refs\/(heads|remotes)\//, "");
 const reference = (branch: BranchInfo) => `refs/${branch.is_remote ? "remotes" : "heads"}/${branch.name}`;
 const outcomes = { up_to_date: "无需合并", fast_forwarded: "已快进", merged: "合并成功", conflicted: "合并暂停，需解决冲突", needs_commit: "待完成合并提交", failed: "合并失败", rebased: "变基成功", rebase_paused: "变基暂停" };
@@ -98,7 +98,7 @@ export function MergeBranchDialog(props: Props) {
 
   return <div className="fixed inset-0 z-50 flex items-start justify-center pt-[48px] bg-black/50" onMouseDown={close}>
     <div ref={dialog} role="dialog" aria-modal="true" aria-label="合并分支到当前分支" aria-busy={busy}
-      className="w-[620px] max-w-[92vw] max-h-[85vh] overflow-auto bg-[#2b2d30] text-[#dfe1e5] border border-[#4b4d50] rounded-lg shadow-2xl text-[12.5px]"
+      className="w-[620px] max-w-[92vw] max-h-[85vh] overflow-auto bg-[#272b31] text-[#d4d9df] border border-white/10 rounded-2xl shadow-[0_24px_64px_rgba(0,0,0,0.5)] text-[12.5px]"
       onMouseDown={e => e.stopPropagation()} onKeyDown={e => {
         e.stopPropagation();
         if (e.nativeEvent.isComposing || e.keyCode === 229) { if (e.key === "Enter") e.preventDefault(); return; }
@@ -110,12 +110,12 @@ export function MergeBranchDialog(props: Props) {
           else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); }
         }
       }}>
-      <div className="flex justify-between items-center px-4 py-2 border-b border-[#454545]">
+      <div className="flex justify-between items-center gap-3 px-5 pt-4 pb-1">
         <strong>合并分支到当前分支</strong><button type="button" className={button} onClick={close} disabled={busy}>关闭</button>
       </div>
-      <div className="px-4 pt-3 break-all">选择来源分支，直接合并到 <strong>{targetBranch}</strong><div className="text-[#9d9d9d] mt-1">{workspace}</div></div>
-      {error && <div role="alert" className="px-4 pt-3 text-[#f48771] whitespace-pre-wrap">{error}</div>}
-      {result ? <div className="p-4 flex flex-col gap-3">
+      <div className="px-5 pt-2 break-all">选择来源分支，直接合并到 <strong>{targetBranch}</strong><div className="text-[#99a2ad] mt-1">{workspace}</div></div>
+      {error && <div role="alert" className="px-5 pt-3 text-[#f48771] whitespace-pre-wrap">{error}</div>}
+      {result ? <div className="p-5 flex flex-col gap-3">
         <strong role="status">{outcomes[result.outcome]}</strong>
         <div>{name(plan!.source_ref)} → {name(plan!.target_ref)}</div>
         <div>结果提交：{result.after_oid.slice(0, 8)}{result.conflict_count > 0 && ` · ${result.conflict_count} 个冲突文件`}</div>
@@ -128,20 +128,20 @@ export function MergeBranchDialog(props: Props) {
           {result.outcome === "failed" && atSource() && <button className={button} onClick={() => { setResult(null); setPlan(null); setDispatched(false); }}>重新选择分支</button>}
           <button className={button} onClick={close} disabled={busy}>完成</button>
         </div>
-      </div> : <div className="p-3 flex flex-col gap-2">
+      </div> : <div className="px-5 pb-5 pt-2 flex flex-col gap-2">
         <input aria-label="搜索来源分支" placeholder="搜索来源分支…" disabled={busy} className={field} value={query} onChange={e => { setQuery(e.target.value); setSelectedIndex(0); }} onKeyDown={e => {
           if (e.nativeEvent.isComposing || e.keyCode === 229) return;
           if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setSelectedIndex((activeIndex + (e.key === "ArrowDown" ? 1 : -1) + candidates.length) % Math.max(1, candidates.length)); }
           if (e.key === "Enter" && candidates[activeIndex] && !blocked) { e.preventDefault(); void merge(reference(candidates[activeIndex])); }
         }} />
         <div ref={list} role="listbox" aria-label="来源分支" className="max-h-[320px] overflow-y-auto">
-          {!branches && !error && <div role="status" className="p-3 text-[#9d9d9d]">正在读取分支…</div>}
-          {branches && !candidates.length && <div className="p-3 text-[#9d9d9d]">没有匹配的来源分支</div>}
+          {!branches && !error && <div role="status" className="p-3 text-[#99a2ad]">正在读取分支…</div>}
+          {branches && !candidates.length && <div className="p-3 text-[#99a2ad]">没有匹配的来源分支</div>}
           {candidates.map((branch, index) => <button key={reference(branch)} type="button" role="option" data-index={index} aria-selected={index === activeIndex} disabled={blocked}
             title={`将 ${branch.name} 合并到 ${targetBranch}`}
-            className={`flex w-full items-center gap-3 rounded px-3 py-2 text-left disabled:opacity-40 ${index === activeIndex ? "bg-[#2e436e]" : "hover:bg-[#393b40]"}`}
+            className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left disabled:opacity-40 ${index === activeIndex ? "bg-[#3a424c] text-[#f4f6f8]" : "hover:bg-[#2d3239]"}`}
             onMouseEnter={() => setSelectedIndex(index)} onClick={() => void merge(reference(branch))}>
-            <span className="min-w-0 flex-1 truncate">{branch.name}</span><span className="text-[11px] text-[#9d9d9d]">{branch.is_remote ? "远程" : "本地"}</span><span className="text-[11px]">合并 → {targetBranch}</span>
+            <span className="min-w-0 flex-1 truncate">{branch.name}</span><span className="text-[11px] text-[#99a2ad]">{branch.is_remote ? "远程" : "本地"}</span><span className="text-[11px]">合并 → {targetBranch}</span>
           </button>)}
         </div>
         {operationRunning && !dispatched && <div role="status">同一仓库有 Git 任务正在执行，请等待完成。</div>}

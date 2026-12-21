@@ -104,22 +104,22 @@ export function QuickPick({
 
   return (
     <div
-      className="fixed inset-0 z-[65] flex items-start justify-center bg-black/45 pt-[48px]"
+      className="fixed inset-0 z-[65] flex items-start justify-center bg-black/40 pt-[48px]"
       onMouseDown={onClose}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label={title ?? "选择"}
-        className="flex w-[620px] max-w-[92vw] flex-col overflow-hidden rounded-[6px] border border-[#454545] bg-[#252526] shadow-[0_12px_36px_rgba(0,0,0,0.7)]"
+        className="flex w-[620px] max-w-[92vw] flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#272b31] shadow-[0_24px_60px_rgba(0,0,0,0.55)]"
         onMouseDown={(event) => event.stopPropagation()}
       >
         {title && (
-          <div className="border-b border-[#2b2b2b] px-3 py-1.5 text-[11px] uppercase tracking-wider text-[#9d9d9d]">
+          <div className="px-4 pb-1 pt-3 text-[11px] uppercase tracking-wider text-[#99a2ad]">
             {title}
           </div>
         )}
-        <div className="border-b border-[#2b2b2b] p-2">
+        <div className="px-3 pb-2 pt-1">
           <input
             ref={inputRef}
             value={query}
@@ -139,27 +139,39 @@ export function QuickPick({
                 );
               } else if (event.key === "Enter") {
                 event.preventDefault();
-                const picked = filtered[active];
-                // 自由输入模式：用户输入的名称尚未存在时直接创建。
-                if (canFreeText && (!picked || picked.disabled) && query.trim()) {
+                const typed = query.trim();
+                if (canFreeText && typed) {
+                  // 自由输入优先：输入的名字与现有项完全一致才选择现有项，否则按输入的新值提交。
+                  const exact = filtered.find(item => !item.disabled && (item.label === typed || item.id === typed));
+                  if (exact) { void commit(exact); return; }
                   void commitFreeText();
                   return;
                 }
+                const picked = filtered[active];
                 void commit(picked);
               }
             }}
             placeholder={placeholder}
             spellCheck={false}
-            className="w-full rounded-[2px] border border-[#3c3c3c] bg-[#313131] px-2.5 py-1.5 text-[13px] text-[#cccccc] outline-none placeholder-[#868686] focus:border-[#0078d4]"
+            className="w-full rounded-lg border border-transparent bg-[#1e2226] px-3 py-2 text-[13px] text-[#e5e9ee] outline-none transition-colors placeholder-[#7f8995] focus:border-[#7db696]"
           />
         </div>
-        <div className="max-h-[320px] overflow-y-auto py-1" ref={listRef}>
+        <div className="max-h-[320px] overflow-y-auto p-1.5" ref={listRef}>
+          {canFreeText && query.trim() && !filtered.some(item => !item.disabled && (item.label === query.trim() || item.id === query.trim())) && (
+            <button
+              type="button"
+              className="flex w-full items-center gap-2 rounded-lg border-none bg-white/5 px-3 py-2 text-left text-[12.5px] text-[#e5e9ee] transition-colors hover:bg-[#2d3239]"
+              onClick={() => void commitFreeText()}
+            >
+              使用「{query.trim()}」
+            </button>
+          )}
           {filtered.length === 0 && (
-            <div className="py-5 text-center text-[12px] text-[#868686]">
+            <div className="py-5 text-center text-[12px] text-[#7f8995]">
               {canFreeText && query.trim() ? (
                 <button
                   type="button"
-                  className="cursor-pointer rounded-[2px] border border-[#454545] bg-[#313131] px-3 py-1 text-[12px] text-[#cccccc] hover:bg-[#3c3c3c]"
+                  className="cursor-pointer rounded-lg border-0 bg-white/5 px-3 py-1.5 text-[12px] text-[#d4d9df] transition-colors hover:bg-[#2d3239]"
                   onClick={() => void commitFreeText()}
                 >
                   使用「{query.trim()}」并回车确认
@@ -178,9 +190,9 @@ export function QuickPick({
               title={item.disabledReason}
               onMouseEnter={() => setActive(index)}
               onClick={() => void commit(item)}
-              className={`flex w-full items-center justify-between gap-3 border-none px-3 py-1.5 text-left text-[12.5px] transition-colors ${
-                index === active ? "bg-[#04395e] text-white" : "bg-transparent text-[#cccccc] hover:bg-[#2a2d2e]"
-              } ${item.disabled ? "cursor-default text-[#868686]" : "cursor-pointer"}`}
+              className={`flex w-full items-center justify-between gap-3 rounded-lg border-none px-3 py-2 text-left text-[12.5px] transition-colors ${
+                index === active ? "bg-[#3a424c] text-[#f4f6f8]" : "bg-transparent text-[#d4d9df] hover:bg-[#2d3239]"
+              } ${item.disabled ? "cursor-default text-[#7f8995]" : "cursor-pointer"}`}
             >
               <span className="min-w-0 flex-1">
                 <span className="block truncate">{item.label}</span>
@@ -191,7 +203,7 @@ export function QuickPick({
                 )}
               </span>
               {item.description && (
-                <span className="shrink-0 text-[11px] text-[#868686]">{item.description}</span>
+                <span className="shrink-0 text-[11px] text-[#7f8995]">{item.description}</span>
               )}
             </button>
           ))}

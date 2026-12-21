@@ -5,7 +5,7 @@ import { WorkspaceSession } from "./utils/workspaceIdentity";
 import { StaleWorkspaceError, isCancelledAction } from "./utils/actionErrors";
 import { invoke, Channel } from "@tauri-apps/api/core";
 import { documentIO } from "./documents/io";
-import { guardGitDocuments, guardDocuments } from "./documents/guards";
+import { discardDrafts, guardGitDocuments, guardDocuments } from "./documents/guards";
 import { dirtyDocuments, refreshDocuments } from "./documents/store";
 import { ActionCancelledError } from "./utils/actionErrors";
 import type {
@@ -108,13 +108,28 @@ export function createApi(workspace: string | null) {
     ].includes(cmd);
     const sequence = transition ? ++transitionSequence : 0;
     if (scoped && !isCurrent()) throw new StaleWorkspaceError();
-    const documentGuard = scoped && workspace ? guardGitDocuments(workspace, cmd, args) : undefined;
-    if (documentGuard) await documentGuard;
+    let preparedGuard: Awaited<ReturnType<typeof guardGitDocuments>>;
+    if (scoped && workspace) {
+      if (["repo_discard_all_unstaged", "repo_discard_all_changes", "repo_clean_untracked"].includes(cmd)) {
+        // 批量丢弃只清理真正受影响的文件草稿，不能波及已暂存内容或其它无关文档。
+        const current = await invoke<RepoStatus>("repo_status", { workspace });
+        const affected = cmd === "repo_clean_untracked"
+          ? current.untracked.map(file => file.path)
+          : cmd === "repo_discard_all_unstaged"
+            ? current.unstaged.map(file => file.path)
+            : [...current.staged, ...current.unstaged, ...current.untracked].map(file => file.path);
+        preparedGuard = await discardDrafts(workspace, affected);
+      } else {
+        const documentGuard = guardGitDocuments(workspace, cmd, args);
+        preparedGuard = documentGuard ? await documentGuard : undefined;
+      }
+    }
     if (scoped && !isCurrent()) throw new StaleWorkspaceError();
     if (cmd === "update_install" && !await guardDocuments(dirtyDocuments(), "安装更新前保存所有工作区的修改？")) throw new ActionCancelledError();
     const finishOperation = scoped && workspace && gitWriteCommands.has(cmd)
       ? beginGitOperation(workspace) : undefined;
     if (finishOperation) writeEpoch++;
+    let mutateSucceeded = false;
     try {
       const invokeArgs = scoped ? { ...args, workspace } : args;
       let result: T;
@@ -124,10 +139,12 @@ export function createApi(workspace: string | null) {
           .then(() => invoke<T>(cmd, invokeArgs));
         transitions = pending;
         result = await pending;
+        mutateSucceeded = true;
         if (sequence !== transitionSequence) throw new StaleWorkspaceError();
         session.activate((result as { workdir: string } | null)?.workdir ?? null);
       } else {
         result = await invoke<T>(cmd, invokeArgs);
+        mutateSucceeded = true;
       }
       if (transition || cmd === "repo_status") {
         const status = result as { workdir: string; repository_id?: string } | null;
@@ -136,6 +153,8 @@ export function createApi(workspace: string | null) {
       if (scoped && !isCurrent() && !retainResult) throw new StaleWorkspaceError();
       return result;
     } catch (error) {
+      // 丢弃草稿后写操作失败：恢复草稿，避免失败时未保存内容不可恢复。
+      if (!mutateSucceeded) preparedGuard?.rollback?.();
       if (scoped && !isCurrent() && !retainResult) throw new StaleWorkspaceError();
       if (isCancelledAction(error)) throw error;
       throw new GitHunkError(

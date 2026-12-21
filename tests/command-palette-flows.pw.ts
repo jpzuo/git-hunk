@@ -140,7 +140,7 @@ test("the main commit entry offers all changes and stages them before committing
   await expect(page.locator("[data-palette-result='success']")).toContainText("已提交");
 });
 
-test("amending a pushed commit asks inside the panel and cancelling writes nothing", async ({ page }) => {
+test("amending a pushed commit writes immediately and only keeps a non-blocking warning", async ({ page }) => {
   await page.goto("/tests/fixtures/app.html?published&staged");
   await openPalette(page);
   await page.getByPlaceholder("搜索操作…").fill("git.commitAmend");
@@ -151,15 +151,6 @@ test("amending a pushed commit asks inside the panel and cancelling writes nothi
   const input = layer.getByPlaceholder("消息 (Ctrl+Enter 提交)");
   await input.fill("rewrite pushed message");
   await input.press("Control+Enter");
-  const confirm = page.locator("[data-palette-confirm]");
-  await expect(confirm).toBeVisible();
-  await expect(confirm).toContainText("修改已推送到远端的提交");
-  await expect(confirm.getByRole("button", { name: "取消", exact: true })).toBeFocused();
-  await confirm.getByRole("button", { name: "取消", exact: true }).click();
-  expect(await calls(page, "repo_amend")).toHaveLength(0);
-
-  await input.press("Control+Enter");
-  await page.locator("[data-palette-confirm]").getByRole("button", { name: "确认执行", exact: true }).click();
   await expect.poll(async () => (await calls(page, "repo_amend")).length).toBe(1);
   expect((await calls(page, "repo_amend"))[0].args.message).toContain("rewrite pushed message");
   expect(await calls(page, "plugin:dialog|message")).toHaveLength(0);

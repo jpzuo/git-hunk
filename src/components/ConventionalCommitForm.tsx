@@ -179,7 +179,7 @@ interface Props {
 }
 
 const inputCls =
-  "w-full bg-[#313131] text-[#cccccc] placeholder-[#868686] border border-[#3c3c3c] focus:border-[#0078d4] outline-none rounded-[2px] px-2 py-1 text-[12px] transition-colors";
+  "w-full bg-[#2b3037] text-[#d4d9df] placeholder-[#7f8995] border border-[#39414b] focus:border-[#3f8f68] outline-none rounded-lg px-2 py-1 text-[12px] transition-colors";
 
 export const ConventionalCommitForm = React.memo(
   function ConventionalCommitForm({
@@ -309,12 +309,12 @@ export const ConventionalCommitForm = React.memo(
     };
 
     return (
-      <div className={(embedded ? "px-3 pt-2 pb-1 flex flex-col gap-1.5" : "px-2.5 py-2 bg-[#181818] flex flex-col gap-1.5 shrink-0")}>
+      <div className={(embedded ? "px-3 pt-2 pb-1 flex flex-col gap-1.5" : "px-2.5 py-2 bg-[#17191d] flex flex-col gap-1.5 shrink-0")}>
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center gap-1.5">
             <select
               disabled={committing}
-              className="flex-1 min-w-0 bg-[#313131] text-[#cccccc] border border-[#3c3c3c] focus:border-[#0078d4] outline-none rounded-[2px] px-1.5 py-1 text-[12px] cursor-pointer"
+              className="flex-1 min-w-0 bg-[#2b3037] text-[#d4d9df] border border-[#39414b] focus:border-[#3f8f68] outline-none rounded-lg px-1.5 py-1 text-[12px] cursor-pointer"
               value={type}
               onChange={(e) => setType(e.target.value)}
               title="选择提交类型"
@@ -323,7 +323,7 @@ export const ConventionalCommitForm = React.memo(
                 <option
                   key={t.value}
                   value={t.value}
-                  className="bg-[#252526] text-[#cccccc]"
+                  className="bg-[#272b31] text-[#d4d9df]"
                 >
                   {t.label} ({t.value})
                 </option>
@@ -333,7 +333,7 @@ export const ConventionalCommitForm = React.memo(
             <input
               disabled={committing}
               type="text"
-              className="w-[108px] shrink-0 bg-[#313131] text-[#cccccc] placeholder-[#868686] border border-[#3c3c3c] focus:border-[#0078d4] outline-none rounded-[2px] px-2 py-1 text-[12px]"
+              className="w-[108px] shrink-0 bg-[#2b3037] text-[#d4d9df] placeholder-[#7f8995] border border-[#39414b] focus:border-[#3f8f68] outline-none rounded-lg px-2 py-1 text-[12px]"
               placeholder="模块 (选填)"
               value={scope}
               onChange={(e) => setScope(e.target.value)}
@@ -359,7 +359,7 @@ export const ConventionalCommitForm = React.memo(
           <div className="flex items-center">
             <button
               type="button"
-              className="inline-flex items-center gap-1 text-[11px] text-[#868686] hover:text-[#cccccc] hover:bg-[#2a2d2e] bg-transparent border-none px-1.5 py-0.5 -ml-1.5 rounded-[3px] cursor-pointer transition-colors"
+              className="inline-flex items-center gap-1 text-[11px] text-[#7f8995] hover:text-[#d4d9df] hover:bg-[#2d3239] bg-transparent border-none px-1.5 py-0.5 -ml-1.5 rounded-lg cursor-pointer transition-colors"
               onClick={() => setShowMore((v) => !v)}
             >
               {showMore ? (
@@ -413,10 +413,10 @@ export const ConventionalCommitForm = React.memo(
 
           {subject.trim() && (
             <div
-              className="px-2 py-1 rounded-[2px] bg-[#252526] border border-[#2b2b2b] text-[11px] text-[#9d9d9d] truncate"
+              className="px-2.5 py-1.5 rounded-xl bg-white/5 text-[11px] text-[#99a2ad] truncate"
               title="实时生成的 Commit 信息"
             >
-              <span className="text-[#868686] mr-1.5">预览:</span>
+              <span className="text-[#7f8995] mr-1.5">预览:</span>
               <code className="font-mono text-[#73c991]">
                 {scope.trim()
                   ? `${type}(${scope.trim()}): ${subject.trim()}`
@@ -426,8 +426,8 @@ export const ConventionalCommitForm = React.memo(
           )}
         </div>
 
-        <label className="flex items-center gap-2 text-[11px] text-[#9d9d9d]" title="使用 --no-verify 跳过本次提交的 pre-commit 和 commit-msg 校验；提交成功后自动恢复">
-          <input type="checkbox" checked={noVerify} disabled={committing || syncLoading} onChange={event => onNoVerifyChange?.(event.target.checked)} />
+        <label className="flex items-center gap-2 text-[11px] text-[#99a2ad]" title="使用 --no-verify 跳过本次提交的 pre-commit 和 commit-msg 校验；提交成功后自动恢复">
+          <input type="checkbox" className="accent-[#3f8f68]" checked={noVerify} disabled={committing || syncLoading} onChange={event => onNoVerifyChange?.(event.target.checked)} />
           跳过本次校验
         </label>
         {submissionError && (
@@ -438,7 +438,7 @@ export const ConventionalCommitForm = React.memo(
         <div className="flex items-stretch gap-1 pt-0.5">
           <button
             type="button"
-            className="flex-1 h-[28px] min-w-0 inline-flex items-center justify-center gap-1.5 rounded-[2px] bg-[#0078d4] hover:bg-[#026ec1] disabled:bg-[#0078d4]/45 disabled:text-white/50 disabled:cursor-default text-white text-[12px] font-medium border-none cursor-pointer transition-colors"
+            className="flex-1 h-[28px] min-w-0 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#3f8f68] hover:bg-[#357a59] disabled:bg-[#3f8f68]/45 disabled:text-white/50 disabled:cursor-default text-white text-[12px] font-medium border-none cursor-pointer transition-colors"
             disabled={
               pushLoading ||
               committing ||
@@ -495,7 +495,7 @@ export const ConventionalCommitForm = React.memo(
             <div className="relative shrink-0">
               <button
                 type="button"
-                className="flex h-[28px] w-[26px] items-center justify-center rounded-[2px] border border-[#454545] bg-[#313131] text-[#cccccc] transition-colors hover:bg-[#3c3c3c] hover:text-white"
+                className="flex h-[28px] w-[26px] items-center justify-center rounded-lg border-0 bg-white/5 text-[#d4d9df] transition-colors hover:bg-[#2d3239] hover:text-white"
                 aria-haspopup="menu"
                 aria-expanded={menuOpen}
                 aria-label="更多提交操作"
@@ -509,11 +509,11 @@ export const ConventionalCommitForm = React.memo(
                   <div className="fixed inset-0 z-30" onClick={() => setMenuOpen(false)} />
                   <div
                     role="menu"
-                    className="absolute bottom-full right-0 z-40 mb-1 w-[240px] rounded-[4px] border border-[#454545] bg-[#252526] py-1 text-[12px] text-[#cccccc] shadow-[0_6px_20px_rgba(0,0,0,0.6)]"
+                    className="absolute bottom-full right-0 z-40 mb-1 w-[240px] rounded-xl border border-white/10 bg-[#1e2226] p-1 text-[12px] text-[#d4d9df] shadow-[0_12px_32px_rgba(0,0,0,0.5)]"
                   >
                     {menuEntries.map((entry, index) =>
                       entry.kind === "separator" ? (
-                        <div key={`separator-${index}`} className="my-1 h-[1px] bg-[#3c3c3c]" />
+                        <div key={`separator-${index}`} className="my-1 h-[1px] bg-[#39414b]" />
                       ) : (
                         <button
                           key={entry.id}
@@ -521,7 +521,7 @@ export const ConventionalCommitForm = React.memo(
                           role="menuitem"
                           disabled={!!entry.disabledReason}
                           title={entry.disabledReason}
-                          className="block w-full cursor-pointer truncate border-none bg-transparent px-3 py-1.5 text-left text-[12px] text-[#cccccc] hover:bg-[#04395e] hover:text-white disabled:cursor-default disabled:text-[#868686]"
+                          className="block w-full cursor-pointer truncate rounded-lg border-none bg-transparent px-2.5 py-1.5 text-left text-[12px] text-[#d4d9df] transition-colors hover:bg-[#2d3239] hover:text-white disabled:cursor-default disabled:text-[#7f8995]"
                           onClick={() => {
                             setMenuOpen(false);
                             onMenuCommand?.(entry.id);

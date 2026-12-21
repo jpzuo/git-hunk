@@ -45,6 +45,21 @@ describe("QuickPick request completion", () => {
     await expect(result).resolves.toBe("topic/new");
   });
 
+  it("submits the typed value when it only matches an existing item by prefix", async () => {
+    const onSubmit = vi.fn();
+    const onSelect = vi.fn();
+    await act(async () => root.render(<QuickPick open items={[{ id: "v1.0", label: "v1.0" }]} allowFreeText
+      onSelect={onSelect} onSubmit={onSubmit} onClose={() => {}} />));
+    const input = host.querySelector("input")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "v1");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith("v1");
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
   it("cancels on Escape without selecting a value", async () => {
     const onSelect = vi.fn();
     const onClose = vi.fn();

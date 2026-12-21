@@ -89,7 +89,7 @@ test("save in flight retains subsequent input as unsaved", async ({page}) => {
   await expect(page.locator('[data-tab-id="preview:file.ts"] [aria-label="未保存修改"]')).toBeVisible(); await expect(editor(page)).toContainText("typed later");
 });
 
-test("save-all and inactive workspace drafts stay isolated; closing a workspace can be cancelled", async ({page}) => {
+test("save-all and inactive workspace drafts stay isolated; closing a workspace saves drafts automatically", async ({page}) => {
   await openFile(page, "&two-workspaces"); await replace(page, "repo draft");
   await page.locator('[data-ws-path="/fixture/other"]').click();
   await page.locator("aside").getByText("file.ts", {exact: true}).click(); await replace(page, "other draft");
@@ -98,46 +98,37 @@ test("save-all and inactive workspace drafts stay isolated; closing a workspace 
   expect((await calls(page, "repo_save_text_document"))[0].args.workspace).toBe("/fixture/other");
   await page.locator('[data-ws-path="/fixture/repo"]').click(); await expect(editor(page)).toContainText("repo draft");
   await page.locator('[data-ws-path="/fixture/repo"] button').click();
-  await page.getByRole("dialog").getByRole("button", {name: "取消", exact: true}).click();
-  await expect(editor(page)).toContainText("repo draft"); expect(await calls(page, "workspace_close")).toHaveLength(0);
+  await expect.poll(async () => (await calls(page, "workspace_close")).length).toBe(1);
+  const saves = await calls(page, "repo_save_text_document");
+  expect(String(saves.at(-1)?.args.content).trimEnd()).toBe("repo draft");
 });
 
-test("staging asks to save and proceeds only after confirmation", async ({page}) => {
+test("staging saves the current draft automatically without a confirmation", async ({page}) => {
   await openFile(page); await replace(page, "draft to stage");
   await page.getByRole("button", {name: "工作区", exact: true}).click();
   await page.locator("aside").getByText("file.ts", {exact: true}).click();
   await page.getByRole("button", {name: "暂存文件", exact: true}).click();
-  await expect(page.getByRole("dialog")).toContainText("请先保存");
-  await page.getByRole("dialog").getByRole("button", {name: "取消", exact: true}).click();
-  expect(await calls(page, "repo_stage_file")).toHaveLength(0);
-  await page.getByRole("button", {name: "暂存文件", exact: true}).click();
-  await page.getByRole("dialog").getByRole("button", {name: "保存并继续", exact: true}).click();
   await expect.poll(async () => (await calls(page, "repo_stage_file")).length).toBe(1);
   const save = (await calls(page, "repo_save_text_document"))[0]; expect(String(save.args.content).trimEnd()).toBe("draft to stage");
   await expect(page.getByRole("textbox", {name: "工作区内容编辑器", exact: true})).toHaveCount(0);
 });
 
-test("real quit checks all drafts and cancellation never invokes the quit command", async ({page}) => {
+test("real quit saves all drafts automatically before confirming quit", async ({page}) => {
   await openFile(page); await replace(page, "quit draft");
   const emitQuit = () => page.evaluate(() => (window as unknown as {__fixture: {emit: (event: string, payload: unknown) => void}}).__fixture.emit("app://quit-requested", null));
-  await emitQuit(); await expect(page.getByRole("dialog")).toContainText("退出前保存");
-  await page.getByRole("dialog").getByRole("button", {name: "取消", exact: true}).click();
-  expect(await calls(page, "app_quit_confirmed")).toHaveLength(0); await expect(editor(page)).toContainText("quit draft");
-  await emitQuit(); await page.getByRole("dialog").getByRole("button", {name: "保存", exact: true}).click();
+  await emitQuit();
   await expect.poll(async () => (await calls(page, "app_quit_confirmed")).length).toBe(1);
   expect(await calls(page, "repo_save_text_document")).toHaveLength(1);
 });
 
-test("update install is cancelled before the backend receives an install request", async ({page}) => {
+test("update install saves drafts automatically before the backend receives an install request", async ({page}) => {
   await openFile(page); await replace(page, "update draft");
   await page.getByRole("button", {name: "命令面板 Ctrl+Shift+P", exact: true}).click();
   await page.getByPlaceholder("搜索操作…").fill("app.showAbout"); await page.keyboard.press("Enter");
   await page.getByRole("button", {name: "检查更新", exact: true}).click();
   await page.getByRole("dialog").getByRole("button", {name: "下载并安装", exact: true}).click();
-  const question = page.getByRole("dialog", {name: "安装更新前保存所有工作区的修改？", exact: true});
-  await expect(question).toBeVisible();
-  await question.getByRole("button", {name: "取消", exact: true}).click();
-  await expect(page.getByRole("dialog").getByRole("button", {name: "下载并安装", exact: true})).toBeEnabled(); expect(await calls(page, "update_install")).toHaveLength(0);
+  await expect.poll(async () => (await calls(page, "update_install")).length).toBe(1);
+  expect(await calls(page, "repo_save_text_document")).toHaveLength(1);
 });
 
 test("find highlights survive continued typing and mixed endings survive undo and redo", async ({page}) => {

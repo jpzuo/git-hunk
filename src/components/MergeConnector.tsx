@@ -35,7 +35,7 @@ export function MergeConnector({ fragments, layout, metrics, side, locked, onCho
     const index = item.fragment.changeIndex!;
     const group = groups.get(index) ?? []; group.push(item); groups.set(index, group);
   }
-  return <div ref={host} className="relative min-h-0 flex-1 overflow-hidden bg-[#1e1f22]" aria-label={side === "ours" ? "本地差异连接带" : "传入差异连接带"}>
+  return <div ref={host} className="relative min-h-0 flex-1 overflow-hidden bg-[#1e2226]" aria-label={side === "ours" ? "本地差异连接带" : "传入差异连接带"}>
     <svg className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true">
       {visible.map(({ fragment, source, result }) => {
         const left = side === "ours" ? source : result, right = side === "ours" ? result : source;
@@ -61,7 +61,7 @@ export function MergeConnector({ fragments, layout, metrics, side, locked, onCho
       if (last < 0 || first > height) return null;
       const title = side === "ours" ? "本地" : "传入";
       const prefix = (fragment.kind === "conflict" ? "冲突 " : "更改 ") + (index + 1) + "：";
-      const button = "inline-flex h-[22px] w-[18px] shrink-0 items-center justify-center text-[#a8abb3] hover:bg-[#ffffff0d] hover:text-[#dfe1e5] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#6b9bfa] disabled:opacity-35";
+      const button = "inline-flex h-[22px] w-[18px] shrink-0 items-center justify-center rounded-lg text-[#a8abb3] transition-colors hover:bg-white/10 hover:text-[#f4f6f8] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#3f8f68] disabled:opacity-35";
       const accept = <button type="button" className={button} disabled={locked} title={"接受" + title + "更改"} aria-label={prefix + "接受" + title} onClick={() => onChoose(index, side)}>
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d={side === "ours" ? "m4 4 4 4-4 4m5-8 4 4-4 4" : "m12 4-4 4 4 4M7 4 3 8l4 4"} /></svg>
       </button>;

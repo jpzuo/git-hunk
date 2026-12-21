@@ -94,7 +94,7 @@ const ScriptLogRow = React.memo(function ScriptLogRow({ line }: { line: ScriptLo
     );
   };
   return (
-    <div className={`whitespace-pre-wrap break-all ${line.stream === "system" ? "text-[#868686] italic" : ""}`}>
+    <div className={`whitespace-pre-wrap break-all ${line.stream === "system" ? "text-[#7f8995] italic" : ""}`}>
       {grouped.length === 0
         ? " "
         : grouped.map((grp, gi) =>
@@ -102,7 +102,7 @@ const ScriptLogRow = React.memo(function ScriptLogRow({ line }: { line: ScriptLo
               <a
                 key={gi}
                 href={grp.url}
-                className="cursor-pointer text-[#4ec9b0] underline decoration-1 underline-offset-2 hover:text-[#75beff] hover:brightness-125"
+                className="cursor-pointer text-[#4ec9b0] underline decoration-1 underline-offset-2 hover:text-[#9ad4b3] hover:brightness-125"
                 title={`在默认浏览器打开 ${grp.url}`}
                 onClick={(e) => {
                   e.preventDefault();
@@ -131,7 +131,7 @@ function RunStatusDot({ status }: { status: ScriptRunRecord["status"] }) {
   if (status === "failed") {
     return <XCircle size={12} className="shrink-0 text-[#f14c4c]" />;
   }
-  return <Square size={10} className="shrink-0 text-[#868686]" />;
+  return <Square size={10} className="shrink-0 text-[#7f8995]" />;
 }
 
 export const ScriptRunnerConsole = React.memo(function ScriptRunnerConsole({
@@ -262,20 +262,20 @@ export const ScriptRunnerConsole = React.memo(function ScriptRunnerConsole({
 
   const statusBadgeClass =
     activeRun?.status === "running"
-      ? "border-[#73c991]/40 bg-[#73c991]/15 text-[#73c991]"
+      ? "bg-[#73c991]/15 text-[#73c991]"
       : activeRun?.status === "success"
-        ? "border-[#73c991]/30 bg-[#73c991]/10 text-[#73c991]"
+        ? "bg-[#73c991]/10 text-[#73c991]"
         : activeRun?.status === "stopped"
-          ? "border-[#3c3c3c] bg-[#252526] text-[#9d9d9d]"
-          : "border-[#f14c4c]/40 bg-[#f14c4c]/15 text-[#f48771]";
+          ? "bg-[#272b31] text-[#99a2ad]"
+          : "bg-[#f14c4c]/15 text-[#f48771]";
 
   return (
-    <div className="flex flex-1 min-h-0 flex-col bg-[#1f1f1f]">
+    <div className="m-1.5 flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl bg-[#17191d]">
       {/* 顶部运行实例 Tab 条 */}
-      <div className="flex h-[32px] shrink-0 items-center border-b border-[#2b2b2b] bg-[#181818]">
+      <div className="flex h-[34px] shrink-0 items-center bg-[#17191d] px-1.5">
         <div
           ref={runTabsRef}
-          className="flex min-w-0 flex-1 items-center overflow-x-auto scrollbar-none"
+          className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto scrollbar-none"
           onWheel={(e) => {
             if (e.deltaY !== 0) {
               e.currentTarget.scrollLeft += e.deltaY;
@@ -288,10 +288,10 @@ export const ScriptRunnerConsole = React.memo(function ScriptRunnerConsole({
               <div
                 key={run.run_id}
                 data-run-id={run.run_id}
-                className={`group flex h-[32px] shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap border-r border-[#2b2b2b] px-2.5 text-[11.5px] transition-colors ${
+                className={`group flex h-[26px] shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-[11.5px] transition-colors ${
                   isActive
-                    ? "bg-[#1f1f1f] text-white"
-                    : "bg-[#181818] text-[#9d9d9d] hover:bg-[#252526] hover:text-[#cccccc]"
+                    ? "bg-[#3a424c] text-[#f4f6f8]"
+                    : "text-[#99a2ad] hover:bg-[#2d3239] hover:text-[#d4d9df]"
                 }`}
                 title={`${run.script.display_command} (${run.script.cwd})`}
                 onClick={() => onSelectRun(run.run_id)}
@@ -300,21 +300,21 @@ export const ScriptRunnerConsole = React.memo(function ScriptRunnerConsole({
                 <span className="whitespace-nowrap font-medium">{run.script.name}</span>
                 {run.workspace && workspace && !sameWorkspace(run.workspace, workspace) && (
                   <span
-                    className="max-w-[120px] shrink-0 truncate rounded-[2px] border border-[#454545] bg-[#252526] px-1 py-px font-mono text-[10px] text-[#9d9d9d]"
+                    className="max-w-[120px] shrink-0 truncate rounded-full bg-[#272b31] px-1.5 py-px font-mono text-[10px] text-[#99a2ad]"
                     title={`属于工作区：${run.workspace}`}
                   >
                     {workspaceBasename(run.workspace)}
                   </span>
                 )}
                 {run.script.cwd !== "." && (
-                  <span className="whitespace-nowrap font-mono text-[10px] text-[#868686]">
+                  <span className="whitespace-nowrap font-mono text-[10px] text-[#7f8995]">
                     {run.script.cwd}
                   </span>
                 )}
                 <button
                   type="button"
                   title={run.status === "running" ? "停止并关闭输出标签" : "关闭输出标签"}
-                  className="ml-0.5 flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-[2px] border-none bg-transparent text-[#868686] opacity-70 hover:bg-[#3c3c3c] hover:text-white hover:opacity-100"
+                  className="ml-0.5 flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent text-[#7f8995] opacity-70 hover:bg-white/10 hover:text-white hover:opacity-100"
                   onClick={(e) => {
                     e.stopPropagation();
                     onCloseRunTab(run.run_id);
@@ -331,55 +331,55 @@ export const ScriptRunnerConsole = React.memo(function ScriptRunnerConsole({
               <div
                 key={terminal.terminal_id}
                 data-terminal-id={terminal.terminal_id}
-                className={"group flex h-[32px] shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap border-r border-[#2b2b2b] px-2.5 text-[11.5px] transition-colors " + (isActive ? "bg-[#1f1f1f] text-white" : "bg-[#181818] text-[#9d9d9d] hover:bg-[#252526] hover:text-[#cccccc]")}
+                className={"group flex h-[26px] shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-[11.5px] transition-colors " + (isActive ? "bg-[#3a424c] text-[#f4f6f8]" : "text-[#99a2ad] hover:bg-[#2d3239] hover:text-[#d4d9df]")}
                 title={terminal.title + " (" + terminal.cwd + ")"}
                 onClick={() => onSelectTerminal?.(terminal.terminal_id)}
               >
-                <TerminalIcon size={12} className={terminal.status === "running" ? "text-[#73c991]" : "text-[#868686]"} />
+                <TerminalIcon size={12} className={terminal.status === "running" ? "text-[#73c991]" : "text-[#7f8995]"} />
                 <span className="font-medium">{terminal.title}</span>
-                <button type="button" title="关闭终端并结束 Shell" className="ml-0.5 flex h-4 w-4 items-center justify-center rounded-[2px] border-none bg-transparent text-[#868686] hover:bg-[#3c3c3c] hover:text-white" onClick={(event) => { event.stopPropagation(); onCloseTerminal?.(terminal.terminal_id); }}><X size={11} /></button>
+                <button type="button" title="关闭终端并结束 Shell" className="ml-0.5 flex h-4 w-4 items-center justify-center rounded-lg border-none bg-transparent text-[#7f8995] hover:bg-white/10 hover:text-white" onClick={(event) => { event.stopPropagation(); onCloseTerminal?.(terminal.terminal_id); }}><X size={11} /></button>
               </div>
             );
           })}
         </div>
-        {onOpenTerminal && <button type="button" title="新建内置终端" className="mr-1 flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-[2px] border-none bg-transparent text-[#9d9d9d] hover:bg-[#2a2d2e] hover:text-white" onClick={onOpenTerminal}><Plus size={14} /></button>}
+        {onOpenTerminal && <button type="button" title="新建内置终端" className="mx-1 flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent text-[#99a2ad] hover:bg-[#2d3239] hover:text-white" onClick={onOpenTerminal}><Plus size={14} /></button>}
       </div>
 
       {/* 工具栏：命令信息 + 状态 + 过滤 + 纯图标控制 */}
       {!terminalActive && activeRun && (
-        <div className="flex h-[32px] shrink-0 items-center justify-between gap-2 border-b border-[#2b2b2b] bg-[#181818] px-3">
+        <div className="flex h-[32px] shrink-0 items-center justify-between gap-2 bg-[#17191d] px-3">
           <div className="flex min-w-0 items-center gap-2">
-            <span className={`shrink-0 rounded-[3px] border px-1.5 py-px text-[10.5px] ${statusBadgeClass}`}>
+            <span className={`shrink-0 rounded-full px-2 py-px text-[10.5px] ${statusBadgeClass}`}>
               {statusText}
             </span>
             <span
-              className="truncate font-mono text-[11.5px] text-[#cccccc]"
+              className="truncate font-mono text-[11.5px] text-[#d4d9df]"
               title={`${activeRun.script.display_command} (工作目录: ${activeRun.script.cwd})`}
             >
               $ {activeRun.script.display_command}
             </span>
             {activeRun.script.cwd !== "." && (
-              <span className="shrink-0 rounded-[2px] border border-[#3c3c3c] bg-[#252526] px-1.5 py-px font-mono text-[10px] text-[#9d9d9d]">
+              <span className="shrink-0 rounded-full bg-[#272b31] px-2 py-px font-mono text-[10px] text-[#99a2ad]">
                 {activeRun.script.cwd}
               </span>
             )}
           </div>
 
           <div className="flex shrink-0 items-center gap-1">
-            <div className="relative mr-1 flex h-[22px] w-[160px] items-center rounded-[2px] border border-[#3c3c3c] bg-[#313131] px-1.5 focus-within:border-[#0078d4]">
-              <Search size={11} className="shrink-0 text-[#868686]" />
+            <div className="relative mr-1 flex h-[22px] w-[160px] items-center rounded-lg bg-[#2b3037] px-1.5 focus-within:ring-1 focus-within:ring-[#3f8f68]/70">
+              <Search size={11} className="shrink-0 text-[#7f8995]" />
               <input
                 type="text"
                 value={logFilter}
                 onChange={(e) => setLogFilter(e.target.value)}
                 placeholder="过滤日志…"
-                className="ml-1 w-full border-none bg-transparent text-[11px] text-[#cccccc] placeholder-[#868686] outline-none"
+                className="ml-1 w-full border-none bg-transparent text-[11px] text-[#d4d9df] placeholder-[#7f8995] outline-none"
               />
               {logFilter && (
                 <button
                   type="button"
                   title="清除过滤"
-                  className="cursor-pointer border-none bg-transparent p-0 text-[#868686] hover:text-white"
+                  className="cursor-pointer rounded-md border-none bg-transparent p-0 text-[#7f8995] hover:text-white"
                   onClick={() => setLogFilter("")}
                 >
                   <X size={11} />
@@ -440,22 +440,22 @@ export const ScriptRunnerConsole = React.memo(function ScriptRunnerConsole({
 
       {/* ANSI 彩色日志流输出区 */}
       {terminalActive && api ? (
-        <div className="relative min-h-0 flex-1 overflow-hidden bg-[#1f1f1f]">
+        <div className="relative min-h-0 flex-1 overflow-hidden bg-[#1e2226]">
           {terminals.map((terminal) => (
             <TerminalView key={terminal.terminal_id} terminal={terminal} active={terminal.terminal_id === activeTerminalId} api={api} onCopied={onTerminalCopied} />
           ))}
         </div>
       ) : !activeRun ? (
-        <div className="flex min-h-0 flex-1 select-none flex-col items-center justify-center bg-[#1f1f1f] px-6 text-center">
-          <TerminalIcon size={40} className="mb-3 text-[#868686] opacity-55" />
-          <h3 className="m-0 mb-1.5 text-[14px] font-medium text-[#cccccc]">项目脚本运行控制台</h3>
-          <p className="m-0 max-w-[420px] text-[12px] leading-relaxed text-[#868686]">
+        <div className="flex min-h-0 flex-1 select-none flex-col items-center justify-center bg-[#17191d] px-6 text-center">
+          <TerminalIcon size={40} className="mb-3 text-[#7f8995] opacity-55" />
+          <h3 className="m-0 mb-1.5 text-[14px] font-medium text-[#d4d9df]">项目脚本运行控制台</h3>
+          <p className="m-0 max-w-[420px] text-[12px] leading-relaxed text-[#7f8995]">
             点击上方 + 或左侧终端按钮可直接打开内置终端；也可以从左侧选择项目脚本运行。
           </p>
           {quickScripts.length > 0 && onRunQuickScript && (
             <div className="mt-4 flex flex-wrap items-center justify-center gap-1.5">
               {quickScripts.slice(0, 6).map((script) => (
-                <button key={script.id} type="button" className="inline-flex cursor-pointer items-center gap-1.5 rounded-[3px] border border-[#3c3c3c] bg-[#252526] px-2.5 py-1 text-[11.5px] text-[#cccccc] transition-colors hover:border-[#505050] hover:bg-[#2a2d2e] hover:text-white" title={script.display_command} onClick={() => onRunQuickScript(script)}>
+                <button key={script.id} type="button" className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#272b31] px-3 py-1 text-[11.5px] text-[#d4d9df] transition-colors hover:bg-[#2d3239] hover:text-white" title={script.display_command} onClick={() => onRunQuickScript(script)}>
                   <Play size={11} className="text-[#73c991]" />
                   <span>{script.name}</span>
                 </button>
@@ -466,10 +466,10 @@ export const ScriptRunnerConsole = React.memo(function ScriptRunnerConsole({
       ) : !terminalActive && <div
         ref={logContainerRef}
         onScroll={handleScroll}
-        className="min-h-0 flex-1 overflow-auto bg-[#181818] px-3 py-2 font-mono text-[12px] leading-[19px] text-[#cccccc] select-text"
+        className="min-h-0 flex-1 overflow-auto bg-[#17191d] px-3 py-2 font-mono text-[12px] leading-[19px] text-[#d4d9df] select-text"
       >
         {displayedLines.length === 0 ? (
-          <div className="py-6 text-[11.5px] text-[#868686]">
+          <div className="py-6 text-[11.5px] text-[#7f8995]">
             {logFilter
               ? "没有匹配当前过滤条件的日志行"
               : activeRun?.status === "running"

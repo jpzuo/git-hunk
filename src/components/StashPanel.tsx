@@ -78,13 +78,13 @@ export const StashPanel = memo(function StashPanel({
   };
 
   return (
-    <div className="flex flex-col h-full min-h-0 bg-[#181818]">
+    <div className="flex flex-col h-full min-h-0 bg-[#17191d]">
       <div className="flex items-center justify-between px-3 h-[35px] shrink-0">
         <div className="flex items-center gap-2">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-[#cccccc]">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-[#d4d9df]">
             Stash 储藏
           </span>
-          <span className="px-1.5 py-0.5 rounded-full bg-[#313131] text-[#cccccc] text-[10px] leading-none font-semibold">
+          <span className="px-1.5 py-0.5 rounded-full bg-white/5 text-[#99a2ad] text-[10px] leading-none font-semibold">
             {stashes.length}
           </span>
         </div>
@@ -92,7 +92,7 @@ export const StashPanel = memo(function StashPanel({
           {stashes.length > 0 && (
             <button
               type="button"
-              className="inline-flex items-center gap-1 h-[22px] px-2 text-[11px] rounded-[2px] bg-transparent border border-transparent text-[#f14c4c] hover:bg-[#f14c4c]/15 cursor-pointer"
+              className="inline-flex items-center gap-1 h-[22px] px-2 text-[11px] rounded-lg bg-transparent border-none text-[#f14c4c] hover:bg-[#f14c4c]/15 cursor-pointer transition-colors"
               title="清空所有储藏记录 (Clear All)"
               onClick={() => setClearingAll(true)}
             >
@@ -102,7 +102,7 @@ export const StashPanel = memo(function StashPanel({
           )}
           <button
             type="button"
-            className="flex items-center justify-center w-[22px] h-[22px] rounded-[4px] border-none bg-transparent text-[#cccccc] hover:bg-[#2a2d2e] hover:text-white cursor-pointer p-0"
+            className="flex items-center justify-center w-[22px] h-[22px] rounded-lg border-none bg-transparent text-[#d4d9df] hover:bg-[#2d3239] hover:text-white cursor-pointer p-0"
             title="刷新 Stash 列表"
             disabled={loading}
             onClick={() => void onRefresh()}
@@ -112,11 +112,11 @@ export const StashPanel = memo(function StashPanel({
         </div>
       </div>
 
-      <div className="px-2.5 py-1.5 bg-[#181818] shrink-0">
-        <div className="flex items-center bg-[#313131] border border-[#3c3c3c] focus-within:border-[#0078d4] rounded-[2px] px-2 h-[26px]">
+      <div className="px-2.5 py-1.5 bg-[#17191d] shrink-0">
+        <div className="flex items-center rounded-lg bg-[#2b3037] px-2.5 h-[28px] transition-shadow focus-within:ring-1 focus-within:ring-inset focus-within:ring-[#3f8f68]">
           <input
             type="text"
-            className="border-none bg-transparent text-[#cccccc] placeholder-[#868686] text-[12px] w-full outline-none"
+            className="border-none bg-transparent text-[#d4d9df] placeholder-[#7f8995] text-[12px] w-full outline-none"
             placeholder="过滤储藏说明、索引或时间..."
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
@@ -124,7 +124,7 @@ export const StashPanel = memo(function StashPanel({
           {filter && (
             <button
               type="button"
-              className="flex items-center justify-center border-none bg-transparent text-[#9d9d9d] hover:text-white p-0.5 cursor-pointer"
+              className="flex items-center justify-center border-none bg-transparent text-[#99a2ad] hover:text-white p-0.5 cursor-pointer"
               onClick={() => setFilter("")}
             >
               <X size={12} strokeWidth={2} />
@@ -139,7 +139,7 @@ export const StashPanel = memo(function StashPanel({
         first={
       <div className="h-full overflow-y-auto min-h-0 py-1" aria-label="储藏记录">
         {filteredStashes.length === 0 ? (
-          <div className="py-8 px-4 text-center text-[#868686] text-[12px]">
+          <div className="py-8 px-4 text-center text-[#7f8995] text-[12px]">
             {loading ? "正在读取储藏记录…" : filter ? "无匹配的储藏记录" : "暂无 Stash 储藏记录"}
           </div>
         ) : (
@@ -148,10 +148,10 @@ export const StashPanel = memo(function StashPanel({
             return (
               <div
                 key={s.oid || s.index}
-                className={`px-3 py-2 cursor-pointer select-none transition-colors ${
+                className={`mx-1.5 my-0.5 rounded-lg px-2.5 py-2 cursor-pointer select-none transition-colors ${
                   isSelected
-                    ? "bg-[#04395e] text-white"
-                    : "text-[#cccccc] hover:bg-[#2a2d2e]"
+                    ? "bg-[#3a424c] text-[#f4f6f8]"
+                    : "text-[#d4d9df] hover:bg-[#2d3239]"
                 }`}
                 onClick={() => onSelectStash(s)}
                 title={s.message || "选择储藏后，在下方选择文件查看差异"}
@@ -159,12 +159,12 @@ export const StashPanel = memo(function StashPanel({
                 <div className="flex items-center justify-between mb-1">
                   <span
                     className={`font-mono text-[11px] font-semibold ${
-                      isSelected ? "text-white" : "text-[#9d9d9d]"
+                      isSelected ? "text-[#f4f6f8]" : "text-[#99a2ad]"
                     }`}
                   >
                     stash@{`{${s.index}}`}
                   </span>
-                  <span className={`text-[11px] ${isSelected ? "text-white/75" : "text-[#868686]"}`}>
+                  <span className={`text-[11px] ${isSelected ? "text-[#f4f6f8]/70" : "text-[#7f8995]"}`}>
                     {formatDate(s.timestamp)}
                   </span>
                 </div>
@@ -181,11 +181,11 @@ export const StashPanel = memo(function StashPanel({
       <section className="flex h-full min-h-0 flex-col overflow-hidden" aria-label="储藏的文件修改">
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           {detailLoading ? (
-            <div role="status" className="px-3 py-6 text-center text-[12px] text-[#868686]">正在读取储藏文件…</div>
+            <div role="status" className="px-3 py-6 text-center text-[12px] text-[#7f8995]">正在读取储藏文件…</div>
           ) : detailError ? (
             <div role="alert" className="px-3 py-6 break-words text-[12px] text-[#f48771]">读取储藏文件失败：{detailError}</div>
           ) : !selectedStashOid ? (
-            <div className="px-3 py-6 text-center text-[12px] text-[#868686]">选择储藏记录后查看修改文件</div>
+            <div className="px-3 py-6 text-center text-[12px] text-[#7f8995]">选择储藏记录后查看修改文件</div>
           ) : detail ? (
             <FileTree
               key={selectedStashOid}
@@ -213,11 +213,11 @@ export const StashPanel = memo(function StashPanel({
           onClick={() => setClearingAll(false)}
         >
           <div
-            className="w-[420px] max-w-[90vw] bg-[#252526] border border-[#454545] rounded-[6px] p-4 shadow-[0_12px_36px_rgba(0,0,0,0.7)]"
+            className="w-[420px] max-w-[90vw] bg-[#272b31] rounded-2xl p-5 shadow-[0_16px_48px_rgba(0,0,0,0.6)] ring-1 ring-inset ring-white/5"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="text-[14px] font-semibold text-white mb-2">清空所有储藏 (Clear All)</div>
-            <p className="text-[12.5px] text-[#cccccc] mb-2 mt-0">
+            <p className="text-[12.5px] text-[#d4d9df] mb-2 mt-0">
               确定要清空仓库中全部的 <strong className="text-white">{stashes.length}</strong> 条 Stash 储藏记录吗？
             </p>
             <p className="text-[12px] text-[#f14c4c] mb-4 mt-0 leading-relaxed">
@@ -226,14 +226,14 @@ export const StashPanel = memo(function StashPanel({
             <div className="flex justify-end gap-2">
               <button
                 type="button"
-                className="px-3 py-1.5 text-[12px] rounded-[2px] bg-[#313131] hover:bg-[#3c3c3c] text-[#cccccc] border border-[#3c3c3c] cursor-pointer"
+                className="px-3 py-1.5 text-[12px] rounded-lg bg-[#2b3037] hover:bg-[#39414b] text-[#d4d9df] border-none cursor-pointer transition-colors"
                 onClick={() => setClearingAll(false)}
               >
                 取消
               </button>
               <button
                 type="button"
-                className="px-3 py-1.5 text-[12px] rounded-[2px] bg-[#c74e39] hover:bg-[#e45b43] text-white border-none cursor-pointer font-medium"
+                className="px-3 py-1.5 text-[12px] rounded-lg bg-[#c74e39] hover:bg-[#e45b43] text-white border-none cursor-pointer font-medium transition-colors"
                 onClick={() => void handleClearConfirm()}
               >
                 确定清空所有储藏

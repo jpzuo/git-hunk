@@ -40,8 +40,8 @@ export function FileTypeIcon({
       </span>
     );
   }
-  if (isMarkdown) return <FileText size={14} className="text-[#3794ff] shrink-0" />;
+  if (isMarkdown) return <FileText size={14} className="text-[#8ac8a6] shrink-0" />;
   if (isImage) return <ImageIcon size={14} className="text-[#c586c0] shrink-0" />;
   if (CODE_EXTENSIONS.has(ext)) return <FileCode size={14} className="text-[#73c991] shrink-0" />;
-  return <File size={14} className="text-[#9d9d9d] shrink-0" />;
+  return <File size={14} className="text-[#99a2ad] shrink-0" />;
 }

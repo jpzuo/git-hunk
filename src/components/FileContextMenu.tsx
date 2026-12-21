@@ -41,10 +41,10 @@ interface Props {
 }
 
 const menuItemCls =
-  "flex items-center gap-2 px-3 py-1.5 text-[12px] text-[#cccccc] cursor-pointer hover:bg-[#04395e] hover:text-white transition-colors";
+  "mx-1 flex w-[calc(100%_-_8px)] items-center gap-2 rounded-lg px-2.5 py-1.5 text-[12px] text-[#d4d9df] cursor-pointer hover:bg-[#2d3239] hover:text-white transition-colors";
 
 const dangerItemCls =
-  "flex items-center gap-2 px-3 py-1.5 text-[12px] text-[#f14c4c] cursor-pointer hover:bg-[#04395e] hover:text-[#ff7070] transition-colors";
+  "mx-1 flex w-[calc(100%_-_8px)] items-center gap-2 rounded-lg px-2.5 py-1.5 text-[12px] text-[#f14c4c] cursor-pointer hover:bg-[#2d3239] hover:text-[#ff7070] transition-colors";
 
 export const FileContextMenu = React.memo(function FileContextMenu({
   target,
@@ -100,7 +100,7 @@ export const FileContextMenu = React.memo(function FileContextMenu({
 
   return (
     <div
-      className="fixed z-50 min-w-[200px] bg-[#252526] border border-[#454545] rounded-[4px] py-1 shadow-[0_8px_24px_rgba(0,0,0,0.65)] select-none"
+      className="fixed z-50 min-w-[200px] bg-[#272b31] border border-white/10 rounded-xl py-1 shadow-[0_12px_32px_rgba(0,0,0,0.55)] select-none"
       ref={menuRef}
       style={style}
     >
@@ -139,7 +139,7 @@ export const FileContextMenu = React.memo(function FileContextMenu({
         <span>在集成终端中打开</span>
       </div>
 
-      <div className="h-[1px] bg-[#3c3c3c] my-1" />
+      <div className="mx-2 my-1 h-px bg-white/[0.07]" />
 
       {target.area !== "staged" && (
         <div
@@ -193,7 +193,7 @@ export const FileContextMenu = React.memo(function FileContextMenu({
         </div>
       )}
 
-      <div className="h-[1px] bg-[#3c3c3c] my-1" />
+      <div className="mx-2 my-1 h-px bg-white/[0.07]" />
 
       <div
         className={menuItemCls}

@@ -485,26 +485,26 @@ const ReadOnlyFilePreview = React.memo(function ReadOnlyFilePreview({
 
   if (!path) {
     return (
-      <div className="flex items-center justify-center flex-1 h-full bg-[#1f1f1f] text-[#868686]">
+      <div className="flex items-center justify-center flex-1 h-full bg-[#1e2226] text-[#7f8995]">
         <div className="flex flex-col items-center max-w-[440px] px-5 py-8 text-center">
-          <FileText size={48} strokeWidth={1.25} className="text-[#868686] opacity-80 mb-4" />
-          <h2 className="text-[18px] font-semibold text-[#cccccc] m-0 mb-1.5">文件编辑与预览</h2>
-          <p className="text-[#868686] m-0 text-[13px]">请在左侧文件目录中选择一个文件以开启预览标签页</p>
+          <FileText size={48} strokeWidth={1.25} className="text-[#7f8995] opacity-80 mb-4" />
+          <h2 className="text-[18px] font-semibold text-[#d4d9df] m-0 mb-1.5">文件编辑与预览</h2>
+          <p className="text-[#7f8995] m-0 text-[13px]">请在左侧文件目录中选择一个文件以开启预览标签页</p>
           <div className="flex flex-col gap-2.5 mt-6 text-left w-full">
-            <div className="flex items-center gap-2.5 text-[12px] text-[#cccccc] px-3 py-2 bg-[#181818] border border-[#2b2b2b] rounded-[4px]">
-              <Eye size={15} className="text-[#9d9d9d] shrink-0" />
+            <div className="flex items-center gap-2.5 text-[12px] text-[#d4d9df] px-3 py-2 bg-[#17191d] rounded-xl">
+              <Eye size={15} className="text-[#99a2ad] shrink-0" />
               <span>Markdown 渲染：支持 GFM 表格、列表与代码块</span>
             </div>
-            <div className="flex items-center gap-2.5 text-[12px] text-[#cccccc] px-3 py-2 bg-[#181818] border border-[#2b2b2b] rounded-[4px]">
-              <Code size={15} className="text-[#9d9d9d] shrink-0" />
+            <div className="flex items-center gap-2.5 text-[12px] text-[#d4d9df] px-3 py-2 bg-[#17191d] rounded-xl">
+              <Code size={15} className="text-[#99a2ad] shrink-0" />
               <span>代码语法高亮：VS Code Dark+ 配色与行号</span>
             </div>
-            <div className="flex items-center gap-2.5 text-[12px] text-[#cccccc] px-3 py-2 bg-[#181818] border border-[#2b2b2b] rounded-[4px]">
-              <ImageIcon size={15} className="text-[#9d9d9d] shrink-0" />
+            <div className="flex items-center gap-2.5 text-[12px] text-[#d4d9df] px-3 py-2 bg-[#17191d] rounded-xl">
+              <ImageIcon size={15} className="text-[#99a2ad] shrink-0" />
               <span>图片查看：支持 PNG、JPG、SVG、WebP 透明缩放预览</span>
             </div>
-            <div className="flex items-center gap-2.5 text-[12px] text-[#cccccc] px-3 py-2 bg-[#181818] border border-[#2b2b2b] rounded-[4px]">
-              <Lock size={15} className="text-[#9d9d9d] shrink-0" />
+            <div className="flex items-center gap-2.5 text-[12px] text-[#d4d9df] px-3 py-2 bg-[#17191d] rounded-xl">
+              <Lock size={15} className="text-[#99a2ad] shrink-0" />
               <span>文本文件支持编辑，使用 Ctrl+S 保存修改</span>
             </div>
           </div>
@@ -560,7 +560,7 @@ const ReadOnlyFilePreview = React.memo(function ReadOnlyFilePreview({
   );
 
   return (
-    <div className="flex flex-col flex-1 min-h-0 bg-[#1f1f1f]">
+    <div className="flex flex-col flex-1 min-h-0 bg-[#1e2226]">
       <EditorBreadcrumbs
         activeTab={breadcrumbTab}
         workdir={workdir}
@@ -568,7 +568,7 @@ const ReadOnlyFilePreview = React.memo(function ReadOnlyFilePreview({
         rightSlot={actionsBar}
       />
 
-      <div className="flex-1 overflow-hidden min-h-0 relative bg-[#1f1f1f] flex flex-col">
+      <div className="flex-1 overflow-hidden min-h-0 relative bg-[#1e2226] flex flex-col">
         <FindWidget
           open={findOpen}
           options={findOptions}
@@ -582,18 +582,18 @@ const ReadOnlyFilePreview = React.memo(function ReadOnlyFilePreview({
           onClose={closeFind}
         />
         {loading ? (
-          <div className="flex flex-col items-center justify-center h-full p-10 text-center text-[#868686] gap-2">
-            <RefreshCw size={22} className="animate-spin text-[#868686]" />
+          <div className="flex flex-col items-center justify-center h-full p-10 text-center text-[#7f8995] gap-2">
+            <RefreshCw size={22} className="animate-spin text-[#7f8995]" />
             <p className="m-0 text-[13px]">正在读取文件…</p>
           </div>
         ) : error ? (
-          <div className="flex flex-col items-center justify-center h-full p-10 text-center text-[#868686] gap-2">
+          <div className="flex flex-col items-center justify-center h-full p-10 text-center text-[#7f8995] gap-2">
             <FileWarning size={32} className="text-[#f14c4c]" />
-            <h3 className="m-0 text-[#cccccc] text-[15px]">读取文件失败</h3>
-            <p className="m-0 text-[12px] text-[#868686]">{error}</p>
+            <h3 className="m-0 text-[#d4d9df] text-[15px]">读取文件失败</h3>
+            <p className="m-0 text-[12px] text-[#7f8995]">{error}</p>
             <button
               type="button"
-              className="mt-2 px-3 py-1.5 text-[12px] rounded-[2px] bg-[#0078d4] hover:bg-[#026ec1] text-white border-none cursor-pointer"
+              className="mt-2 px-3 py-1.5 text-[12px] rounded-lg bg-[#3f8f68] hover:bg-[#357a59] text-white border-none cursor-pointer"
               onClick={() => void loadFile()}
             >
               重试
@@ -601,13 +601,13 @@ const ReadOnlyFilePreview = React.memo(function ReadOnlyFilePreview({
           </div>
         ) : !data ? null : data.is_image ? (
           <div className="flex flex-col h-full">
-            <div className="flex items-center justify-center gap-1 py-1.5 bg-[#181818] border-b border-[#2b2b2b] text-[11px]">
+            <div className="flex items-center justify-center gap-1 py-1.5 bg-[#17191d] text-[11px]">
               <IconButton
                 tooltip="缩小"
                 icon={<ZoomOut size={13} />}
                 onClick={() => setImageScale((s) => Math.max(0.2, s - 0.25))}
               />
-              <span className="min-w-[44px] text-center text-[11px] text-[#cccccc] font-mono">
+              <span className="min-w-[44px] text-center text-[11px] text-[#d4d9df] font-mono">
                 {Math.round(imageScale * 100)}%
               </span>
               <IconButton
@@ -630,15 +630,15 @@ const ReadOnlyFilePreview = React.memo(function ReadOnlyFilePreview({
                     transform: `scale(${imageScale})`,
                     transformOrigin: "center center",
                   }}
-                  className="max-w-[85%] max-h-[85%] object-contain shadow-[0_4px_24px_rgba(0,0,0,0.6)] rounded-[4px] transition-transform duration-100"
+                  className="max-w-[85%] max-h-[85%] object-contain shadow-[0_4px_24px_rgba(0,0,0,0.6)] rounded-lg transition-transform duration-100"
                 />
               ) : (
-                <div className="flex flex-col items-center gap-3 text-[#868686]">
+                <div className="flex flex-col items-center gap-3 text-[#7f8995]">
                   <FileWarning size={36} className="text-[#e2c08d]" />
                   <p className="m-0">{commitOid ? "图片超出了内置预览大小限制（25MB）" : "图片体积较大，建议在系统查看器中浏览"}</p>
                   {!commitOid && onOpenFileExternal && <button
                     type="button"
-                    className="px-3 py-1.5 text-[12px] rounded-[2px] bg-[#252526] hover:bg-[#2a2d2e] text-[#cccccc] border border-[#3c3c3c] cursor-pointer"
+                    className="px-3 py-1.5 text-[12px] rounded-lg bg-[#272b31] hover:bg-[#2d3239] text-[#d4d9df] cursor-pointer"
                     onClick={() => onOpenFileExternal?.(path)}
                   >
                     外部查看
@@ -650,14 +650,14 @@ const ReadOnlyFilePreview = React.memo(function ReadOnlyFilePreview({
         ) : data.is_binary ? (
           <div className="flex flex-col items-center justify-center h-full p-10 text-center max-w-[480px] mx-auto">
             <FileWarning size={40} className="text-[#e2c08d]" />
-            <h3 className="mt-3 mb-1.5 text-[15px] text-[#cccccc]">无法在内置视图中预览此文件</h3>
-            <p className="m-0 text-[12.5px] text-[#868686]">
+            <h3 className="mt-3 mb-1.5 text-[15px] text-[#d4d9df]">无法在内置视图中预览此文件</h3>
+            <p className="m-0 text-[12.5px] text-[#7f8995]">
               该文件为二进制文件或超出了内置文本预览大小限制（5MB）。
             </p>
             {!commitOid && onOpenFileExternal && <div className="flex gap-3 mt-5">
               <button
                 type="button"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] rounded-[2px] bg-[#252526] hover:bg-[#2a2d2e] text-[#cccccc] border border-[#3c3c3c] cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[12px] rounded-lg bg-[#272b31] hover:bg-[#2d3239] text-[#d4d9df] cursor-pointer"
                 onClick={() => onOpenFileExternal?.(path)}
               >
                 <ExternalLink size={14} />
@@ -666,14 +666,14 @@ const ReadOnlyFilePreview = React.memo(function ReadOnlyFilePreview({
             </div>}
           </div>
         ) : data.is_markdown ? (
-          <div className="h-full overflow-y-auto px-10 py-7 box-border bg-[#1f1f1f]">
+          <div className="h-full overflow-y-auto px-10 py-7 box-border bg-[#1e2226]">
             <div
               className="markdown-body"
               dangerouslySetInnerHTML={{ __html: markdownHtml }}
             />
           </div>
         ) : (
-          <div className="flex flex-1 min-h-0 overflow-hidden relative bg-[#1f1f1f]">
+          <div className="flex flex-1 min-h-0 overflow-hidden relative bg-[#1e2226]">
             {(() => {
               const totalRows = lines.length;
               const startIndex = Math.max(0, rowLayout.indexAt(scrollTop - 8) - OVERSCAN);
@@ -686,10 +686,10 @@ const ReadOnlyFilePreview = React.memo(function ReadOnlyFilePreview({
                 <div
                   ref={codeContainerRef}
                   onScroll={handleCodeScroll}
-                  className="flex-1 min-w-0 h-full overflow-auto bg-[#1f1f1f] relative"
+                  className="flex-1 min-w-0 h-full overflow-auto bg-[#1e2226] relative"
                 >
                   {highlighting && (
-                    <div className="sticky top-0 left-0 right-0 bg-[#252526] border-b border-[#2b2b2b] text-[#9d9d9d] text-[11px] py-0.5 px-3 text-center z-20">
+                    <div className="sticky top-0 left-0 right-0 bg-[#272b31] text-[#99a2ad] text-[11px] py-0.5 px-3 text-center z-20">
                       正在分析代码语法…
                     </div>
                   )}
@@ -710,23 +710,23 @@ const ReadOnlyFilePreview = React.memo(function ReadOnlyFilePreview({
                           onClick={() => setActiveBlameLine(lineNumber)}
                           className={`flex min-h-[20px] items-stretch ${
                             commitHighlights.has(lineNumber)
-                              ? "bg-[#264f78]/45 ring-1 ring-inset ring-[#3794ff]/25"
+                              ? "bg-[#3a424c]/50 ring-1 ring-inset ring-white/10"
                               : isTargetRow
-                              ? "bg-[#04395e]/45"
-                              : "hover:bg-white/[0.03]"
+                              ? "bg-[#3a424c]"
+                              : "hover:bg-white/5"
                           }`}
                         >
                           <div
-                            className={`sticky left-0 z-10 w-[54px] min-w-[54px] h-full shrink-0 text-right pr-3.5 select-none border-r border-[#2b2b2b] text-[11.5px] leading-[20px] ${
+                            className={`sticky left-0 z-10 w-[54px] min-w-[54px] h-full shrink-0 text-right pr-3.5 select-none border-r border-[#2a3037] text-[11.5px] leading-[20px] ${
                               isTargetRow
-                                ? "bg-[#0c4a75] text-[#cccccc] font-semibold"
-                                : "bg-[#1f1f1f] text-[#6e7681]"
+                                ? "bg-[#3a424c] text-[#f4f6f8] font-semibold"
+                                : "bg-[#1e2226] text-[#6e7681]"
                             }`}
                             data-line={lineNumber}
                           >
                             {lineNumber}
                           </div>
-                          <div className={`relative pl-3.5 pr-5 text-[#cccccc] ${wrap ? "min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]" : "whitespace-pre"}`}>
+                          <div className={`relative pl-3.5 pr-5 text-[#d4d9df] ${wrap ? "min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]" : "whitespace-pre"}`}>
                             {/* 代码文本单独包一层：行归属标注不能混进代码文本，否则按整行文本定位会失败。 */}
                             <span>
                               <CodeLine
@@ -750,7 +750,7 @@ const ReadOnlyFilePreview = React.memo(function ReadOnlyFilePreview({
             {findOpen && findOccurrences.length > 0 && lines.length > 0 && (
               <div
                 ref={rulerRef}
-                className="relative w-[12px] shrink-0 cursor-pointer select-none border-l border-[#2b2b2b] bg-[#181818]"
+                className="relative w-[12px] shrink-0 cursor-pointer select-none border-l border-[#2a3037] bg-[#17191d]"
                 title="点击定位到查找匹配行"
                 onClick={(e) => {
                   const ruler = rulerRef.current;
@@ -779,8 +779,8 @@ const ReadOnlyFilePreview = React.memo(function ReadOnlyFilePreview({
                   return (
                     <div
                       key={`${occ.lineNumber}-${occ.start}-${i}`}
-                      className={`pointer-events-none absolute left-[2px] right-[2px] min-h-[2px] rounded-[1px] ${
-                        isActive ? "z-10 min-h-[3px] bg-[#f8c555]" : "bg-[#d18616]/80"
+                      className={`pointer-events-none absolute left-[2px] right-[2px] min-h-[2px] rounded-full ${
+                        isActive ? "z-10 min-h-[3px] bg-[#f4f6f8]" : "bg-white/30"
                       }`}
                       style={{ top: `${topPct}%` }}
                     />
@@ -791,12 +791,12 @@ const ReadOnlyFilePreview = React.memo(function ReadOnlyFilePreview({
           </div>
         )}
       </div>
-      {blameCard && <div className="preview-blame-card fixed z-[100] w-[300px] rounded border border-[#454545] bg-[#252526] p-2.5 text-[11px] text-[#cccccc] shadow-xl" style={{top: Math.min(blameCard.top, window.innerHeight - 180), left: Math.min(blameCard.left, window.innerWidth - 320)}}>
+      {blameCard && <div className="preview-blame-card fixed z-[100] w-[300px] rounded-xl border border-white/10 bg-[#272b31] p-2.5 text-[11px] text-[#d4d9df] shadow-xl" style={{top: Math.min(blameCard.top, window.innerHeight - 180), left: Math.min(blameCard.left, window.innerWidth - 320)}}>
         <div className="font-medium">{blameCard.hunk.author}{blameCard.hunk.email ? ` <${blameCard.hunk.email}>` : ""}</div>
-        <div className="mt-1 text-[#9d9d9d]">{blameCard.hunk.timestamp ? new Date(blameCard.hunk.timestamp * 1000).toLocaleString() : "未提交"}</div>
+        <div className="mt-1 text-[#99a2ad]">{blameCard.hunk.timestamp ? new Date(blameCard.hunk.timestamp * 1000).toLocaleString() : "未提交"}</div>
         <div className="mt-1 truncate" title={blameCard.hunk.summary}>{blameCard.hunk.summary}</div>
-        <code className="mt-1 block text-[10px] text-[#858585]">{blameCard.hunk.oid.slice(0, 7)}</code>
-        {onOpenCommit && !/^0+$/.test(blameCard.hunk.oid) && <button type="button" className="mt-2 cursor-pointer text-[#4daafc] hover:underline" onClick={() => { setBlameCard(null); onOpenCommit(blameCard.hunk.oid); }}>跳转到提交详情</button>}
+        <code className="mt-1 block text-[10px] text-[#87919c]">{blameCard.hunk.oid.slice(0, 7)}</code>
+        {onOpenCommit && !/^0+$/.test(blameCard.hunk.oid) && <button type="button" className="mt-2 cursor-pointer text-[#8fd0ad] hover:underline" onClick={() => { setBlameCard(null); onOpenCommit(blameCard.hunk.oid); }}>跳转到提交详情</button>}
       </div>}
     </div>
   );

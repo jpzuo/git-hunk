@@ -21,10 +21,10 @@ function formatTime(ts: number): string {
 }
 
 function refBadgeClass(kind: CommitRef["kind"]): string {
-  if (kind === "head") return "bg-[#0078d4] text-white font-semibold border border-[#3794ff]";
-  if (kind === "local_branch") return "bg-[#04395e] text-[#75beff] border border-[#0078d4]/60";
-  if (kind === "remote_branch") return "bg-[#73c991]/15 text-[#73c991] border border-[#73c991]/40";
-  return "bg-[#e2c08d]/15 text-[#e2c08d] border border-[#e2c08d]/40";
+  if (kind === "head") return "bg-white/15 text-[#f4f6f8] font-semibold ring-1 ring-inset ring-white/10";
+  if (kind === "local_branch") return "bg-white/10 text-[#d4d9df]";
+  if (kind === "remote_branch") return "bg-white/5 text-[#99a2ad]";
+  return "bg-[#e2c08d]/15 text-[#e2c08d]";
 }
 
 function renderMatchHighlight(
@@ -42,8 +42,8 @@ function renderMatchHighlight(
       <span
         className={
           isSelected
-            ? "rounded-[2px] bg-white/25 px-[1px] font-semibold text-white"
-            : "rounded-[2px] bg-[#613214] px-[1px] font-semibold text-[#f8c555]"
+            ? "rounded-md bg-white/25 px-[1px] font-semibold text-white"
+            : "rounded-md bg-[#613214] px-[1px] font-semibold text-[#f8c555]"
         }
       >
         {text.slice(idx, end)}
@@ -163,7 +163,7 @@ export const CommitList = memo(function CommitList({
 
   if (loading && commits.length === 0) {
     return (
-      <div className="flex items-center justify-center flex-1 h-full bg-[#1f1f1f] text-[#868686] text-[13px]">
+      <div className="flex items-center justify-center flex-1 h-full bg-[#1e2226] text-[#7f8995] text-[13px]">
         加载提交历史…
       </div>
     );
@@ -172,18 +172,18 @@ export const CommitList = memo(function CommitList({
   if (commits.length === 0) {
     if (isSearchMode) {
       return (
-        <div className="flex flex-col items-center justify-center flex-1 h-full bg-[#1f1f1f] text-[#868686] text-[13px] gap-1 px-6 text-center">
-          <p className="m-0 text-[#cccccc]">未找到匹配的提交记录</p>
-          <p className="m-0 text-[12px] text-[#868686]">
+        <div className="flex flex-col items-center justify-center flex-1 h-full bg-[#1e2226] text-[#7f8995] text-[13px] gap-1 px-6 text-center">
+          <p className="m-0 text-[#d4d9df]">未找到匹配的提交记录</p>
+          <p className="m-0 text-[12px] text-[#7f8995]">
             当前分支范围内没有包含 “{normalizedSearch}” 的提交、作者、哈希或引用
           </p>
         </div>
       );
     }
     return (
-      <div className="flex flex-col items-center justify-center flex-1 h-full bg-[#1f1f1f] text-[#868686] text-[13px] gap-1">
-        <p className="m-0 text-[#cccccc]">这个仓库还没有任何提交</p>
-        <p className="m-0 text-[12px] text-[#868686]">做一次提交后，这里会显示提交记录</p>
+      <div className="flex flex-col items-center justify-center flex-1 h-full bg-[#1e2226] text-[#7f8995] text-[13px] gap-1">
+        <p className="m-0 text-[#d4d9df]">这个仓库还没有任何提交</p>
+        <p className="m-0 text-[12px] text-[#7f8995]">做一次提交后，这里会显示提交记录</p>
       </div>
     );
   }
@@ -191,7 +191,7 @@ export const CommitList = memo(function CommitList({
   return (
     <div
       aria-label="提交历史列表"
-      className="flex-1 overflow-auto min-h-0 bg-[#1f1f1f] relative select-none"
+      className="flex-1 overflow-auto min-h-0 bg-[#1e2226] relative select-none"
       ref={scrollRef}
       onScroll={onScroll}
     >
@@ -205,10 +205,10 @@ export const CommitList = memo(function CommitList({
             return (
               <div
                 key={c.oid}
-                className={`flex items-center px-3 cursor-pointer transition-colors ${
+                className={`mx-1.5 flex items-center rounded-lg px-3 cursor-pointer transition-colors ${
                   isSelected
-                    ? "bg-[#04395e] text-white"
-                    : "hover:bg-[#2a2d2e] text-[#cccccc]"
+                    ? "bg-[#3a424c] text-[#f4f6f8]"
+                    : "hover:bg-[#2d3239] text-[#d4d9df]"
                 }`}
                 style={{ height: ROW_HEIGHT }}
                 onClick={() => onSelect(c.oid)}
@@ -216,7 +216,7 @@ export const CommitList = memo(function CommitList({
               >
                 <div className="flex items-center gap-2 flex-1 min-w-0">
                   {c.parents.length > 1 && (
-                    <span className="inline-flex shrink-0 text-[#868686]" title="合并提交" aria-label="合并提交">
+                    <span className="inline-flex shrink-0 text-[#7f8995]" title="合并提交" aria-label="合并提交">
                       <GitMerge size={13} />
                     </span>
                   )}
@@ -225,7 +225,7 @@ export const CommitList = memo(function CommitList({
                       {c.refs.map((r, ri) => (
                         <span
                           key={`${r.kind}-${r.name}-${ri}`}
-                          className={`px-1.5 py-0.5 text-[10.5px] leading-none rounded-[3px] font-medium ${refBadgeClass(r.kind)}`}
+                          className={`px-1.5 py-0.5 text-[10.5px] leading-none rounded-full font-medium ${refBadgeClass(r.kind)}`}
                           title={
                             r.kind === "local_branch"
                               ? "本地分支"
@@ -245,7 +245,7 @@ export const CommitList = memo(function CommitList({
                   )}
                   <span
                     className={`text-[12.5px] truncate flex-1 ${
-                      isSelected ? "text-white font-medium" : "text-[#cccccc]"
+                      isSelected ? "text-[#f4f6f8] font-medium" : "text-[#d4d9df]"
                     }`}
                     title={c.summary}
                   >
@@ -256,15 +256,15 @@ export const CommitList = memo(function CommitList({
                       : "(无提交信息)"}
                   </span>
                   <span className="inline-flex items-center gap-3 text-[11.5px] shrink-0 ml-2">
-                    <span className={isSelected ? "text-white/85" : "text-[#9d9d9d]"}>
+                    <span className={isSelected ? "text-white/85" : "text-[#99a2ad]"}>
                       {isSearchMode
                         ? renderMatchHighlight(c.author_name, normalizedSearch, isSelected)
                         : c.author_name}
                     </span>
-                    <span className={`w-[72px] text-right ${isSelected ? "text-white/75" : "text-[#868686]"}`}>
+                    <span className={`w-[72px] text-right ${isSelected ? "text-white/75" : "text-[#7f8995]"}`}>
                       {formatTime(c.timestamp)}
                     </span>
-                    <span className={`font-mono w-[58px] text-right ${isSelected ? "text-[#75beff]" : "text-[#3794ff]"}`}>
+                    <span className={`font-mono w-[58px] text-right ${isSelected ? "text-[#f4f6f8]/70" : "text-[#7f8995]"}`}>
                       {isSearchMode
                         ? renderMatchHighlight(c.short_oid, normalizedSearch, isSelected)
                         : c.short_oid}
@@ -277,7 +277,7 @@ export const CommitList = memo(function CommitList({
         </div>
       </div>
       {loading && commits.length > 0 && (
-        <div className="sticky bottom-2 mx-auto w-fit px-3 py-1 rounded-[4px] bg-[#252526] border border-[#3c3c3c] text-[11px] text-[#cccccc]">
+        <div className="sticky bottom-2 mx-auto w-fit px-3 py-1 rounded-full bg-[#272b31] text-[11px] text-[#d4d9df] shadow-lg">
           加载中…
         </div>
       )}

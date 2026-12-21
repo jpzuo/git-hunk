@@ -59,7 +59,7 @@ test("the explorer exposes VS Code style create, rename and delete actions", asy
     newName: "GUIDE.md",
   });
 
-  // 5. Delete 删除（回收站），需要确认
+  // 5. Delete 删除（移入回收站，可从回收站恢复，无需确认）
   await panel.getByText("GUIDE.md", { exact: true }).click();
   await page.keyboard.press("Delete");
   await expect.poll(async () => (await callsFor(page, "repo_fs_delete")).length).toBe(1);
@@ -73,11 +73,11 @@ test("the explorer exposes VS Code style create, rename and delete actions", asy
   expect(errors).toEqual([]);
 });
 
-test("a declined delete request keeps the file", async ({ page }) => {
+test("a declined permanent delete request keeps the file", async ({ page }) => {
   await page.goto("/tests/fixtures/app.html?explorer&decline");
   const panel = page.locator('[data-panel="explorer"]');
   await panel.getByText("file.ts", { exact: true }).click();
-  await page.keyboard.press("Delete");
+  await page.keyboard.press("Shift+Delete");
   await page.waitForTimeout(300);
   expect(await callsFor(page, "repo_fs_delete")).toHaveLength(0);
   await expect(panel.getByText("file.ts", { exact: true })).toBeVisible();
@@ -111,7 +111,7 @@ test("cut then paste moves the entry into the selected folder", async ({ page })
     workspace: "/fixture/repo",
     sources: ["rel:file.ts"],
     destDir: "src",
-    onConflict: "overwrite",
+    onConflict: "rename",
   });
 });
 
@@ -124,7 +124,7 @@ test("dragging an entry onto a folder moves it", async ({ page }) => {
     workspace: "/fixture/repo",
     sources: ["rel:file.ts"],
     destDir: "src",
-    onConflict: "overwrite",
+    onConflict: "rename",
   });
 });
 

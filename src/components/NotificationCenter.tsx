@@ -13,7 +13,7 @@ export function NotificationCenter({ notifications, onDismiss, onOpenOutput }: P
   if (!notifications.length) return null;
   return (
     <div
-      className="pointer-events-none fixed bottom-8 right-4 z-[60] flex w-[380px] max-w-[92vw] flex-col gap-1.5"
+      className="pointer-events-none fixed bottom-8 right-4 z-[60] flex w-[380px] max-w-[92vw] flex-col gap-2"
       role="region"
       aria-label="通知"
     >
@@ -22,10 +22,10 @@ export function NotificationCenter({ notifications, onDismiss, onOpenOutput }: P
           key={item.id}
           role={item.kind === "error" ? "alert" : "status"}
           aria-live={item.kind === "error" ? "assertive" : "polite"}
-          className={`pointer-events-auto flex items-start gap-2 rounded-[4px] border px-3 py-2 text-[12px] shadow-[0_6px_20px_rgba(0,0,0,0.55)] ${
+          className={`pointer-events-auto flex items-start gap-2 rounded-xl px-3.5 py-2.5 text-[12px] shadow-[0_6px_20px_rgba(0,0,0,0.55)] ${
             item.kind === "error"
-              ? "border-[#f14c4c]/60 bg-[#3a1d1d] text-[#f48771]"
-              : "border-[#454545] bg-[#252526] text-[#cccccc]"
+              ? "bg-[#3a1d1d] text-[#f48771]"
+              : "bg-[#272b31] text-[#d4d9df]"
           }`}
         >
           <span className="mt-[1px] shrink-0">
@@ -48,7 +48,7 @@ export function NotificationCenter({ notifications, onDismiss, onOpenOutput }: P
                   <button
                     key={action.label}
                     type="button"
-                    className="cursor-pointer rounded-[2px] border border-[#454545] bg-[#313131] px-2 py-0.5 text-[11px] text-[#cccccc] hover:bg-[#3c3c3c]"
+                    className="cursor-pointer rounded-lg border-0 bg-white/5 px-2.5 py-1 text-[11px] text-[#d4d9df] transition-colors hover:bg-white/10 hover:text-white"
                     onClick={() => {
                       onDismiss(item.id);
                       void action.run();
@@ -60,7 +60,7 @@ export function NotificationCenter({ notifications, onDismiss, onOpenOutput }: P
                 {onOpenOutput && (
                   <button
                     type="button"
-                    className="cursor-pointer rounded-[2px] border border-transparent px-2 py-0.5 text-[11px] text-[#4daafc] hover:border-[#454545] hover:bg-[#313131]"
+                    className="cursor-pointer rounded-lg border-0 bg-transparent px-2.5 py-1 text-[11px] text-[#93d2ae] transition-colors hover:bg-white/10 hover:text-[#b5e0c8]"
                     onClick={onOpenOutput}
                   >
                     查看输出
@@ -72,7 +72,7 @@ export function NotificationCenter({ notifications, onDismiss, onOpenOutput }: P
           <button
             type="button"
             aria-label="关闭通知"
-            className="shrink-0 cursor-pointer rounded-[2px] p-0.5 text-current opacity-70 hover:bg-black/20 hover:opacity-100"
+            className="shrink-0 cursor-pointer rounded-lg p-1 text-current opacity-70 transition-colors hover:bg-white/10 hover:opacity-100"
             onClick={() => onDismiss(item.id)}
           >
             <X size={12} aria-hidden />

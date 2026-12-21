@@ -26,13 +26,13 @@ const SIZE_CLS: Record<IconButtonSize, string> = {
 
 const VARIANT_CLS: Record<IconButtonVariant, string> = {
   ghost:
-    "bg-transparent border border-transparent text-[#9d9d9d] hover:bg-[#2a2d2e] hover:text-white",
+    "bg-transparent border border-transparent text-[#99a2ad] hover:bg-[#2d3239] hover:text-white",
   surface:
-    "bg-[#252526] border border-[#3c3c3c] text-[#cccccc] hover:bg-[#2a2d2e] hover:border-[#454545] hover:text-white",
+    "bg-[#272b31] border border-transparent text-[#d4d9df] hover:bg-[#2d3239] hover:text-white",
   active:
-    "bg-[#2a2d2e] border border-[#3c3c3c] text-white",
+    "bg-[#3a424c] border border-transparent text-white",
   danger:
-    "bg-transparent border border-transparent text-[#9d9d9d] hover:bg-[#f14c4c]/15 hover:text-[#f14c4c]",
+    "bg-transparent border border-transparent text-[#99a2ad] hover:bg-[#f14c4c]/15 hover:text-[#f14c4c]",
 };
 
 export const IconButton = React.memo(function IconButton({
@@ -77,7 +77,7 @@ export const IconButton = React.memo(function IconButton({
         type={type}
         aria-label={tooltip}
         disabled={disabled}
-        className={`inline-flex items-center justify-center rounded-[4px] p-0 cursor-pointer transition-colors shrink-0 disabled:opacity-35 disabled:cursor-default ${SIZE_CLS[size]} ${VARIANT_CLS[variant]} ${className}`}
+        className={`inline-flex items-center justify-center rounded-[8px] p-0 cursor-pointer transition-colors shrink-0 disabled:opacity-35 disabled:cursor-default ${SIZE_CLS[size]} ${VARIANT_CLS[variant]} ${className}`}
         onMouseEnter={(e) => {
           if (!disabled) {
             setRect(e.currentTarget.getBoundingClientRect());
@@ -101,7 +101,7 @@ export const IconButton = React.memo(function IconButton({
         createPortal(
           <div
             role="tooltip"
-            className="pointer-events-none fixed z-[200] whitespace-nowrap rounded-[3px] border border-[#454545] bg-[#252526] px-2 py-1 text-[11px] font-normal leading-none text-[#cccccc] shadow-[0_4px_12px_rgba(0,0,0,0.55)]"
+            className="pointer-events-none fixed z-[200] whitespace-nowrap rounded-[10px] border border-[#39414b] bg-[#272b31] px-2 py-1 text-[11px] font-normal leading-none text-[#d4d9df] shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
             style={{
               top: showBelow ? rect.bottom + 6 : rect.top - 28,
               ...(align === "right" || centerX > window.innerWidth - 96

@@ -49,7 +49,7 @@ export const WorkspaceTabs = React.memo(function WorkspaceTabs({
   }, [activePath, workspaces.length]);
 
   return (
-    <div className="flex items-center min-w-0 h-full overflow-hidden [-webkit-app-region:no-drag]">
+    <div className="flex items-center min-w-0 h-full gap-1 overflow-hidden pl-1 [-webkit-app-region:no-drag]">
       <div
         ref={listRef}
         className="flex items-center min-w-0 flex-1 overflow-x-auto scrollbar-none h-full"
@@ -78,10 +78,10 @@ export const WorkspaceTabs = React.memo(function WorkspaceTabs({
             <div
               key={ws.path}
               data-ws-path={ws.path}
-              className={`group flex items-center gap-1.5 h-full px-2.5 text-[12px] border-r border-[#2b2b2b] cursor-pointer whitespace-nowrap select-none transition-colors shrink-0 ${
+              className={`group flex items-center gap-1.5 h-[30px] px-2.5 text-[12px] rounded-[10px] cursor-pointer whitespace-nowrap select-none transition-colors shrink-0 ${
                 isActive
-                  ? "bg-[#1f1f1f] text-white"
-                  : "bg-[#181818] text-[#9d9d9d] hover:bg-[#222222] hover:text-[#cccccc]"
+                  ? "bg-[#252c34] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
+                  : "bg-transparent text-[#8b95a1] hover:bg-[#1d2228] hover:text-[#d4d9df]"
               }`}
               onClick={() => onSwitch(ws.path)}
               onAuxClick={(e) => {
@@ -110,11 +110,11 @@ export const WorkspaceTabs = React.memo(function WorkspaceTabs({
                   title="有未提交的变更"
                 />
               )}
-              {!pending && ws.restore_state !== "unavailable" && ws.has_changes === null && <span title="Git 状态尚未读取" className="text-[10px] text-[#868686]">…</span>}
+              {!pending && ws.restore_state !== "unavailable" && ws.has_changes === null && <span title="Git 状态尚未读取" className="text-[10px] text-[#7f8995]">…</span>}
 
               <button
                 type="button"
-                className={`inline-flex items-center justify-center w-4 h-4 rounded-[3px] border-none bg-transparent text-current hover:bg-white/15 cursor-pointer p-0 transition-opacity ${
+                className={`inline-flex items-center justify-center w-4 h-4 rounded-lg border-none bg-transparent text-current hover:bg-white/15 cursor-pointer p-0 transition-opacity ${
                   isActive ? "opacity-75 hover:opacity-100" : "opacity-0 group-hover:opacity-75 hover:!opacity-100"
                 }`}
                 title="关闭工作区 (Ctrl+W)"
@@ -132,7 +132,7 @@ export const WorkspaceTabs = React.memo(function WorkspaceTabs({
 
       <button
         type="button"
-        className="flex items-center justify-center w-6 h-6 mx-1 rounded-[4px] border-none bg-transparent text-[#9d9d9d] hover:bg-[#2a2d2e] hover:text-white cursor-pointer shrink-0 transition-colors p-0"
+        className="flex items-center justify-center w-7 h-7 mx-0.5 rounded-[10px] border-none bg-transparent text-[#8b95a1] hover:bg-[#1d2228] hover:text-white cursor-pointer shrink-0 transition-colors p-0"
         title="打开新工作区 (Ctrl+O)"
         onClick={onNew}
       >
@@ -141,13 +141,13 @@ export const WorkspaceTabs = React.memo(function WorkspaceTabs({
 
       {contextMenu && (
         <div
-          className="fixed z-50 min-w-[180px] bg-[#252526] border border-[#454545] rounded-[4px] py-1 shadow-[0_6px_20px_rgba(0,0,0,0.6)] text-[12px] text-[#cccccc]"
+          className="fixed z-50 min-w-[190px] bg-[#272b31] border border-[#39414b] rounded-xl py-1.5 shadow-[0_16px_40px_rgba(0,0,0,0.55)] text-[12px] text-[#d4d9df]"
           style={{ left: contextMenu.x, top: contextMenu.y }}
           onClick={(e) => e.stopPropagation()}
         >
           {onRename && (
             <div
-              className="flex items-center gap-2 px-3 py-1.5 cursor-pointer hover:bg-[#04395e] hover:text-white"
+              className="mx-1.5 flex items-center gap-2 rounded-lg px-2.5 py-1.5 cursor-pointer hover:bg-[#38414b] hover:text-white"
               onClick={() => {
                 const ws = contextMenu.ws;
                 setContextMenu(null);
@@ -158,9 +158,9 @@ export const WorkspaceTabs = React.memo(function WorkspaceTabs({
               <span>重命名显示别名...</span>
             </div>
           )}
-          <div className="h-[1px] bg-[#3c3c3c] my-1" />
+          <div className="mx-2 my-1 h-px bg-white/5" />
           <div
-            className="flex items-center gap-2 px-3 py-1.5 cursor-pointer hover:bg-[#04395e] hover:text-white"
+            className="mx-1.5 flex items-center gap-2 rounded-lg px-2.5 py-1.5 cursor-pointer hover:bg-[#38414b] hover:text-white"
             onClick={() => {
               const p = contextMenu.ws.path;
               setContextMenu(null);
@@ -172,7 +172,7 @@ export const WorkspaceTabs = React.memo(function WorkspaceTabs({
           </div>
           {onCloseOthers && workspaces.length > 1 && (
             <div
-              className="flex items-center gap-2 px-3 py-1.5 cursor-pointer hover:bg-[#04395e] hover:text-white"
+              className="mx-1.5 flex items-center gap-2 rounded-lg px-2.5 py-1.5 cursor-pointer hover:bg-[#38414b] hover:text-white"
               onClick={() => {
                 const p = contextMenu.ws.path;
                 setContextMenu(null);

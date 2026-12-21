@@ -29,7 +29,14 @@ export function TerminalView({ terminal, active, api, onCopied }: Props) {
       fontFamily: "Consolas, 'Cascadia Mono', 'Courier New', monospace",
       fontSize: 13,
       scrollback: 5000,
-      theme: { background: "#1f1f1f", foreground: "#cccccc", cursor: "#cccccc", selectionBackground: "#264f78" },
+      theme: {
+        background: "#1e2226",
+        foreground: "#d4d9df",
+        cursor: "#d4d9df",
+        cursorAccent: "#1e2226",
+        selectionBackground: "#414a55",
+        selectionInactiveBackground: "#343a42",
+      },
     });
     const fit = new FitAddon();
     term.loadAddon(fit);
@@ -106,7 +113,7 @@ export function TerminalView({ terminal, active, api, onCopied }: Props) {
     <div className={active ? "relative h-full min-h-0 w-full" : "hidden"} onContextMenu={handleContextMenu}>
       <div ref={hostRef} className="h-full w-full px-1 py-1" />
       {terminal.status === "exited" && (
-        <div className="absolute bottom-2 right-3 rounded bg-[#252526] px-2 py-1 text-[11px] text-[#9d9d9d]">
+        <div className="absolute bottom-2 right-3 rounded-full bg-[#272b31] px-2.5 py-1 text-[11px] text-[#99a2ad]">
           Shell 已退出（状态码: {terminal.exit_code ?? "未知"}）
         </div>
       )}

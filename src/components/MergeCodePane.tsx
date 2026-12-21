@@ -163,13 +163,14 @@ export function MergeCodePane({ value, path, editable = false, locked = false, o
         },
       }),
       EditorView.theme({
-        "&": { height: "100%", backgroundColor: "#1f1f1f", color: "#cccccc" },
+        "&": { height: "100%", backgroundColor: "#1e2226", color: "#d4d9df" },
         ".cm-scroller": { overflow: "auto", scrollbarWidth: "none", fontFamily: "'JetBrains Mono', 'Cascadia Code', Consolas, monospace", fontSize: "12.5px", lineHeight: MERGE_LINE_HEIGHT + "px" },
         ".cm-scroller::-webkit-scrollbar": { width: "0", height: "10px" },
         ".cm-content": { padding: "0", minHeight: "0", tabSize: "4" },
         ".cm-line": { minHeight: MERGE_LINE_HEIGHT + "px", lineHeight: MERGE_LINE_HEIGHT + "px", padding: "0 6px", overflowWrap: "anywhere" },
-        ".cm-gutters": { backgroundColor: "#1f1f1f", color: "#858585", border: "none" },
+        ".cm-gutters": { backgroundColor: "#1e2226", color: "#87919c", border: "none" },
         ".cm-lineNumbers .cm-gutterElement": { padding: "0 8px 0 5px", minWidth: "32px" },
+        ".cm-selectionBackground, &.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground": { backgroundColor: "#2f5742" },
         ...Object.fromEntries(Object.entries(mergeColors).flatMap(([kind, colors]) => [
           [".merge-" + kind, { backgroundColor: colors.background }],
           [".merge-empty-" + kind + "::before", { backgroundColor: colors.border }],

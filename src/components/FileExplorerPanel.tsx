@@ -190,8 +190,8 @@ function renderHighlightedName(
       <span
         className={
           isSelected
-            ? "rounded-[2px] bg-white/25 px-[1px] font-semibold text-white"
-            : "rounded-[2px] bg-[#613214] px-[1px] font-semibold text-[#f8c555]"
+            ? "rounded-md bg-white/25 px-[1px] font-semibold text-white"
+            : "rounded-md bg-[#613214] px-[1px] font-semibold text-[#f8c555]"
         }
       >
         {name.slice(idx, end)}
@@ -1354,10 +1354,10 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
       type="button"
       role="menuitem"
       disabled={options?.disabled}
-      className={`group flex w-full items-center gap-2 border-none bg-transparent px-3 py-1.5 text-left text-inherit ${
+      className={`group mx-1 flex w-[calc(100%_-_8px)] items-center gap-2 rounded-lg border-none bg-transparent px-2.5 py-1.5 text-left text-inherit ${
         options?.disabled
           ? "cursor-default opacity-40"
-          : `cursor-pointer hover:bg-[#04395e] hover:text-white ${options?.danger ? "text-[#f48771]" : ""}`
+          : `cursor-pointer hover:bg-[#2d3239] hover:text-white ${options?.danger ? "text-[#f48771]" : ""}`
       }`}
       onClick={() => {
         if (options?.disabled) return;
@@ -1367,7 +1367,7 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
       <span className="flex w-3.5 shrink-0 items-center justify-center">{icon}</span>
       <span className="flex-1 truncate">{label}</span>
       {options?.keybinding && (
-        <span className="ml-4 shrink-0 text-[11px] text-[#9d9d9d]">{options.keybinding}</span>
+        <span className="ml-4 shrink-0 text-[11px] text-[#99a2ad]">{options.keybinding}</span>
       )}
     </button>
   );
@@ -1375,7 +1375,7 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
   // 分隔线按调用顺序编号，保证同一个菜单里的 key 唯一。
   let separatorIndex = 0;
   const separator = () => (
-    <div key={`separator-${separatorIndex++}`} className="my-1 h-[1px] bg-[#3c3c3c]" />
+    <div key={`separator-${separatorIndex++}`} className="mx-2 my-1 h-px bg-white/[0.07]" />
   );
 
   const renderMenuItems = () => {
@@ -1475,12 +1475,12 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
     // 剪切后到粘贴完成前，VS Code 会把来源条目置灰作为反馈。
     const isCut = clipboard?.mode === "cut" && clipboard.paths.includes(item.path);
     const isLoading = loadingMap[item.path];
-    const paddingLeft = 8 + depth * 14;
+    const paddingLeft = 4 + depth * 14;
     const isDropTarget = dropTarget?.kind === "into" && dropTarget.path === item.path;
 
     if (editing && editing.kind === "rename" && editing.path === item.path) {
       return (
-        <div key={item.path} data-file-path={item.path}>
+        <div key={item.path} data-file-path={item.path} className="mx-1">
           {renderEditorRow(paddingLeft, item.is_dir, editing)}
         </div>
       );
@@ -1492,14 +1492,14 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
         data-file-path={item.path}
         data-drop-target={isDropTarget ? "true" : undefined}
         draggable={!operationRunning}
-        className={`group relative flex items-center h-[23px] pr-2.5 cursor-pointer text-[12px] transition-colors ${
+        className={`group relative mx-1 flex h-[23px] items-center rounded-lg pr-2.5 cursor-pointer text-[12px] transition-colors ${
           isSelected
-            ? "bg-[#04395e] text-white"
+            ? "bg-[#3a424c] text-[#f4f6f8]"
             : options?.dimAncestor
-              ? "text-[#9d9d9d] hover:bg-[#2a2d2e] hover:text-[#cccccc]"
-              : "text-[#cccccc] hover:bg-[#2a2d2e]"
-        } ${isDropTarget ? "outline outline-1 -outline-offset-1 outline-[#007fd4] bg-[#04395e]/35" : ""} ${
-          isFocused && !isSelected ? "outline outline-1 -outline-offset-1 outline-[#007fd4]/70" : ""
+              ? "text-[#99a2ad] hover:bg-[#2d3239] hover:text-[#d4d9df]"
+              : "text-[#d4d9df] hover:bg-[#2d3239]"
+        } ${isDropTarget ? "bg-[#3a424c]/70 outline outline-1 -outline-offset-1 outline-white/20" : ""} ${
+          isFocused && !isSelected ? "outline outline-1 -outline-offset-1 outline-[#3f8f68]/70" : ""
         }`}
         style={{ paddingLeft }}
         onClick={(e) => {
@@ -1534,7 +1534,7 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
       >
         {item.is_dir ? (
           <span
-            className="flex items-center justify-center w-4 h-4 mr-0.5 text-[#9d9d9d] hover:text-white rounded-[2px] shrink-0"
+            className="flex items-center justify-center w-4 h-4 mr-0.5 text-[#99a2ad] hover:text-white rounded-lg shrink-0"
             onClick={(e) => {
               e.stopPropagation();
               onToggle();
@@ -1571,7 +1571,7 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
         </span>
 
         {draggingPaths && dropTarget?.path === item.path && item.is_dir && dropEffect && (
-          <span className="ml-1 shrink-0 text-[#3794ff]" title={dropEffect === "copy" ? "复制到此处" : "移动到此处"}>
+          <span className="ml-1 shrink-0 text-white/70" title={dropEffect === "copy" ? "复制到此处" : "移动到此处"}>
             {dropEffect === "copy" ? <Copy size={12} /> : <ArrowRight size={12} />}
           </span>
         )}
@@ -1588,7 +1588,7 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
         )}
 
         {isLoading && (
-          <RefreshCw size={11} className="animate-spin text-[#868686] ml-1 shrink-0" />
+          <RefreshCw size={11} className="animate-spin text-[#7f8995] ml-1 shrink-0" />
         )}
       </div>
     );
@@ -1607,7 +1607,7 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
         <input
           autoFocus
           aria-label={state.kind === "rename" ? "重命名" : state.kind === "create-dir" ? "新建文件夹名称" : "新建文件名称"}
-          className="h-[20px] min-w-0 flex-1 rounded-[2px] border border-[#007fd4] bg-[#3c3c3c] px-1 text-[12px] text-[#cccccc] outline-none"
+          className="h-[20px] min-w-0 flex-1 rounded-lg border border-[#3f8f68]/70 bg-[#2b3037] px-1.5 text-[12px] text-[#f4f6f8] outline-none"
           value={state.value}
           onChange={(e) => {
             setEditError(null);
@@ -1638,7 +1638,7 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
         />
         {icon}
         {editError && (
-          <div className="absolute left-1 top-[21px] z-10 whitespace-nowrap rounded-[2px] border border-[#be1100] bg-[#5a1d1d] px-1.5 py-0.5 text-[11px] text-[#f48771] shadow-lg">
+          <div className="absolute left-1 top-[21px] z-10 whitespace-nowrap rounded-lg border border-[#be1100] bg-[#5a1d1d] px-1.5 py-0.5 text-[11px] text-[#f48771] shadow-lg">
             {editError}
           </div>
         )}
@@ -1663,7 +1663,7 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
           ) : (
             !isCreateTarget && (
               <div
-                className="text-[11px] text-[#868686] leading-6 italic"
+                className="text-[11px] text-[#7f8995] leading-6 italic"
                 style={{ paddingLeft: paddingLeft + 20 }}
               >
                 (空目录)
@@ -1672,7 +1672,7 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
           )
         ) : (
           <div
-            className="text-[11px] text-[#868686] leading-6 italic"
+            className="text-[11px] text-[#7f8995] leading-6 italic"
             style={{ paddingLeft: paddingLeft + 20 }}
           >
             加载中…
@@ -1726,7 +1726,7 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
   return (
     <div
       ref={panelRef}
-      className="flex flex-col h-full min-h-0 bg-[#181818]"
+      className="flex flex-col h-full min-h-0 bg-[#17191d]"
       data-panel="explorer"
       tabIndex={-1}
       onKeyDown={handleKeyDown}
@@ -1736,7 +1736,7 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
     >
       <div className="flex items-center justify-between px-3 py-2 min-h-[35px] shrink-0">
         <span
-          className="text-[11px] font-semibold uppercase tracking-wider text-[#cccccc]"
+          className="text-[11px] font-semibold uppercase tracking-wider text-[#d4d9df]"
           title={workdir || undefined}
         >
           资源管理器
@@ -1776,12 +1776,12 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
         </div>
       </div>
 
-      <div className="px-2.5 py-1.5 bg-[#181818] shrink-0">
-        <div className="relative flex items-center bg-[#313131] border border-[#3c3c3c] focus-within:border-[#0078d4] rounded-[2px] px-2 h-[26px]">
-          <Search size={12} className="text-[#868686] shrink-0" />
+      <div className="px-2.5 py-1.5 bg-[#17191d] shrink-0">
+        <div className="relative flex items-center rounded-lg border border-transparent bg-[#2b3037] px-2.5 h-[26px] transition-colors focus-within:border-[#3f8f68]/70">
+          <Search size={12} className="text-[#7f8995] shrink-0" />
           <input
             type="text"
-            className="border-none bg-transparent text-[#cccccc] placeholder-[#868686] text-[12px] w-full outline-none ml-1.5"
+            className="border-none bg-transparent text-[#d4d9df] placeholder-[#7f8995] text-[12px] w-full outline-none ml-1.5"
             placeholder="搜索目录或文件名（至少 3 个字符）…"
             value={filterText}
             onChange={(e) => setFilterText(e.target.value)}
@@ -1793,12 +1793,12 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
             }}
           />
           {(searchLoading || isPendingDebounce) && (
-            <RefreshCw size={11} className="animate-spin text-[#868686] ml-1 shrink-0" />
+            <RefreshCw size={11} className="animate-spin text-[#7f8995] ml-1 shrink-0" />
           )}
           {filterText && (
             <button
               type="button"
-              className="flex items-center justify-center border-none bg-transparent text-[#9d9d9d] hover:text-white p-0.5 ml-0.5 cursor-pointer"
+              className="flex items-center justify-center border-none bg-transparent text-[#99a2ad] hover:text-white p-0.5 ml-0.5 cursor-pointer"
               onClick={() => setFilterText("")}
               title="清除搜索"
             >
@@ -1807,12 +1807,12 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
           )}
         </div>
         {isBelowMinLength && (
-          <div className="mt-1 text-[11px] text-[#868686]">
+          <div className="mt-1 text-[11px] text-[#7f8995]">
             至少输入 {MIN_SEARCH_LENGTH} 个字符后开始搜索（当前 {inputCharCount}/{MIN_SEARCH_LENGTH}）
           </div>
         )}
         {!isBelowMinLength && isSearchMode && !searchLoading && searchResult && (
-          <div className="mt-1 flex items-center justify-between text-[11px] text-[#868686]">
+          <div className="mt-1 flex items-center justify-between text-[11px] text-[#7f8995]">
             <span>
               命中 {searchResult.matches.length} 项
               {searchResult.truncated ? "（已展示前 500 项）" : ""}
@@ -1824,7 +1824,7 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
 
       <div
         className={`flex-1 overflow-y-auto overflow-x-hidden min-h-0 ${
-          dropTarget?.kind === "root" && draggingPaths ? "outline outline-1 -outline-offset-1 outline-[#007fd4]" : ""
+          dropTarget?.kind === "root" && draggingPaths ? "outline outline-1 -outline-offset-1 outline-white/20" : ""
         }`}
         ref={listRef}
         data-drop-target={dropTarget?.kind === "root" && draggingPaths ? "root" : undefined}
@@ -1847,7 +1847,7 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
       >
         {isSearchMode ? (
           searchLoading && !searchResult ? (
-            <div className="py-9 px-4 text-center text-[#868686] text-[12px]">
+            <div className="py-9 px-4 text-center text-[#7f8995] text-[12px]">
               正在搜索工作区目录与文件…
             </div>
           ) : searchTree && searchTree.roots.length > 0 ? (
@@ -1855,18 +1855,18 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
               {searchTree.roots.map((node) => renderSearchNode(node, 0))}
             </div>
           ) : searchLoading ? (
-            <div className="py-9 px-4 text-center text-[#868686] text-[12px]">
+            <div className="py-9 px-4 text-center text-[#7f8995] text-[12px]">
               正在搜索工作区目录与文件…
             </div>
           ) : (
-            <div className="py-9 px-4 text-center text-[#868686] text-[12px]">
+            <div className="py-9 px-4 text-center text-[#7f8995] text-[12px]">
               未找到匹配 "{debouncedQuery}" 的目录或文件
             </div>
           )
         ) : rootLoading && rootEntries.length === 0 ? (
-          <div className="py-9 px-4 text-center text-[#868686] text-[12px]">正在扫描工作区文件…</div>
+          <div className="py-9 px-4 text-center text-[#7f8995] text-[12px]">正在扫描工作区文件…</div>
         ) : rootEntries.length === 0 && !rootCreateRow ? (
-          <div className="py-9 px-4 text-center text-[#868686] text-[12px]">当前工作区暂无文件</div>
+          <div className="py-9 px-4 text-center text-[#7f8995] text-[12px]">当前工作区暂无文件</div>
         ) : (
           <div className="py-1">
             {rootCreateRow}
@@ -1876,7 +1876,7 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
       </div>
 
       {draggingPaths && dropDir !== null && (
-        <div className="pointer-events-none shrink-0 border-t border-[#3c3c3c] bg-[#252526] px-3 py-1 text-[11px] text-[#cccccc]">
+        <div className="pointer-events-none shrink-0 bg-[#272b31] px-3 py-1 text-[11px] text-[#d4d9df]">
           {dropInvalid ? (
             <>
               不能移动到{" "}
@@ -1886,7 +1886,7 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
           ) : (
             <>
               {dropEffect === "copy" ? "复制" : "移动"} {draggingPaths.length} 项到{" "}
-              <span className="text-[#3794ff]">{dropDir || "工作区根目录"}</span>
+              <span className="text-[#f4f6f8]">{dropDir || "工作区根目录"}</span>
             </>
           )}
         </div>
@@ -1896,16 +1896,16 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
         <div
           ref={menuRef}
           role="menu"
-          className="fixed z-50 min-w-[240px] bg-[#252526] border border-[#454545] rounded-[4px] py-1 shadow-[0_6px_20px_rgba(0,0,0,0.6)] text-[12px] text-[#cccccc]"
+          className="fixed z-50 min-w-[240px] bg-[#272b31] border border-white/10 rounded-xl py-1 shadow-[0_12px_32px_rgba(0,0,0,0.55)] text-[12px] text-[#d4d9df]"
           style={{ left: menuPosition.left, top: menuPosition.top }}
         >
           <div
-            className="px-3 py-1 text-[11px] text-[#868686] font-semibold truncate"
+            className="px-3.5 py-1 text-[11px] text-[#7f8995] font-semibold truncate"
             title={menu.kind === "entry" ? menu.entry.path : workdir ?? undefined}
           >
             {menu.kind === "entry" ? menu.entry.name : "资源管理器"}
           </div>
-          <div className="h-[1px] bg-[#3c3c3c] my-1" />
+          <div className="mx-2 my-1 h-px bg-white/[0.07]" />
           {renderMenuItems()}
         </div>
       )}

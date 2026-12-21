@@ -254,7 +254,7 @@ describe("Git command availability", () => {
     ["git.commitAmend", { operation: "merge" }, "当前 Git 操作"],
     ["git.commitAllAmend", { operation: "rebase" }, "当前 Git 操作"],
     ["git.undoCommit", { has_head: false }, "尚无提交"],
-    ["git.stash", { staged: [], unstaged: [] }, "没有可储藏"],
+    ["git.stash", { staged: [], unstaged: [], untracked: [] }, "没有可储藏"],
     ["git.stashIncludeUntracked", { has_head: false }, "尚无提交"],
     ["git.continueOperation", { operation: null }, "没有可以"],
     ["git.abortOperation", { operation: "bisect" }, "没有可以"],
@@ -319,6 +319,13 @@ describe("Git command availability", () => {
     ctx.hasChanges = true;
     expect(registry.get("git.commit")!.enabled!(ctx)).toBe(true);
     expect(registry.get("git.commitAmend")!.enabled!(ctx)).toBe(true);
+  });
+
+  it("lets the main stash entry open when only untracked files exist", () => {
+    const { registry, ctx } = setup();
+    ctx.status = { ...ctx.status!, staged: [], unstaged: [] } as RepoStatus;
+    ctx.hasChanges = true;
+    expect(getCommandDisabledReason(registry.get("git.stash")!, ctx)).toBeUndefined();
   });
 
   it("allows an empty-diff merge commit and a message-only amend", () => {
