@@ -153,6 +153,8 @@ interface WorkspaceViewCache {
   selectedPreviewFile: string | null;
   tabs: EditorTab[];
   activeTabId: string | null;
+  /** 文件目录视图最后一次激活的标签；离开后 activeTabId 会被清空。 */
+  lastFileTabId?: string | null;
   graphScrollTop?: number;
   historyBranchScope?: string;
   historyFilterQuery?: string;
@@ -379,6 +381,17 @@ export default function App() {
     () => tabs.find((t) => t.id === activeTabId) ?? null,
     [tabs, activeTabId],
   );
+  // 脚本/历史/Stash 会清空 activeTabId 并隐藏文件内容。文件目录视图单独记住
+  // 最后激活的标签，切回来时若没有有效活动标签就恢复它（仅限 files 视图）。
+  const lastFileTabIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (nav === "files" && activeTab) lastFileTabIdRef.current = activeTab.id;
+  }, [nav, activeTab]);
+  useEffect(() => {
+    if (nav !== "files" || activeTab) return;
+    const lastId = lastFileTabIdRef.current;
+    if (lastId && tabs.some((tab) => tab.id === lastId)) setActiveTabId(lastId);
+  }, [nav, activeTab, tabs]);
   const snapshot = useMemo(() => {
     if (!status?.workdir || !snapshotOid || detail?.oid !== snapshotOid) return null;
     const key = JSON.stringify([status.workdir, snapshotOid]);
@@ -1056,6 +1069,7 @@ export default function App() {
       selectedPreviewFile,
       tabs,
       activeTabId,
+      lastFileTabId: lastFileTabIdRef.current,
       graphScrollTop: graphScrollTopRef.current,
       historyBranchScope,
       historyFilterQuery: appliedHistoryQueryRef.current,
@@ -1135,6 +1149,7 @@ export default function App() {
         setTabs(cached.tabs || []);
         setConflictWorkspaceOpen(cached.tabs?.some(tab => tab.kind === "conflict-workspace") ?? false);
         setActiveTabId(cached.activeTabId || null);
+        lastFileTabIdRef.current = cached.lastFileTabId ?? null;
         graphScrollTopRef.current = cached.graphScrollTop ?? 0;
         setHistoryBranchScope(restoredScope);
         setHistoryFilterQuery(restoredQuery);
@@ -1158,6 +1173,7 @@ export default function App() {
         setDetail(null);
         setTabs([]);
         setActiveTabId(null);
+        lastFileTabIdRef.current = null;
         graphScrollTopRef.current = 0;
         setHistoryBranchScope("HEAD");
         setHistoryFilterQuery("");
@@ -1344,6 +1360,7 @@ export default function App() {
             setWorkdirPair(null);
             setTabs([]);
             setActiveTabId(null);
+            lastFileTabIdRef.current = null;
             setTabPairs({});
             setTabLoadingMap({});
           }

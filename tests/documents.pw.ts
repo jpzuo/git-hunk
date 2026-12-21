@@ -25,10 +25,44 @@ test("directory editing, switching, undo, manual save and Markdown draft preview
   await expect(page.locator('[data-tab-id="preview:file.ts"] [aria-label="未保存修改"]')).toHaveCount(0);
   expect(await calls(page, "repo_stage_file")).toHaveLength(0);
   await page.locator("aside").getByText("README.md", {exact: true}).click();
+  // Markdown workspace files open as rendered previews, not in the source editor.
+  await expect(page.getByRole("heading", {name: "Title", exact: true})).toBeVisible();
+  await expect(editor(page)).toHaveCount(0);
+  await expect(page.getByRole("button", {name: "查看源码", exact: true})).toBeVisible();
+  await expect(page.getByRole("button", {name: "预览 Markdown", exact: true})).toHaveCount(0);
+  await expect(page.getByRole("button", {name: "在当前文件中查找 (Ctrl+F)", exact: true})).toHaveCount(0);
+  await page.getByRole("button", {name: "查看源码", exact: true}).click();
+  await expect(editor(page)).toContainText("# Title");
+  await expect(page.getByRole("button", {name: "在当前文件中查找 (Ctrl+F)", exact: true})).toBeVisible();
   await editor(page).fill("# Draft heading\n");
+  await expect(page.locator('[data-tab-id="preview:README.md"] [aria-label="未保存修改"]')).toBeVisible();
   await page.getByRole("button", {name: "预览 Markdown", exact: true}).click();
   await expect(page.getByRole("heading", {name: "Draft heading", exact: true})).toBeVisible();
+  await expect(editor(page)).toHaveCount(0);
   await page.getByRole("button", {name: "查看源码", exact: true}).click(); await expect(editor(page)).toContainText("# Draft heading");
+  // Re-selecting a Markdown tab defaults back to preview and keeps the unsaved draft.
+  await page.locator("aside").getByText("second.txt", {exact: true}).click();
+  await page.locator('[data-tab-id="preview:README.md"]').click();
+  await expect(page.getByRole("heading", {name: "Draft heading", exact: true})).toBeVisible();
+  await expect(editor(page)).toHaveCount(0);
+  await expect(page.locator('[data-tab-id="preview:README.md"] [aria-label="未保存修改"]')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("deeply nested Markdown syntax falls back without crashing the page", async ({page}) => {
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.goto("/tests/fixtures/app.html?documents");
+  await page.evaluate(() => {
+    const fixture = (window as unknown as {__fixture: {changeDocument: (path: string, content: string) => void}}).__fixture;
+    fixture.changeDocument("README.md", "> ".repeat(4000) + "x");
+  });
+  await page.locator("aside").getByText("README.md", {exact: true}).click();
+  await expect(page.getByText("Markdown 解析失败，请查看源码。", {exact: true})).toBeVisible();
+  await expect(editor(page)).toHaveCount(0);
+  await page.getByRole("button", {name: "查看源码", exact: true}).click();
+  await expect(editor(page)).toBeVisible();
+  await expect(editor(page)).toContainText("x");
   expect(errors).toEqual([]);
 });
 

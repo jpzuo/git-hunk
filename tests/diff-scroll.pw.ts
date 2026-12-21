@@ -86,7 +86,7 @@ test("an editable workdir diff scrolls by wheel and minimap and restores its pos
   await expect.poll(() => scroller.evaluate((element) => element.scrollTop)).toBe(1200);
   await page.getByRole("button", { name: "文件目录", exact: true }).click();
   await page.locator("aside").getByText("README.md", { exact: true }).click();
-  await expect(page.getByRole("textbox", { name: "文件内容编辑器", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "查看源码", exact: true })).toBeVisible();
   await page.locator('[data-tab-id="workdir:unstaged:file.ts"]').click();
   const remounted = page.locator('[data-diff-scroller="merge"]');
   await expectOverflowing(remounted);
