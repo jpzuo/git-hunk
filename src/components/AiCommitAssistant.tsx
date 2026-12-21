@@ -544,7 +544,7 @@ export function AiCommitAssistant({ context, stagedCount, hasConflicts, allowedT
     <button
       ref={buttonRef}
       type="button"
-      className="inline-flex h-[28px] shrink-0 items-center gap-1 rounded-lg border border-[#4a7f64]/45 bg-[#233a2f] px-2 text-[11px] font-medium text-[#b5dfc5] transition-colors hover:border-[#5d9e7b]/60 hover:bg-[#2a4939] hover:text-white focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#7db696] disabled:cursor-default disabled:opacity-45"
+      className="inline-flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-lg border border-[#4a7f64]/45 bg-[#233a2f] p-0 text-[#b5dfc5] transition-colors hover:border-[#5d9e7b]/60 hover:bg-[#2a4939] hover:text-white focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#7db696] disabled:cursor-default disabled:opacity-45"
       aria-label="AI 提交助手"
       aria-haspopup="dialog"
       aria-expanded={open}
@@ -553,7 +553,6 @@ export function AiCommitAssistant({ context, stagedCount, hasConflicts, allowedT
       onClick={() => void openAssistant()}
     >
       {generating ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} strokeWidth={2} />}
-      <span>AI</span>
     </button>
   );
 
