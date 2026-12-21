@@ -510,11 +510,6 @@ export const SourceControlPanel = React.memo(function SourceControlPanel(props: 
             onClick={props.onRefresh}
           />
           <IconButton
-            tooltip="暂存所有更改"
-            icon={<Plus size={14} strokeWidth={2} />}
-            onClick={props.onStageAll}
-          />
-          <IconButton
             tooltip="放弃所有未暂存的更改"
             variant="danger"
             disabled={normalUnstagedFiles.length === 0}
@@ -528,6 +523,11 @@ export const SourceControlPanel = React.memo(function SourceControlPanel(props: 
                 },
               });
             }}
+          />
+          <IconButton
+            tooltip="暂存所有更改"
+            icon={<Plus size={14} strokeWidth={2} />}
+            onClick={props.onStageAll}
           />
           <IconButton
             tooltip={
@@ -736,12 +736,6 @@ export const SourceControlPanel = React.memo(function SourceControlPanel(props: 
               <>
                 <IconButton
                   size="xs"
-                  tooltip="暂存所有更改"
-                  icon={<Plus size={12} strokeWidth={2} />}
-                  onClick={props.onStageAll}
-                />
-                <IconButton
-                  size="xs"
                   variant="danger"
                   align="right"
                   tooltip="放弃所有修改…"
@@ -758,6 +752,12 @@ export const SourceControlPanel = React.memo(function SourceControlPanel(props: 
                       },
                     });
                   }}
+                />
+                <IconButton
+                  size="xs"
+                  tooltip="暂存所有更改"
+                  icon={<Plus size={12} strokeWidth={2} />}
+                  onClick={props.onStageAll}
                 />
               </>
             }

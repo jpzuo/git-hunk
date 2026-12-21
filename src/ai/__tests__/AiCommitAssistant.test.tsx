@@ -81,7 +81,8 @@ describe("AiCommitAssistant", () => {
       );
     });
     const button = host.querySelector<HTMLButtonElement>('button[aria-label="AI 提交助手"]')!;
-    expect(button.textContent).toContain("AI");
+    expect(button.textContent).not.toContain("AI");
+    expect(button.querySelector("svg")).toBeTruthy();
     await act(async () => button.click());
     await flush();
 
