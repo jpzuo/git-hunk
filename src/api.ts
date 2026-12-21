@@ -67,6 +67,17 @@ import type {
   FileHistoryPage,
   FileBlameHunk,
 } from "./historyTypes";
+import type {
+  AiChangeScope,
+  AiPlanEvent,
+  AiPlanRequest,
+  AiPlanResult,
+  AiSaveProfileInput,
+  AiSettingsView,
+  CommitPlanProgress,
+  CommitPlanRequest,
+  CommitPlanResult,
+} from "./ai/types";
 
 export class GitHunkError extends Error {}
 
@@ -514,6 +525,55 @@ export function createApi(workspace: string | null) {
       const channel = new Channel<UpdateProgress>();
       channel.onmessage = onProgress;
       return call<void>("update_install", { onEvent: channel });
+    },
+
+    // ---------------- AI 提交助手 ----------------
+    getAiSettings: () => call<AiSettingsView>("ai_get_settings"),
+    saveAiProfile: (input: AiSaveProfileInput) =>
+      call<AiSettingsView>("ai_save_profile", { profile: input }),
+    deleteAiProfile: (id: string) =>
+      call<AiSettingsView>("ai_delete_profile", { profileId: id }),
+    selectAiProfile: (id: string) =>
+      call<AiSettingsView>("ai_select_profile", { profileId: id }),
+    saveAiRules: (rules: string) => call<AiSettingsView>("ai_save_rules", { rules }),
+    generateAiPlan: (request: AiPlanRequest, onEvent: (event: AiPlanEvent) => void) => {
+      const channel = new Channel<AiPlanEvent>();
+      channel.onmessage = onEvent;
+      return call<AiPlanResult>("ai_generate_plan", { request, onEvent: channel }, true);
+    },
+    cancelAiPlan: (requestId: string) =>
+      invoke<void>("ai_cancel_plan", { requestId }).catch(error => {
+        throw new GitHunkError(typeof error === "string" ? error : error instanceof Error ? error.message : String(error));
+      }),
+    verifyAiContext: (args: { workspace: string; scope: AiChangeScope; amend: boolean; fingerprint: string }) =>
+      call<boolean>("ai_verify_context", args),
+    commitPlan: async (
+      args: { workspace: string; request: CommitPlanRequest },
+      onEvent: (event: CommitPlanProgress) => void,
+    ) => {
+      const channel = new Channel<CommitPlanProgress>();
+      channel.onmessage = onEvent;
+      const finishOperation = beginGitOperation(args.workspace);
+      writeEpoch++;
+      try {
+        // 单例 api 没有工作区闭包，这里必须显式传入调用方的工作区，不能走会注入闭包值的 call()。
+        return await invoke<CommitPlanResult>("repo_commit_plan", {
+          workspace: args.workspace,
+          request: args.request,
+          onEvent: channel,
+        });
+      } catch (error) {
+        throw new GitHunkError(
+          typeof error === "string"
+            ? error
+            : error instanceof Error
+              ? error.message
+              : String(error),
+        );
+      } finally {
+        writeEpoch++;
+        finishOperation();
+      }
     },
   };
 }

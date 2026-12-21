@@ -5,6 +5,11 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Check, Loader2, MoreHorizontal } from "lucide-react";
 import type { MenuEntry } from "../commands/menus";
+import type { AiCommitDraft } from "../ai/types";
+import type { DraftEditableField } from "../ai/message";
+import { AiCommitAssistant, type CommitAiContext } from "./AiCommitAssistant";
+
+export type { CommitAiContext } from "./AiCommitAssistant";
 
 export interface CommitTypeOption {
   value: string;
@@ -61,6 +66,8 @@ export const COMMIT_TYPES: CommitTypeOption[] = [
     badgeColor: "#e11d48",
   },
 ];
+
+const ALLOWED_COMMIT_TYPES = COMMIT_TYPES.map((type) => type.value);
 
 export function buildCommitMessage(
   type: string,
@@ -176,6 +183,8 @@ interface Props {
   /** 嵌入命令面板时去掉侧栏底色并允许焦点直接落在消息输入框。 */
   embedded?: boolean;
   autoFocus?: boolean;
+  /** 提供后启用 AI 提交助手；未提供时保持原有表单行为。 */
+  aiContext?: CommitAiContext;
 }
 
 const inputCls =
@@ -205,6 +214,7 @@ export const ConventionalCommitForm = React.memo(
     onMenuCommand,
     embedded = false,
     autoFocus = false,
+    aiContext,
   }: Props) {
     const initial = useRef(
       initialMessage.match(
@@ -221,6 +231,16 @@ export const ConventionalCommitForm = React.memo(
     const [body, setBody] = useState(initial.current?.[4] ?? "");
     const [breaking, setBreaking] = useState("");
     const [closes, setCloses] = useState("");
+    const [touched, setTouched] = useState<Set<DraftEditableField>>(() => new Set());
+
+    const markTouched = (field: DraftEditableField) => {
+      setTouched((current) => {
+        if (current.has(field)) return current;
+        const next = new Set(current);
+        next.add(field);
+        return next;
+      });
+    };
 
     const prevBranchRef = useRef<string | null | undefined>(branch);
 
@@ -255,9 +275,31 @@ export const ConventionalCommitForm = React.memo(
         setBody("");
         setBreaking("");
         setCloses("");
+        setTouched(new Set());
       }
       previousMessage.current = initialMessage;
     }, [initialMessage]);
+
+    const applyAiDraft = (draft: AiCommitDraft) => {
+      if (COMMIT_TYPES.some((option) => option.value === draft.type)) setType(draft.type);
+      setScope(draft.scope);
+      setSubject(draft.subject);
+      setBody(draft.body);
+      setBreaking(draft.breaking);
+      if (draft.body.trim() || draft.breaking.trim()) setShowMore(true);
+      setTouched(new Set());
+      setSubmissionError(null);
+    };
+
+    const handlePlanCommitted = async () => {
+      setSubject("");
+      setBody("");
+      setBreaking("");
+      setCloses("");
+      setTouched(new Set());
+      setSubmissionError(null);
+      await aiContext?.onPlanCommitted?.();
+    };
 
     const currentMessage = useRef(activeMessage);
     currentMessage.current = activeMessage;
@@ -282,6 +324,7 @@ export const ConventionalCommitForm = React.memo(
           setBody("");
           setBreaking("");
           setCloses("");
+          setTouched(new Set());
         }
       } catch (error) {
         setSubmissionError(
@@ -316,7 +359,7 @@ export const ConventionalCommitForm = React.memo(
               disabled={committing}
               className="flex-1 min-w-0 bg-[#2b3037] text-[#d4d9df] border border-[#39414b] focus:border-[#3f8f68] outline-none rounded-lg px-1.5 py-1 text-[12px] cursor-pointer"
               value={type}
-              onChange={(e) => setType(e.target.value)}
+              onChange={(e) => { setType(e.target.value); markTouched("type"); }}
               title="选择提交类型"
             >
               {COMMIT_TYPES.map((t) => (
@@ -336,25 +379,40 @@ export const ConventionalCommitForm = React.memo(
               className="w-[108px] shrink-0 bg-[#2b3037] text-[#d4d9df] placeholder-[#7f8995] border border-[#39414b] focus:border-[#3f8f68] outline-none rounded-lg px-2 py-1 text-[12px]"
               placeholder="模块 (选填)"
               value={scope}
-              onChange={(e) => setScope(e.target.value)}
+              onChange={(e) => { setScope(e.target.value); markTouched("scope"); }}
             />
           </div>
 
-          <input
-            disabled={committing}
-            autoFocus={autoFocus}
-            type="text"
-            className={`${inputCls} commit-input`}
-            placeholder="消息 (Ctrl+Enter 提交)"
-            value={subject}
-            onChange={(e) => setSubject(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-                e.preventDefault();
-                handleExecuteCommit("commit");
-              }
-            }}
-          />
+          <div className="flex items-center gap-1.5">
+            <input
+              disabled={committing}
+              autoFocus={autoFocus}
+              type="text"
+              className={`${inputCls} commit-input min-w-0 flex-1`}
+              placeholder="消息 (Ctrl+Enter 提交)"
+              value={subject}
+              onChange={(e) => { setSubject(e.target.value); markTouched("subject"); }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+                  e.preventDefault();
+                  handleExecuteCommit("commit");
+                }
+              }}
+            />
+            {aiContext && (
+              <AiCommitAssistant
+                context={{ ...aiContext, onPlanCommitted: handlePlanCommitted }}
+                stagedCount={stagedCount}
+                hasConflicts={hasConflicts}
+                allowedTypes={ALLOWED_COMMIT_TYPES}
+                disabled={committing}
+                noVerify={noVerify}
+                currentFields={{ type, scope, subject, body, breaking }}
+                touched={touched}
+                onApplyDraft={applyAiDraft}
+              />
+            )}
+          </div>
 
           <div className="flex items-center">
             <button
@@ -384,7 +442,7 @@ export const ConventionalCommitForm = React.memo(
                 placeholder="详细说明 (选填，分行描述变更细节)"
                 rows={3}
                 value={body}
-                onChange={(e) => setBody(e.target.value)}
+                onChange={(e) => { setBody(e.target.value); markTouched("body"); }}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
                     e.preventDefault();
@@ -398,7 +456,7 @@ export const ConventionalCommitForm = React.memo(
                 placeholder="破坏性更新 (选填，例如 BREAKING CHANGE 说明)"
                 rows={2}
                 value={breaking}
-                onChange={(e) => setBreaking(e.target.value)}
+                onChange={(e) => { setBreaking(e.target.value); markTouched("breaking"); }}
               />
               <input
                 disabled={committing}

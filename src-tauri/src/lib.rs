@@ -7,7 +7,9 @@
 // 被 rustc 当作 linker_messages 告警；这里关掉以免淹没真正的告警。
 #![allow(linker_messages)]
 
+mod ai;
 mod catalog;
+mod commit_plan;
 mod commands;
 mod documents;
 mod content_search;
@@ -101,6 +103,7 @@ pub fn run() {
         .manage(AppState::default())
         .manage(update::PendingUpdate::default())
         .setup(move |app| {
+            app.manage(ai::AiState::new(app.handle()));
             #[cfg(desktop)]
             {
                 app.handle()
@@ -332,6 +335,16 @@ pub fn run() {
             // 自动更新
             update::update_check,
             update::update_install,
+            // AI 提交助手
+            ai::ai_get_settings,
+            ai::ai_save_profile,
+            ai::ai_delete_profile,
+            ai::ai_select_profile,
+            ai::ai_save_rules,
+            ai::ai_generate_plan,
+            ai::ai_cancel_plan,
+            ai::ai_verify_context,
+            commit_plan::repo_commit_plan,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

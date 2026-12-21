@@ -2894,6 +2894,7 @@ export default function App() {
       status={status}
       commitMessage={commitMessage}
       onMessageChange={value => setCommitMessage(value)}
+      onPlanCommitted={reloadAfterCommit}
       noVerify={noVerify}
       onNoVerifyChange={setNoVerify}
       runCommit={async ({ message, scope, amend, noVerify: skipVerify }) => {
@@ -3240,6 +3241,7 @@ export default function App() {
               onNoVerifyChange={setNoVerify}
               commitMessage={commitMessage}
               onCommitMessageChange={setCommitMessage}
+              onPlanCommitted={reloadAfterCommit}
               onCancelOperation={() => void api.cancelOperation().catch(handleError)}
               onContinueOperation={() => void withReload(async () => { await api.continueOperation(); })()}
               onAbortOperation={() => void withReload(async () => {

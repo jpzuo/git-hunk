@@ -94,6 +94,8 @@ export interface PaletteCommitLayerProps {
   noVerify: boolean;
   onNoVerifyChange: (value: boolean) => void;
   runCommit: (input: PaletteCommitInput) => Promise<CommitResult>;
+  /** AI 多提交计划执行完成后的刷新回调（由 App 传入 reloadAfterCommit）。 */
+  onPlanCommitted?: () => void | Promise<void>;
   onShowHistory?: () => void;
 }
 
@@ -152,6 +154,13 @@ export function PaletteCommitLayer(props: PaletteCommitLayerProps) {
       hasConflicts={hasConflicts}
       onCommit={handleCommit}
       onCommitAndPush={async () => false}
+      aiContext={{
+        workspace: status.workdir,
+        scope,
+        amend,
+        operationInProgress: status.operation != null,
+        onPlanCommitted: props.onPlanCommitted,
+      }}
     />
   </div>;
 }
