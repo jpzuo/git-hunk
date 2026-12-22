@@ -523,7 +523,7 @@ Object.assign(window, {
             },
           ],
         };
-      if (query.has("documents") && command === "repo_read_dir") return ["file.ts", "second.txt", "README.md"].map(name => ({name, path: name, is_dir: false, is_markdown: name.endsWith(".md"), is_image: false, size: 20}));
+      if (query.has("documents") && command === "repo_read_dir") return [...(query.has("env-document") ? [".env"] : []), "file.ts", "second.txt", "README.md"].map(name => ({name, path: name, is_dir: false, is_markdown: name.endsWith(".md"), is_image: false, size: 20}));
       if (query.has("reveal") && command === "repo_read_dir") {
         if (query.has("breadcrumbs")) {
           const entry = (name: string, parent = "", is_dir = false) => ({ name, path: parent ? `${parent}/${name}` : name, is_dir, is_markdown: false, is_image: false, size: 7 });

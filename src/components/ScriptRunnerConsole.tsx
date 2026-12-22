@@ -273,6 +273,7 @@ export const ScriptRunnerConsole = React.memo(function ScriptRunnerConsole({
     <div className="m-1.5 flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl bg-[#17191d]">
       {/* 顶部运行实例 Tab 条 */}
       <div className="flex h-[34px] shrink-0 items-center bg-[#17191d] px-1.5">
+        {onOpenTerminal && <button type="button" title="新建内置终端" className="mx-1 flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent text-[#99a2ad] hover:bg-[#2d3239] hover:text-white" onClick={onOpenTerminal}><Plus size={14} /></button>}
         <div
           ref={runTabsRef}
           className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto scrollbar-none"
@@ -342,7 +343,6 @@ export const ScriptRunnerConsole = React.memo(function ScriptRunnerConsole({
             );
           })}
         </div>
-        {onOpenTerminal && <button type="button" title="新建内置终端" className="mx-1 flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent text-[#99a2ad] hover:bg-[#2d3239] hover:text-white" onClick={onOpenTerminal}><Plus size={14} /></button>}
       </div>
 
       {/* 工具栏：命令信息 + 状态 + 过滤 + 纯图标控制 */}
