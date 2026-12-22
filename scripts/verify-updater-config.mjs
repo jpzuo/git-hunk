@@ -5,13 +5,14 @@
  * 2) 若传入标签（如 v0.2.0），标签版本必须与应用版本一致；
  * 3) 更新器配置完整：pubkey 已填、endpoints 为 HTTPS、createUpdaterArtifacts 为 true；
  * 4) macOS 覆盖配置关闭了 updater 产物（macOS 本期暂缓自动更新）；
- * 5) CI 工作流注入了签名密钥并在 v* 标签触发。
+ * 5) CI 工作流注入了签名密钥并在 v* 标签触发；
+ * 6) 安装名已启用新品牌，且旧版升级所需的标识（identifier / UpgradeCode / 清理钩子）完整。
  *
  * 用法：node scripts/verify-updater-config.mjs [vX.Y.Z]
  * 退出码 0 表示通过，1 表示失败。
  */
 
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
@@ -103,6 +104,54 @@ function checkMacOverride() {
   } catch {
     bad("缺少 tauri.macos.conf.json（用于在 macOS 上关闭 updater 产物）");
   }
+}
+
+/**
+ * 安装名与升级兼容。
+ *
+ * 安装包名、安装目录、开始菜单快捷方式、控制面板名称和 macOS 的 .app 都由
+ * productName 决定；可执行文件名由 mainBinaryName 决定。它们此前仍是旧名
+ * git-hunk，只改窗口标题/界面文案不会改变安装后的名称。
+ *
+ * 改名之后必须锁住升级链：identifier（应用数据目录与 WebView 存储）、
+ * 旧 productName 推导出的 WiX UpgradeCode，以及 NSIS 清理旧版的钩子。
+ * 这些值是旧版 0.2.x 的实际安装标识，不能随下次改名一起替换。
+ */
+function checkInstallIdentity() {
+  console.log("== 安装名与升级标识 ==");
+  const tauri = JSON.parse(read("src-tauri/tauri.conf.json"));
+  const legacyIdentifier = "com.tauri-app.git-hunk";
+  const legacyUpgradeCode = "152f0883-67d6-5947-ac69-31615297b6a1";
+
+  if (tauri.productName === "git-hunk")
+    bad("productName 仍是旧名 git-hunk：安装包、开始菜单与安装目录都会继续显示旧名");
+  else if (tauri.productName === "Hunklight") ok("productName = Hunklight（安装/分发名称）");
+  else bad(`productName 应为新品牌简称 Hunklight，实际为 ${JSON.stringify(tauri.productName)}`);
+
+  if (tauri.mainBinaryName === "hunklight") ok("mainBinaryName = hunklight（可执行文件名）");
+  else bad(`mainBinaryName 应为 hunklight，实际为 ${JSON.stringify(tauri.mainBinaryName)}`);
+
+  if (tauri.identifier === legacyIdentifier) ok(`identifier 保留 ${legacyIdentifier}（应用数据与更新身份不变）`);
+  else bad(`identifier 已变化：旧版用户的数据目录与更新身份会断开，应为 ${legacyIdentifier}`);
+
+  const wix = (tauri.bundle || {}).windows?.wix || {};
+  if (String(wix.upgradeCode || "").toLowerCase() === legacyUpgradeCode)
+    ok("WiX UpgradeCode 沿用旧 productName 推导出的值（MSI 可覆盖升级）");
+  else bad(`WiX upgradeCode 必须固定为旧值 ${legacyUpgradeCode}，否则 MSI 升级会并存两份`);
+
+  const hooks = (tauri.bundle || {}).windows?.nsis?.installerHooks;
+  if (!hooks) bad("缺少 NSIS installerHooks：改名后旧版 git-hunk 不会被自动卸载");
+  else if (existsSync(join(root, "src-tauri", hooks))) ok(`NSIS installerHooks 存在：${hooks}`);
+  else bad(`NSIS installerHooks 指向的文件不存在：src-tauri/${hooks}`);
+
+  const deb = (tauri.bundle || {}).linux?.deb || {};
+  const rpm = (tauri.bundle || {}).linux?.rpm || {};
+  const replacesOldDeb = (deb.conflicts || []).includes("git-hunk") && (deb.replaces || []).includes("git-hunk");
+  const replacesOldRpm = (rpm.obsoletes || []).includes("git-hunk");
+  if (replacesOldDeb) ok("deb 声明 conflicts/replaces git-hunk（Linux 包改名后可平滑替换）");
+  else bad("deb 需要 conflicts 和 replaces 都包含 git-hunk，才能替换旧包");
+  if (replacesOldRpm) ok("rpm 声明 obsoletes git-hunk");
+  else bad("rpm 需要 obsoletes git-hunk，才能替换旧包");
 }
 
 function checkWorkflow() {
@@ -268,6 +317,7 @@ const appVersion = checkVersionConsistency();
 checkTag(tag, appVersion);
 checkUpdaterConfig();
 checkMacOverride();
+checkInstallIdentity();
 checkWorkflow();
 checkUiRegressionIsolation();
 checkReleasePlatformTolerance();

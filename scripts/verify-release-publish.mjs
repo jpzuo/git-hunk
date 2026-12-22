@@ -40,17 +40,17 @@ function buildAssets({ windows = true, linux = true, mac = true } = {}) {
     });
   };
   if (windows) {
-    add("git-hunk_0.3.0_x64-setup.exe");
-    add("git-hunk_0.3.0_x64-setup.exe.sig");
+    add("Hunklight_0.3.0_x64-setup.exe");
+    add("Hunklight_0.3.0_x64-setup.exe.sig");
   }
   if (linux) {
-    add("git-hunk_0.3.0_amd64.AppImage");
-    add("git-hunk_0.3.0_amd64.AppImage.sig");
-    add("git-hunk_0.3.0_amd64.deb");
+    add("Hunklight_0.3.0_amd64.AppImage");
+    add("Hunklight_0.3.0_amd64.AppImage.sig");
+    add("Hunklight_0.3.0_amd64.deb");
   }
   if (mac) {
-    add("git-hunk_0.3.0_aarch64.dmg");
-    add("git-hunk_0.3.0_aarch64.dmg.sig");
+    add("Hunklight_0.3.0_aarch64.dmg");
+    add("Hunklight_0.3.0_aarch64.dmg.sig");
   }
   return list;
 }

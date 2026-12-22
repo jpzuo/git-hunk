@@ -11,7 +11,7 @@
 
 > **把每一处改动，看清楚。**
 
-> 展示品牌已启用新名；仓库目录、可执行文件名、存储键、应用标识符与更新地址仍沿用 `git-hunk`，详见 [品牌与命名约定](./docs/BRANDING.md)。
+> 界面展示名为 **隙光 · Hunklight**；安装包、开始菜单与安装目录使用英文简称 **Hunklight**（可执行文件 `hunklight`）。仓库目录、存储键、应用标识符与更新地址仍沿用历史标识 `git-hunk`，并从旧版安装平滑升级，详见 [品牌与命名约定](./docs/BRANDING.md)。
 
 > 当前实现及验收边界见 [功能状态矩阵](./docs/FUNCTIONAL_STATUS.md)，长期规划见 [docs/FEATURE_PLAN.md](./docs/FEATURE_PLAN.md)。
 
@@ -107,7 +107,7 @@ pnpm dev
 
 ```bash
 # 只生成可执行文件（不打包安装程序，速度快）
-pnpm tauri build --no-bundle   # 产物：src-tauri/target/release/git-hunk(.exe)
+pnpm tauri build --no-bundle   # 产物：src-tauri/target/release/hunklight(.exe)
 
 # 生成安装包（Windows: msi / nsis；macOS: dmg；Linux: deb / appimage）
 pnpm tauri build

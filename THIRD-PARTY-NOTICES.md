@@ -50,4 +50,4 @@ libgit2 采用 GPL-2.0 并附带链接例外条款，允许以动态或静态方
 
 ## 5. 名称与标识符说明
 
-应用的展示品牌为 **隙光 · Hunklight**。`src-tauri/tauri.conf.json` 中的 `identifier` 为 `com.tauri-app.git-hunk`，是模板初始化时生成的命名残留，仅作为应用数据目录与更新器身份的字符串使用，不构成对 Tauri 名称或标识的分发。因其变更会影响用户本地数据目录与自动更新链路，本期保留不改；仓库目录、可执行文件名、`productName`、存储键和更新地址同样沿用历史名称，清单见 [docs/BRANDING.md](./docs/BRANDING.md)。
+应用的展示品牌为 **隙光 · Hunklight**。安装包、安装目录、开始菜单名称与可执行文件名已启用新品牌 `Hunklight` / `hunklight`；`src-tauri/tauri.conf.json` 中的 `identifier` 为 `com.tauri-app.git-hunk`，是模板初始化时生成的命名残留，仅作为应用数据目录与更新器身份的字符串使用，不构成对 Tauri 名称或标识的分发。因其变更会影响用户本地数据目录与自动更新链路，本期保留不改；仓库目录、存储键和更新地址同样沿用历史名称，清单见 [docs/BRANDING.md](./docs/BRANDING.md)。

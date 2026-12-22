@@ -155,6 +155,16 @@ git tag v0.3.0 && git push origin v0.3.0
 
 > 注意：`GITHUB_TOKEN` 推送的标签不会再次触发工作流（GitHub 防递归），所以发版必须在**同一次运行**内完成——工作流已用 `prepare` 产出标签、`package` 直接用该标签构建发布来满足这一点。
 
+## 安装名迁移（git-hunk → Hunklight）
+
+安装包名与安装后的名称来自 `src-tauri/tauri.conf.json` 的 `productName`、`mainBinaryName`，与更新地址、`identifier` 无关。本次只改安装名，以下标识保持不变：
+
+- 更新源仍是 `https://github.com/jpzuo/git-hunk/releases/latest/download/latest.json`（旧版内置的地址继续有效）。
+- `identifier` 仍是 `com.tauri-app.git-hunk`，应用的设置、仓库列表与 WebView 存储原样保留。
+- `latest.json` 由发布脚本按 Release 中实际的资产名生成，不写死 `git-hunk_…`；新资产名 `Hunklight_<version>_<arch>…` 可以正常下载与校验签名。
+
+从尚未包含安装名修复的旧版（0.2.x）升级时，旧客户端检查到新版本后会下载新版 NSIS 安装器并以 `/UPDATE` 静默运行。新版安装器的 `NSIS_HOOK_PREINSTALL` 钩子会读取旧卸载键 `…\Uninstall\git-hunk`，静默卸载旧版（保留应用数据），再安装 `Hunklight`。MSI 升级由固定的 `bundle.windows.wix.upgradeCode` 保证；Linux 的 deb/rpm 包通过 `conflicts`/`replaces`/`obsoletes` 替换旧 `git-hunk` 包。细节与限制见 [品牌与命名约定](./BRANDING.md)。
+
 ## 平台支持现状
 
 | 平台 | 更新包 | 说明 |

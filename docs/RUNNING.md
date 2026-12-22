@@ -16,7 +16,7 @@ Tauri 在 **debug 模式**下不内嵌前端资源，而是连接 `tauri.conf.js
 
 ```powershell
 cd E:\oneself\git-hunk
-E:\oneself\git-hunk\src-tauri\target\release\git-hunk.exe
+E:\oneself\git-hunk\src-tauri\target\release\hunklight.exe
 ```
 
 如果还没构建过 release：
@@ -26,7 +26,7 @@ cd E:\oneself\git-hunk
 pnpm tauri build --no-bundle
 ```
 
-产物：`src-tauri\target\release\git-hunk.exe`
+产物：`src-tauri\target\release\hunklight.exe`（Cargo 输出仍名为 `git-hunk.exe`，`mainBinaryName` 会在打包前重命名）
 
 > `--no-bundle` 表示只生成 exe，不打包 msi/安装程序，速度快很多。
 
@@ -51,8 +51,8 @@ pnpm tauri build
 ```
 
 产物在 `src-tauri\target\release\bundle\`：
-- `msi\git-hunk_0.1.0_x64_en-US.msi`
-- `nsis\git-hunk_0.1.0_x64-setup.exe`
+- `msi\Hunklight_0.1.0_x64_en-US.msi`
+- `nsis\Hunklight_0.1.0_x64-setup.exe`
 
 ## 打开仓库时注意
 

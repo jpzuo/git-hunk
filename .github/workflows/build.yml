@@ -296,7 +296,7 @@ jobs:
           args: ${{ matrix.tauri_args }}
           releaseId: ${{ needs.prepare.outputs.release_id }}
           tagName: ${{ needs.prepare.outputs.tag }}
-          releaseName: git-hunk ${{ needs.prepare.outputs.tag }}
+          releaseName: 隙光 · Hunklight ${{ needs.prepare.outputs.tag }}
           releaseDraft: ${{ needs.prepare.outputs.release_draft == 'true' }}
           prerelease: ${{ contains(needs.prepare.outputs.tag, '-') }}
           uploadWorkflowArtifacts: true
