@@ -472,15 +472,18 @@ export function buildCommands(): Command[] {
         "储藏包括未跟踪",
         "包含未跟踪",
         "stash -u",
+        "未暂存",
+        "unstaged",
       ],
+      detail: () => "仅储藏未暂存的更改和未跟踪文件，保留暂存区",
       enabled: requireChanges,
       hiddenInPalette: true,
       paletteLayer: true,
       run: async (ctx) => {
         const api = createApi(ctx.repoPath);
-        await api.stashSave("stashed from command palette", true, false);
+        await api.stashSave("stashed from command palette", true, true);
         await ctx.refresh();
-        ctx.showToast?.("info", "已储藏所有更改（包含未跟踪文件）");
+        ctx.showToast?.("info", "已储藏未暂存更改（包含未跟踪文件），暂存区已保留");
       },
     },
     {

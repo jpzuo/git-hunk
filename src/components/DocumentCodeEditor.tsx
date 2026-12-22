@@ -91,6 +91,8 @@ export async function loadEditorLanguage(path: string): Promise<Extension> {
     case "yaml": return (await import("@codemirror/lang-yaml")).yaml();
     case "xml": return (await import("@codemirror/lang-xml")).xml();
     case "sql": return (await import("@codemirror/lang-sql")).sql();
+    // Shiki 只负责 .env 着色；CodeMirror 没有对应语言包，需单独声明 # 行注释供 Ctrl+/ 使用。
+    case "dotenv": return EditorState.languageData.of(() => [{ commentTokens: { line: "#" } }]);
     default: return [];
   }
 }

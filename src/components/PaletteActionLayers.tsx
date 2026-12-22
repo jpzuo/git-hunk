@@ -185,7 +185,7 @@ export function PaletteFilePickerLayer({ action, api, files, onApply }: PaletteF
 
 export function stashSaveDefaults(commandId: string): { includeUntracked: boolean; keepIndex: boolean } | null {
   if (commandId === "git.stash") return { includeUntracked: false, keepIndex: false };
-  if (commandId === "git.stashIncludeUntracked") return { includeUntracked: true, keepIndex: false };
+  if (commandId === "git.stashIncludeUntracked") return { includeUntracked: true, keepIndex: true };
   if (commandId === "git.stashKeepIndex") return { includeUntracked: false, keepIndex: true };
   return null;
 }

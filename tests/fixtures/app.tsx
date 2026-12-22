@@ -386,10 +386,20 @@ Object.assign(window, {
         status.staged = []; status.unstaged = []; status.untracked = [];
         return { success: true, stdout: "", stderr: "" };
       }
+      if (command === "repo_discard_all_unstaged") {
+        status.unstaged = [];
+        return { success: true, stdout: "", stderr: "" };
+      }
+      if (command === "repo_clean_untracked") {
+        status.untracked = [];
+        return { success: true, stdout: "", stderr: "" };
+      }
       if (command === "repo_stash_save") {
         stashFixture.unshift({ index: 0, name: "stash@{0}", message: String(args.message ?? ""), oid: "c".repeat(40), timestamp: 1700000000 });
         stashFixture.forEach((item, i) => { item.index = i; item.name = `stash@{${i}}`; });
-        status.staged = []; status.unstaged = []; status.untracked = [];
+        status.unstaged = [];
+        if (!args.keepIndex) status.staged = [];
+        if (args.includeUntracked) status.untracked = [];
         return { success: true, stdout: "Saved working directory", stderr: "" };
       }
       if (command === "repo_stash_apply" || command === "repo_stash_pop" || command === "repo_stash_drop") {
@@ -523,7 +533,7 @@ Object.assign(window, {
             },
           ],
         };
-      if (query.has("documents") && command === "repo_read_dir") return ["file.ts", "second.txt", "README.md"].map(name => ({name, path: name, is_dir: false, is_markdown: name.endsWith(".md"), is_image: false, size: 20}));
+      if (query.has("documents") && command === "repo_read_dir") return [...(query.has("env-document") ? [".env"] : []), "file.ts", "second.txt", "README.md"].map(name => ({name, path: name, is_dir: false, is_markdown: name.endsWith(".md"), is_image: false, size: 20}));
       if (query.has("reveal") && command === "repo_read_dir") {
         if (query.has("breadcrumbs")) {
           const entry = (name: string, parent = "", is_dir = false) => ({ name, path: parent ? `${parent}/${name}` : name, is_dir, is_markdown: false, is_image: false, size: 7 });

@@ -194,7 +194,7 @@ describe("fetch scope and pruning", () => {
 describe("stash scope", () => {
   it.each([
     ["git.stash", false, false],
-    ["git.stashIncludeUntracked", true, false],
+    ["git.stashIncludeUntracked", true, true],
     ["git.stashKeepIndex", false, true],
   ] as const)("%s uses its stated options", async (id, includeUntracked, keepIndex) => {
     const { registry, ctx } = setup();
@@ -256,6 +256,8 @@ describe("Git command availability", () => {
     ["git.undoCommit", { has_head: false }, "尚无提交"],
     ["git.stash", { staged: [], unstaged: [], untracked: [] }, "没有可储藏"],
     ["git.stashIncludeUntracked", { has_head: false }, "尚无提交"],
+    ["git.stashIncludeUntracked", { unstaged: [], untracked: [] }, "没有可储藏的未暂存"],
+    ["git.stashKeepIndex", { unstaged: [] }, "没有可储藏的未暂存"],
     ["git.continueOperation", { operation: null }, "没有可以"],
     ["git.abortOperation", { operation: "bisect" }, "没有可以"],
     ["git.mergeAbort", { operation: "rebase" }, "不匹配"],
@@ -271,6 +273,26 @@ describe("Git command availability", () => {
     expect(result?.disabledReason).toContain(reason);
     await expect(registry.execute(id, ctx)).rejects.toThrow(reason);
     expect(confirmGitCommand).not.toHaveBeenCalled();
+  });
+
+  it("allows workspace stash with only untracked files and keeps plain stash available for staged-only changes", () => {
+    const { registry, ctx } = setup();
+    const original = ctx.status!;
+    ctx.status = {
+      ...original,
+      staged: [],
+      unstaged: [],
+      untracked: original.untracked,
+    };
+    expect(getCommandDisabledReason(registry.get("git.stashIncludeUntracked")!, ctx)).toBeUndefined();
+
+    ctx.status = {
+      ...original,
+      untracked: [],
+      unstaged: [],
+    };
+    expect(getCommandDisabledReason(registry.get("git.stashIncludeUntracked")!, ctx)).toContain("没有可储藏的未暂存");
+    expect(getCommandDisabledReason(registry.get("git.stash")!, ctx)).toBeUndefined();
   });
 
   it.each(["git.stashPop", "git.stashPopLatest", "git.stashApplyLatest", "git.stashDropAll"])(

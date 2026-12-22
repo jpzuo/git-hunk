@@ -30,7 +30,7 @@
 | `git.pushForce` | 兼容入口：打开即自动读取远端版本并停在计划页，显示远端与本地 OID 后确认 force-with-lease 覆盖，不再先点“查询并预览” | 不叠加系统确认；拒绝后不自动刷新 lease 重试 |
 | `git.publishBranch` | 复用 Push 表单，默认同名目标及设置上游 | 允许不同名目标，仅在远端成功后设置上游 |
 | `git.pushTags` | 推送全部本地标签 | 与管理器中推送单个标签区分 |
-| `git.stash` | 面板内嵌储藏表单：默认说明可留空直接保存，可勾选包含未跟踪、保留暂存区 | `git.stashIncludeUntracked`、`git.stashKeepIndex` 已从普通搜索隐藏，显式 ID 仍以对应选项打开表单 |
+| `git.stash` | 面板内嵌储藏表单：默认说明可留空直接保存，可勾选包含未跟踪、保留暂存区 | `git.stashIncludeUntracked`、`git.stashKeepIndex` 已从普通搜索隐藏，显式 ID 仍以对应选项打开表单；前者也是源代码管理「储藏工作区」入口，默认包含未跟踪文件并保留暂存区，仅清理未暂存内容 |
 | `git.stashPop` | 应用最新 Stash，成功后移除记录 | `git.stashPopLatest`；已从普通搜索隐藏，主入口 `git.stashApply` 内可切换弹出 |
 | `git.stashApplyLatest` | 应用最新 Stash，保留记录 | 已从普通搜索隐藏，显式 ID 仍生效 |
 | `git.stashApply` | 普通搜索里的主入口：面板内列出储藏记录，默认应用（保留记录），可切换弹出；仓库错误留在层内 | 与 Pop 区分可逆性 |

@@ -66,6 +66,21 @@ test("deeply nested Markdown syntax falls back without crashing the page", async
   expect(errors).toEqual([]);
 });
 
+test(".env 文件可以用 Ctrl+/ 切换 # 行注释", async ({page}) => {
+  await page.goto("/tests/fixtures/app.html?documents&changed&env-document");
+  await page.locator("aside").getByText(".env", {exact: true}).click();
+  const input = editor(page);
+  await expect(input).toBeVisible();
+  await input.fill("API_KEY=secret\nDEBUG=true");
+  const lines = () => input.locator(".cm-line").allTextContents();
+  await expect.poll(lines).toEqual(["API_KEY=secret", "DEBUG=true"]);
+  await input.press("Control+a");
+  await input.press("Control+/");
+  await expect.poll(lines).toEqual(["# API_KEY=secret", "# DEBUG=true"]);
+  await input.press("Control+/");
+  await expect.poll(lines).toEqual(["API_KEY=secret", "DEBUG=true"]);
+});
+
 test("dirty close supports cancel, save failure and discard; batch cancellation keeps tabs", async ({page}) => {
   await openFile(page, "&save-error"); await replace(page, "draft");
   await editor(page).press("Control+w"); const dialog = page.getByRole("dialog"); await expect(dialog).toContainText("保存对以下文件的修改");

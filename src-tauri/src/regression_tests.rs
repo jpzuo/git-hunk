@@ -197,7 +197,7 @@ fn fetch_accepts_an_explicit_remote_and_rejects_conflicting_scope() {
 
 #[test]
 fn stash_options_preserve_untracked_files_and_index_as_requested() {
-    for (include_untracked, keep_index) in [(false, false), (true, false), (false, true)] {
+    for (include_untracked, keep_index) in [(false, false), (true, false), (false, true), (true, true)] {
         let local = Fixture::new();
         local.commit("staged.txt", "base\n");
         local.commit("unstaged.txt", "base\n");

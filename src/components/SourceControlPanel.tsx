@@ -64,6 +64,20 @@ interface Props {
   onCopyPath: (text: string) => void;
 }
 
+interface ConfirmDialogChoice {
+  label: string;
+  description: string;
+  disabled?: boolean;
+  onConfirm: () => Promise<void>;
+}
+
+interface ConfirmDialogState {
+  title: string;
+  description: string;
+  onConfirm?: () => Promise<void>;
+  choices?: ConfirmDialogChoice[];
+}
+
 const STATUS_LABEL: Record<FileStatus, string> = {
   added: "A",
   modified: "M",
@@ -360,11 +374,7 @@ export const SourceControlPanel = React.memo(function SourceControlPanel(props: 
 
   const [contextMenuTarget, setContextMenuTarget] = useState<ContextMenuTarget | null>(null);
 
-  const [confirmDialog, setConfirmDialog] = useState<{
-    title: string;
-    description: string;
-    onConfirm: () => Promise<void>;
-  } | null>(null);
+  const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
 
   const handleContextMenu = useCallback((_e: React.MouseEvent, target: ContextMenuTarget) => {
     setContextMenuTarget(target);
@@ -485,6 +495,47 @@ export const SourceControlPanel = React.memo(function SourceControlPanel(props: 
         />
       </>
     );
+  };
+
+  const openDiscardAllDialog = () => {
+    const trackedCount = normalUnstagedFiles.length;
+    const untrackedCount = status.untracked.length;
+    const onlyTrackedDescription = trackedCount === 0
+      ? "当前没有已跟踪文件的未暂存修改。"
+      : untrackedCount > 0
+        ? `还原 ${trackedCount} 个已跟踪文件的未暂存修改，保留 ${untrackedCount} 个未跟踪的新增文件。`
+        : `还原 ${trackedCount} 个已跟踪文件的未暂存修改。`;
+    const combinedDescription = trackedCount > 0 && untrackedCount > 0
+      ? `还原 ${trackedCount} 个已跟踪文件的未暂存修改，并永久删除 ${untrackedCount} 个未跟踪的新增文件。新增文件删除后不可恢复。`
+      : trackedCount > 0
+        ? `还原 ${trackedCount} 个已跟踪文件的未暂存修改。当前没有未跟踪的新增文件。`
+        : untrackedCount > 0
+          ? `永久删除 ${untrackedCount} 个未跟踪的新增文件。新增文件删除后不可恢复。`
+          : "当前没有可放弃的更改。";
+
+    setConfirmDialog({
+      title: "放弃所有修改？",
+      description: "已暂存的更改不会受影响。请选择放弃范围：",
+      choices: [
+        {
+          label: "只放弃变更的文件",
+          description: onlyTrackedDescription,
+          disabled: trackedCount === 0,
+          onConfirm: async () => {
+            if (trackedCount > 0) await props.onDiscardAllUnstaged();
+          },
+        },
+        {
+          label: "放弃变更 + 新增",
+          description: combinedDescription,
+          disabled: trackedCount === 0 && untrackedCount === 0,
+          onConfirm: async () => {
+            if (trackedCount > 0) await props.onDiscardAllUnstaged();
+            if (untrackedCount > 0) await props.onCleanAllUntracked();
+          },
+        },
+      ],
+    });
   };
 
   return (
@@ -732,18 +783,7 @@ export const SourceControlPanel = React.memo(function SourceControlPanel(props: 
                   align="right"
                   tooltip="放弃所有修改…"
                   icon={<Undo2 size={12} strokeWidth={1.85} />}
-                  onClick={() => {
-                    setConfirmDialog({
-                      title: "放弃全部更改？",
-                      description: `确定放弃「更改」中的全部 ${allChangesFiles.length} 个文件修改吗？包含未跟踪文件，此操作不可逆。`,
-                      onConfirm: async () => {
-                        await props.onDiscardAllUnstaged();
-                        if (status.untracked.length > 0) {
-                          await props.onCleanAllUntracked();
-                        }
-                      },
-                    });
-                  }}
+                  onClick={openDiscardAllDialog}
                 />
                 <IconButton
                   size="xs"
@@ -843,36 +883,75 @@ export const SourceControlPanel = React.memo(function SourceControlPanel(props: 
           onClick={() => setConfirmDialog(null)}
         >
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="source-control-confirm-title"
             className="w-[420px] max-w-[90vw] bg-[#272b31] rounded-2xl p-5 shadow-[0_16px_48px_rgba(0,0,0,0.6)] ring-1 ring-inset ring-white/5"
             onClick={(e) => e.stopPropagation()}
             onKeyDown={(e) => {
               if (e.key === "Escape") setConfirmDialog(null);
             }}
           >
-            <div className="text-[14px] font-semibold text-white mb-2">{confirmDialog.title}</div>
+            <div id="source-control-confirm-title" className="text-[14px] font-semibold text-white mb-2">{confirmDialog.title}</div>
             <p className="text-[12.5px] text-[#d4d9df] leading-relaxed mb-4 mt-0">
               {confirmDialog.description}
             </p>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                className="px-3 py-1.5 text-[12px] rounded-lg bg-[#2b3037] hover:bg-[#39414b] text-[#d4d9df] border-none cursor-pointer transition-colors"
-                onClick={() => setConfirmDialog(null)}
-              >
-                取消
-              </button>
-              <button
-                type="button"
-                className="px-3 py-1.5 text-[12px] rounded-lg bg-[#c74e39] hover:bg-[#e45b43] text-white border-none cursor-pointer font-medium transition-colors"
-                onClick={async () => {
-                  const fn = confirmDialog.onConfirm;
-                  setConfirmDialog(null);
-                  await fn();
-                }}
-              >
-                确定执行
-              </button>
-            </div>
+            {confirmDialog.choices ? (
+              <>
+                <div className="flex flex-col gap-2">
+                  {confirmDialog.choices.map((choice, index, choices) => (
+                    <button
+                      key={choice.label}
+                      type="button"
+                      disabled={choice.disabled}
+                      className={`flex w-full flex-col gap-0.5 rounded-xl border px-3.5 py-2.5 text-left transition-colors disabled:cursor-not-allowed disabled:border-[#39414b] disabled:bg-[#2b3037] disabled:text-[#7f8995] ${
+                        index === choices.length - 1
+                          ? "border-[#c74e39] bg-[#c74e39] text-white hover:bg-[#e45b43]"
+                          : "border-[#c74e39]/40 bg-[#c74e39]/10 text-[#f1d7d2] hover:bg-[#c74e39]/20"
+                      }`}
+                      onClick={async () => {
+                        const fn = choice.onConfirm;
+                        setConfirmDialog(null);
+                        await fn();
+                      }}
+                    >
+                      <span className="text-[12.5px] font-medium">{choice.label}</span>
+                      <span className="text-[11.5px] leading-relaxed opacity-85">{choice.description}</span>
+                    </button>
+                  ))}
+                </div>
+                <div className="mt-3 flex justify-end">
+                  <button
+                    type="button"
+                    className="px-3 py-1.5 text-[12px] rounded-lg bg-[#2b3037] hover:bg-[#39414b] text-[#d4d9df] border-none cursor-pointer transition-colors"
+                    onClick={() => setConfirmDialog(null)}
+                  >
+                    取消
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  className="px-3 py-1.5 text-[12px] rounded-lg bg-[#2b3037] hover:bg-[#39414b] text-[#d4d9df] border-none cursor-pointer transition-colors"
+                  onClick={() => setConfirmDialog(null)}
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  className="px-3 py-1.5 text-[12px] rounded-lg bg-[#c74e39] hover:bg-[#e45b43] text-white border-none cursor-pointer font-medium transition-colors"
+                  onClick={async () => {
+                    const fn = confirmDialog.onConfirm;
+                    setConfirmDialog(null);
+                    if (fn) await fn();
+                  }}
+                >
+                  确定执行
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}
