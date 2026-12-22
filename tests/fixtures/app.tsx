@@ -386,10 +386,20 @@ Object.assign(window, {
         status.staged = []; status.unstaged = []; status.untracked = [];
         return { success: true, stdout: "", stderr: "" };
       }
+      if (command === "repo_discard_all_unstaged") {
+        status.unstaged = [];
+        return { success: true, stdout: "", stderr: "" };
+      }
+      if (command === "repo_clean_untracked") {
+        status.untracked = [];
+        return { success: true, stdout: "", stderr: "" };
+      }
       if (command === "repo_stash_save") {
         stashFixture.unshift({ index: 0, name: "stash@{0}", message: String(args.message ?? ""), oid: "c".repeat(40), timestamp: 1700000000 });
         stashFixture.forEach((item, i) => { item.index = i; item.name = `stash@{${i}}`; });
-        status.staged = []; status.unstaged = []; status.untracked = [];
+        status.unstaged = [];
+        if (!args.keepIndex) status.staged = [];
+        if (args.includeUntracked) status.untracked = [];
         return { success: true, stdout: "Saved working directory", stderr: "" };
       }
       if (command === "repo_stash_apply" || command === "repo_stash_pop" || command === "repo_stash_drop") {

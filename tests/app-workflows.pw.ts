@@ -251,7 +251,7 @@ for (const { id, title, command, options } of [
   { id: "git.stash", title: "Git: Stash (储藏已跟踪文件)",
     command: "repo_stash_save", options: { includeUntracked: false, keepIndex: false } },
   { id: "git.stashIncludeUntracked", title: "储藏工作区（包含未跟踪文件）",
-    command: "repo_stash_save", options: { includeUntracked: true, keepIndex: false } },
+    command: "repo_stash_save", options: { includeUntracked: true, keepIndex: true } },
   { id: "git.stashKeepIndex", title: "Git: Stash (Keep Index) (储藏已跟踪文件并保留暂存区)",
     command: "repo_stash_save", options: { includeUntracked: false, keepIndex: true } },
 ]) {
@@ -270,6 +270,67 @@ for (const { id, title, command, options } of [
     });
   });
 }
+
+test("source-control workspace stash leaves staged changes untouched and includes untracked files", async ({ page }) => {
+  await openChanges(page, "?changed&staged&hunkrail-untracked");
+  await page.getByRole("button", { name: "更多提交操作", exact: true }).click();
+  await page.getByRole("menuitem", { name: "储藏工作区（包含未跟踪文件）", exact: true }).click();
+
+  await expect.poll(async () => (await calls(page, "repo_stash_save")).length).toBe(1);
+  expect((await calls(page, "repo_stash_save"))[0].args).toMatchObject({
+    workspace: "/fixture/repo",
+    includeUntracked: true,
+    keepIndex: true,
+  });
+  const panel = page.locator("aside");
+  await expect(panel.getByText("已暂存的更改", { exact: true })).toBeVisible();
+  await expect(panel.getByText("更改", { exact: true })).toHaveCount(0);
+  await expect(panel.getByText("file.ts", { exact: true })).toHaveCount(1);
+});
+
+test("discard-all lets the user keep untracked files when only discarding changed files", async ({ page }) => {
+  await openChanges(page, "?changed&staged&hunkrail-untracked");
+  await page.getByRole("button", { name: "放弃所有修改…", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "放弃所有修改？", exact: true });
+  await expect(dialog).toContainText("保留 1 个未跟踪的新增文件");
+  await expect(dialog.getByRole("button", { name: /^只放弃变更的文件/ })).toBeEnabled();
+  await expect(dialog.getByRole("button", { name: /^放弃变更 \+ 新增/ })).toBeEnabled();
+
+  await dialog.getByRole("button", { name: /^只放弃变更的文件/ }).click();
+  await expect.poll(async () => (await calls(page, "repo_discard_all_unstaged")).length).toBe(1);
+  expect(await calls(page, "repo_clean_untracked")).toHaveLength(0);
+  await expect(dialog).toHaveCount(0);
+
+  const panel = page.locator("aside");
+  await expect(panel.getByText("已暂存的更改", { exact: true })).toBeVisible();
+  await expect(panel.getByText("更改", { exact: true })).toBeVisible();
+  await expect(panel.getByText("file.ts", { exact: true })).toHaveCount(2);
+});
+
+test("discard-all removes untracked files as well when the user chooses changes plus additions", async ({ page }) => {
+  await openChanges(page, "?changed&staged&hunkrail-untracked");
+  await page.getByRole("button", { name: "放弃所有修改…", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "放弃所有修改？", exact: true });
+  await expect(dialog).toContainText("永久删除 1 个未跟踪的新增文件");
+
+  await dialog.getByRole("button", { name: /^放弃变更 \+ 新增/ }).click();
+  await expect.poll(async () => (await calls(page, "repo_discard_all_unstaged")).length).toBe(1);
+  await expect.poll(async () => (await calls(page, "repo_clean_untracked")).length).toBe(1);
+  await expect(dialog).toHaveCount(0);
+
+  const panel = page.locator("aside");
+  await expect(panel.getByText("已暂存的更改", { exact: true })).toBeVisible();
+  await expect(panel.getByText("更改", { exact: true })).toHaveCount(0);
+  await expect(panel.getByText("file.ts", { exact: true })).toHaveCount(1);
+});
+
+test("discard-all disables the changed-only choice when only untracked files exist", async ({ page }) => {
+  await openChanges(page, "?hunkrail-untracked");
+  await page.getByRole("button", { name: "放弃所有修改…", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "放弃所有修改？", exact: true });
+  await expect(dialog.getByRole("button", { name: /^只放弃变更的文件/ })).toBeDisabled();
+  await expect(dialog.getByRole("button", { name: /^放弃变更 \+ 新增/ })).toBeEnabled();
+});
 
 test("an old commit ID finds one primary command without staging other changes", async ({ page }) => {
   await openChanges(page, "?staged&changed");

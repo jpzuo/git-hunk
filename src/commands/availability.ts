@@ -99,8 +99,15 @@ export function gitCommandAvailability(id: string, ctx: CommandContext): string 
     if (operation) return "请先完成或中止当前 Git 操作";
     if (stashSave.has(id)) {
       if (requireHead()) return requireHead();
-      // 主入口在层内可勾选“包含未跟踪文件”，只有未跟踪文件时也应允许进入。
-      if (!(id === "git.stashIncludeUntracked" || id === "git.stash" ? changes : tracked)) return "没有可储藏的文件更改";
+      if (id === "git.stashIncludeUntracked") {
+        // “储藏工作区”只处理未暂存内容并保留暂存区；只有未跟踪文件时也应允许执行。
+        if (!status.unstaged.length && !status.untracked.length) return "没有可储藏的未暂存更改";
+      } else if (id === "git.stashKeepIndex") {
+        // --keep-index 至少要有一条未暂存的已跟踪更改，否则不会产生实际效果。
+        if (!status.unstaged.length) return "没有可储藏的未暂存更改";
+      } else if (!changes) {
+        return "没有可储藏的文件更改";
+      }
     }
   }
   if (stashRestore.has(id) || id === "git.stashDropAll") {
