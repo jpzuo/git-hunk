@@ -2996,7 +2996,7 @@ export default function App() {
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#131518] text-[#d4d9df]">
       <DocumentQuestionDialog/>
       <header
-        className="flex h-[38px] shrink-0 select-none items-center bg-[#131518] pl-2 pr-1"
+        className="flex h-[38px] shrink-0 select-none items-center bg-[#131518] pl-1.5 pr-1"
         data-tauri-drag-region
         onMouseDown={(e) => {
           if (e.target === e.currentTarget) {
@@ -3011,7 +3011,7 @@ export default function App() {
       >
         {/* 顶部最左侧：仓库与项目管理中心图标及悬浮框 */}
         <div
-          className="relative mr-1.5 flex items-center [-webkit-app-region:no-drag]"
+          className="relative mr-1.5 flex w-[50px] shrink-0 items-center justify-center [-webkit-app-region:no-drag]"
           ref={reposDropdownRef}
         >
           <button
