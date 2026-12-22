@@ -433,6 +433,7 @@ export default function App() {
   const [mergeDialog, setMergeDialog] = useState<{ workspace: string; client: RepositoryApi; targetBranch: string; sourceRef?: string } | null>(null);
   const [branchQuickPickMode, setBranchQuickPickMode] = useState<BranchActionMode>("manage");
   const [syncLoading, setSyncLoading] = useState(false);
+  const syncRequest = useRef(0);
   const [remoteDialog, setRemoteDialog] = useState<{ workspace: string; client: RepositoryApi; action: RemoteAction; targetBranch: string } | null>(null);
   // QuickPick 请求栈：多远端选择、选择文件、选择 Stash、新建标签都复用同一个选择器。
   const [picker, setPicker] = useState<(PickRequest & { resolve: (value: string | null) => void }) | null>(null);
@@ -2711,14 +2712,19 @@ export default function App() {
   // 远程同步操作：默认一键执行，只有需要选远端或确认强推时才打断。
   const runRemoteAction = useCallback(
     async (task: () => Promise<void>) => {
+      const request = ++syncRequest.current;
       setSyncLoading(true);
       try {
         await task();
       } finally {
-        if (api.isCurrent()) setSyncLoading(false);
+        // 这个 loading 属于 App 的共享 UI 状态，不随 api 实例失效。切换工作区后
+        // 旧请求仍会以 StaleWorkspaceError 或网络错误结束；若在这里按
+        // api.isCurrent() 跳过收尾，新工作区的同步按钮会被永久禁用。
+        // 用请求序号只会由最后一次操作清除，避免旧请求覆盖新请求的加载态。
+        if (syncRequest.current === request) setSyncLoading(false);
       }
     },
-    [api],
+    [],
   );
 
   const onPull = () => runRemoteAction(() => remoteActions.pull());

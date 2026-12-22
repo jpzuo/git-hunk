@@ -134,15 +134,18 @@ function makeApi() {
 
 function makeNotify() {
   const calls: { kind: string; text: string; progress?: boolean; actions?: { label: string }[] }[] = [];
+  const handles: { id: string; update: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> }[] = [];
   const notify = vi.fn((input: { kind: string; text: string; progress?: boolean; actions?: { label: string }[] }) => {
     calls.push(input);
-    return { id: `n${calls.length}`, update: vi.fn(), close: vi.fn() };
+    const handle = { id: `n${calls.length}`, update: vi.fn(), close: vi.fn() };
+    handles.push(handle);
+    return handle;
   });
-  return { notify, calls };
+  return { notify, calls, handles };
 }
 
 async function mount(api: ReturnType<typeof makeApi>, overrides: Record<string, unknown> = {}) {
-  const { notify, calls } = makeNotify();
+  const { notify, calls, handles } = makeNotify();
   const refresh = vi.fn(async () => {});
   const reloadHistory = vi.fn(async () => {});
   let actions: RemoteActionApi | null = null;
@@ -158,7 +161,7 @@ async function mount(api: ReturnType<typeof makeApi>, overrides: Record<string, 
     return null;
   }
   await act(async () => root.render(<Harness />));
-  return { actions: actions as unknown as RemoteActionApi, notify, calls, refresh, reloadHistory };
+  return { actions: actions as unknown as RemoteActionApi, notify, calls, handles, refresh, reloadHistory };
 }
 
 describe("sync", () => {
@@ -195,6 +198,57 @@ describe("sync", () => {
     const failure = calls.find((call) => call.kind === "error")!;
     expect(failure.text).toContain("fetch 阶段");
     expect(failure.actions?.map((action) => action.label)).toContain("重试");
+  });
+
+  it("closes the progress notice and releases the guard after a failure", async () => {
+    const api = makeApi();
+    api.sync.mockRejectedValueOnce(new Error("同步失败"));
+    const { actions, handles } = await mount(api);
+    await act(async () => {
+      await actions.sync();
+    });
+    expect(handles[0].close).toHaveBeenCalledOnce();
+    await act(async () => {
+      await actions.sync();
+    });
+    expect(api.sync).toHaveBeenCalledTimes(2);
+    expect(handles[handles.length - 1].update).toHaveBeenCalledWith(
+      expect.objectContaining({ progress: false }),
+    );
+  });
+
+  it("tracks in-flight actions per workspace instead of blocking after a switch", async () => {
+    const api = makeApi();
+    const { notify } = makeNotify();
+    let release!: (result: SyncResult) => void;
+    api.sync.mockImplementationOnce(
+      () => new Promise<SyncResult>((resolve) => { release = resolve; }),
+    );
+    let currentStatus = status;
+    let actions!: RemoteActionApi;
+    function Harness() {
+      actions = useRemoteActions({
+        api: api as never,
+        status: currentStatus,
+        notify: notify as never,
+        refresh: vi.fn(async () => {}),
+        reloadHistory: vi.fn(async () => {}),
+      });
+      return null;
+    }
+    await act(async () => root.render(<Harness />));
+    let first!: Promise<void>;
+    await act(async () => { first = actions.sync(); });
+    currentStatus = { ...status, workdir: "/other" };
+    await act(async () => root.render(<Harness />));
+    await act(async () => {
+      await actions.sync();
+    });
+    expect(api.sync).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      release(syncOk);
+      await first;
+    });
   });
 
   it("stops at a conflict and never offers to push", async () => {
@@ -261,6 +315,23 @@ describe("pull", () => {
     expect(api.preparePull).not.toHaveBeenCalled();
     const failure = calls.find((call) => call.kind === "error")!;
     expect(failure.actions?.map((action) => action.label)).toContain("发布分支");
+  });
+
+  it("reports a preflight failure and releases the guard for another attempt", async () => {
+    const api = makeApi();
+    api.remoteOptions.mockRejectedValueOnce(new Error("无法读取远端选项"));
+    const { actions, calls } = await mount(api);
+    await act(async () => {
+      await actions.pull("merge");
+    });
+    const failure = calls.find((call) => call.kind === "error")!;
+    expect(failure.text).toContain("拉取失败");
+    expect(failure.text).toContain("无法读取远端选项");
+    expect(api.preparePull).not.toHaveBeenCalled();
+    await act(async () => {
+      await actions.pull("merge");
+    });
+    expect(api.preparePull).toHaveBeenCalledOnce();
   });
 
   it("treats a paused integration as a failure instead of a success", async () => {

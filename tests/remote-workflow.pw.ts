@@ -136,23 +136,62 @@ test("a forced push shows the remote version inside the panel before overwriting
 
 test("a sync conflict stops before pushing and offers conflict resolution", async ({ page }) => {
   await page.goto("/tests/fixtures/app.html?published&sync-conflict");
-  await page.getByRole("button", { name: "同步当前分支", exact: true }).click();
+  const sync = page.getByRole("button", { name: "同步当前分支", exact: true });
+  await sync.click();
 
   await expect.poll(async () => (await calls(page, "repo_sync")).length).toBe(1);
   await expect(page.getByText(/同步失败/)).toBeVisible();
   await expect(page.getByRole("button", { name: "解决冲突", exact: true })).toBeVisible();
+  await expect(sync).toBeEnabled();
   expect(await calls(page, "repo_push_apply")).toHaveLength(0);
   expect(await calls(page, "repo_push")).toHaveLength(0);
 });
 
 test("a rejected push offers fetch-then-retry instead of forcing", async ({ page }) => {
   await page.goto("/tests/fixtures/app.html?published&sync-error");
-  await page.getByRole("button", { name: "同步当前分支", exact: true }).click();
+  const sync = page.getByRole("button", { name: "同步当前分支", exact: true });
+  await sync.click();
 
   await expect.poll(async () => (await calls(page, "repo_sync")).length).toBe(1);
   await expect(page.getByText(/同步失败/)).toBeVisible();
   await expect(page.getByRole("button", { name: "重试", exact: true })).toBeVisible();
+  await expect(sync).toBeEnabled();
   expect(await calls(page, "repo_push_prepare")).toHaveLength(0);
+});
+
+test("failed pull and push requests release the status action", async ({ page }) => {
+  await page.goto("/tests/fixtures/app.html?published&behind&pull-error");
+  const pull = page.getByRole("button", { name: "拉取 2 个提交", exact: true });
+  await pull.click();
+  await expect(page.getByText(/拉取失败/)).toBeVisible();
+  await expect(pull).toBeEnabled();
+
+  await page.goto("/tests/fixtures/app.html?published&ahead&push-error");
+  const push = page.getByRole("button", { name: "推送 2 个提交", exact: true });
+  await push.click();
+  await expect(page.getByText(/推送失败/)).toBeVisible();
+  await expect(push).toBeEnabled();
+});
+
+test("a sync finishing after a workspace switch still clears the shared loading state", async ({
+  page,
+}) => {
+  await page.goto("/tests/fixtures/app.html?published&scripts&two-workspaces&sync-delay&sync-error");
+  const sync = page.getByRole("button", { name: "同步当前分支", exact: true });
+  await sync.click();
+  await expect.poll(async () => (await calls(page, "repo_sync")).length).toBe(1);
+  await expect(sync).toBeDisabled();
+
+  // 模拟切换工作区期间旧请求才失败：刷新后的 api.isCurrent() 为 false，
+  // 但共享的 loading 必须在旧请求收尾时恢复，不能影响新工作区。
+  await page.locator('[data-ws-path="/fixture/other"]').click();
+  await expect(page.locator('[data-ws-path="/fixture/other"]')).toHaveClass(/bg-\[#252c34\]/);
+  await page.evaluate(() =>
+    (
+      window as unknown as { __fixture: { releaseSyncFailure: () => void } }
+    ).__fixture.releaseSyncFailure(),
+  );
+  await expect(page.getByRole("button", { name: "同步当前分支", exact: true })).toBeEnabled();
 });
 
 test("several remotes ask which one to publish to and publish nothing on cancel", async ({

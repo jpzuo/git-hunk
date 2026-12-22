@@ -13,6 +13,7 @@ import type { RepositoryApi } from "../api";
 import type { PullStrategy, RemoteAction, RepoStatus } from "../types";
 import { isCancelledAction } from "../utils/actionErrors";
 import { recordGitOutput } from "../utils/gitOutput";
+import { workspaceIdentity } from "../utils/workspaceIdentity";
 import type { NotificationApi } from "./useNotifications";
 
 const STRATEGY_KEY = "git-hunk.sync.strategy";
@@ -84,13 +85,14 @@ function describeError(error: unknown): string {
 }
 
 const PAUSED_OUTCOMES = new Set(["conflicted", "rebase_paused", "needs_commit"]);
+type NoticeHandle = ReturnType<NotificationApi["notify"]>;
 
 export function useRemoteActions(deps: RemoteActionDeps): RemoteActionApi {
   const { api, status, notify, refresh, reloadHistory } = deps;
   const workdir = status?.workdir ?? null;
   const branch = status?.branch ?? null;
 
-  const flight = useRef(false);
+  const flight = useRef(new Set<string>());
   // 自引用回调用 ref：让「重试」永远指向最新的一次实现，避免 useCallback 依赖自引用。
   const retry = useRef<{
     sync?: () => Promise<void>;
@@ -108,12 +110,12 @@ export function useRemoteActions(deps: RemoteActionDeps): RemoteActionApi {
   /** 失败分类：把「下一步该点哪里」直接挂到通知上，而不是留给用户自己找。 */
   const reportFailure = useCallback(
     async (
-      handle: { close: () => void },
+      handle: Pick<NoticeHandle, "close"> | null,
       label: string,
       error: unknown,
       onRetry?: () => Promise<void>,
     ) => {
-      handle.close();
+      handle?.close();
       if (isCancelledAction(error)) return;
       const message = describeError(error);
 
@@ -173,6 +175,36 @@ export function useRemoteActions(deps: RemoteActionDeps): RemoteActionApi {
     [api, deps, note, notify, refresh, reloadHistory, workdir],
   );
 
+  /**
+   * 进度通知必须随操作一起收尾：成功时转成普通通知，失败时交给 reportFailure
+   * 关闭并显示错误。成功回调或任务在收尾前意外抛错时，由 finally 关闭进度通知。
+   */
+  const trackProgress = useCallback(
+    async <T,>(
+      handle: NoticeHandle,
+      label: string,
+      task: () => Promise<T>,
+      completion: (value: T) => { text: string; detail?: string },
+      onRetry?: () => Promise<void>,
+    ): Promise<T | undefined> => {
+      let settled = false;
+      try {
+        const value = await task();
+        handle.update({ ...completion(value), progress: false });
+        settled = true;
+        return value;
+      } catch (error) {
+        // reportFailure 会先关闭进度通知，再异步读取状态决定「重试 / 解决冲突」。
+        settled = true;
+        await reportFailure(handle, label, error, onRetry);
+        return undefined;
+      } finally {
+        if (!settled) handle.close();
+      }
+    },
+    [reportFailure],
+  );
+
   // 公开入口各自负责并发保护；嵌套调用（push → publish、pull → publish）必须走
   // 不带 guard 的内部实现，否则会被外层还在占用 flight 的 guard 当成「正在进行」。
   const guard = useCallback(
@@ -181,15 +213,16 @@ export function useRemoteActions(deps: RemoteActionDeps): RemoteActionApi {
         notify({ kind: "error", text: "请先打开 Git 仓库", source: null });
         return;
       }
-      if (flight.current) {
+      const key = workspaceIdentity(workdir);
+      if (flight.current.has(key)) {
         notify({ kind: "error", text: `${label}正在进行，请等待完成或取消`, source: workdir });
         return;
       }
-      flight.current = true;
+      flight.current.add(key);
       try {
         await task();
       } finally {
-        flight.current = false;
+        flight.current.delete(key);
       }
     },
     [notify, workdir],
@@ -213,26 +246,29 @@ export function useRemoteActions(deps: RemoteActionDeps): RemoteActionApi {
           progress: true,
           source: workdir,
         });
-        try {
-          const result = await api.sync(readSyncStrategy());
-          recordGitOutput({
-            workspace: workdir ?? "",
-            label: "同步",
-            stdout: result.stdout,
-            stderr: result.stderr,
-            ok: true,
-          });
-          await afterSuccess();
-          handle.update({
-            progress: false,
+        await trackProgress(
+          handle,
+          "同步",
+          async () => {
+            const result = await api.sync(readSyncStrategy());
+            recordGitOutput({
+              workspace: workdir ?? "",
+              label: "同步",
+              stdout: result.stdout,
+              stderr: result.stderr,
+              ok: true,
+            });
+            await afterSuccess();
+            return result;
+          },
+          (result) => ({
             text: `已同步 ${branch ?? "当前分支"}`,
             detail: summarize(result.stdout),
-          });
-        } catch (error) {
-          await reportFailure(handle, "同步", error, () => retry.current.sync!());
-        }
+          }),
+          () => retry.current.sync!(),
+        );
       }),
-    [afterSuccess, api, branch, guard, notify, reportFailure, workdir],
+    [afterSuccess, api, branch, guard, notify, trackProgress, workdir],
   );
 
   // ---------------------------------------------------------------------------
@@ -241,7 +277,18 @@ export function useRemoteActions(deps: RemoteActionDeps): RemoteActionApi {
   const pull = useCallback(
     (strategy: PullStrategy = readSyncStrategy()) =>
       guard("拉取", async () => {
-        const options = await api.remoteOptions();
+        let options: Awaited<ReturnType<RepositoryApi["remoteOptions"]>>;
+        try {
+          options = await api.remoteOptions();
+        } catch (error) {
+          await reportFailure(
+            null,
+            "拉取",
+            error,
+            () => retry.current.pull?.(strategy) ?? Promise.resolve(),
+          );
+          return;
+        }
         if (!options.has_upstream) {
           notify({
             kind: "error",
@@ -276,30 +323,33 @@ export function useRemoteActions(deps: RemoteActionDeps): RemoteActionApi {
           progress: true,
           source: workdir,
         });
-        try {
-          const plan = await api.preparePull(remote, source, strategy);
-          const result = await api.applyPull(plan);
-          recordGitOutput({
-            workspace: workdir ?? "",
-            label: "拉取",
-            stdout: result.stdout,
-            stderr: result.error ?? "",
-            ok: !result.error,
-          });
-          await afterSuccess();
-          if (PAUSED_OUTCOMES.has(result.outcome)) {
-            throw new Error(result.error ?? `整合暂停：${result.outcome}`);
-          }
-          handle.update({
-            progress: false,
+        await trackProgress(
+          handle,
+          "拉取",
+          async () => {
+            const plan = await api.preparePull(remote, source, strategy);
+            const result = await api.applyPull(plan);
+            recordGitOutput({
+              workspace: workdir ?? "",
+              label: "拉取",
+              stdout: result.stdout,
+              stderr: result.error ?? "",
+              ok: !result.error,
+            });
+            await afterSuccess();
+            if (PAUSED_OUTCOMES.has(result.outcome)) {
+              throw new Error(result.error ?? `整合暂停：${result.outcome}`);
+            }
+            return result;
+          },
+          (result) => ({
             text: `已拉取 ${remote}/${source}`,
             detail: pullOutcomeText(result.outcome),
-          });
-        } catch (error) {
-          await reportFailure(handle, "拉取", error, () => retry.current.pull?.(strategy) ?? Promise.resolve());
-        }
+          }),
+          () => retry.current.pull?.(strategy) ?? Promise.resolve(),
+        );
       }),
-    [afterSuccess, api, branch, deps, guard, notify, reportFailure, workdir],
+    [afterSuccess, api, branch, deps, guard, notify, reportFailure, trackProgress, workdir],
   );
 
   // ---------------------------------------------------------------------------
@@ -308,7 +358,13 @@ export function useRemoteActions(deps: RemoteActionDeps): RemoteActionApi {
   const push = useCallback(
     () =>
       guard("推送", async () => {
-        const options = await api.remoteOptions();
+        let options: Awaited<ReturnType<RepositoryApi["remoteOptions"]>>;
+        try {
+          options = await api.remoteOptions();
+        } catch (error) {
+          await reportFailure(null, "推送", error, () => retry.current.push!());
+          return;
+        }
         if (!options.has_upstream) {
           await retry.current.publish?.();
           return;
@@ -333,30 +389,33 @@ export function useRemoteActions(deps: RemoteActionDeps): RemoteActionApi {
           progress: true,
           source: workdir,
         });
-        try {
-          const plan = await api.preparePush(remote, target, "normal", false);
-          const result = await api.applyPush(plan);
-          recordGitOutput({
-            workspace: workdir ?? "",
-            label: "推送",
-            stdout: result.stdout,
-            stderr: result.error ?? "",
-            ok: result.outcome === "pushed",
-          });
-          await afterSuccess();
-          if (result.outcome !== "pushed") {
-            throw new Error(result.error ?? `推送未完成：${result.outcome}`);
-          }
-          handle.update({
-            progress: false,
+        await trackProgress(
+          handle,
+          "推送",
+          async () => {
+            const plan = await api.preparePush(remote, target, "normal", false);
+            const result = await api.applyPush(plan);
+            recordGitOutput({
+              workspace: workdir ?? "",
+              label: "推送",
+              stdout: result.stdout,
+              stderr: result.error ?? "",
+              ok: result.outcome === "pushed",
+            });
+            await afterSuccess();
+            if (result.outcome !== "pushed") {
+              throw new Error(result.error ?? `推送未完成：${result.outcome}`);
+            }
+            return result;
+          },
+          (result) => ({
             text: `已推送 ${branch ?? "当前分支"} → ${remote}/${target}`,
             detail: summarize(result.stdout),
-          });
-        } catch (error) {
-          await reportFailure(handle, "推送", error, () => retry.current.push!());
-        }
+          }),
+          () => retry.current.push!(),
+        );
       }),
-    [afterSuccess, api, branch, deps, guard, notify, reportFailure, workdir],
+    [afterSuccess, api, branch, deps, guard, notify, reportFailure, trackProgress, workdir],
   );
 
   // ---------------------------------------------------------------------------
@@ -364,7 +423,13 @@ export function useRemoteActions(deps: RemoteActionDeps): RemoteActionApi {
   // ---------------------------------------------------------------------------
   const runPublish = useCallback(
     async () => {
-        const remotes = await api.remotes();
+        let remotes: Awaited<ReturnType<RepositoryApi["remotes"]>>;
+        try {
+          remotes = await api.remotes();
+        } catch (error) {
+          await reportFailure(null, "发布分支", error, () => retry.current.publish!());
+          return;
+        }
         if (!remotes.length) {
           notify({
             kind: "error",
@@ -382,7 +447,13 @@ export function useRemoteActions(deps: RemoteActionDeps): RemoteActionApi {
             notify({ kind: "error", text: "存在多个远端，请使用高级表单指定推送目标", source: workdir });
             return;
           }
-          const picked = await deps.pickRemote(remotes.map((item) => item.name));
+          let picked: string | null;
+          try {
+            picked = await deps.pickRemote(remotes.map((item) => item.name));
+          } catch (error) {
+            await reportFailure(null, "发布分支", error, () => retry.current.publish!());
+            return;
+          }
           if (!picked) return;
           remote = picked;
         }
@@ -392,26 +463,29 @@ export function useRemoteActions(deps: RemoteActionDeps): RemoteActionApi {
           progress: true,
           source: workdir,
         });
-        try {
-          const result = await api.publishBranch(remote);
-          recordGitOutput({
-            workspace: workdir ?? "",
-            label: "发布分支",
-            stdout: result.stdout,
-            stderr: result.stderr,
-            ok: true,
-          });
-          await afterSuccess();
-          handle.update({
-            progress: false,
+        await trackProgress(
+          handle,
+          "发布分支",
+          async () => {
+            const result = await api.publishBranch(remote);
+            recordGitOutput({
+              workspace: workdir ?? "",
+              label: "发布分支",
+              stdout: result.stdout,
+              stderr: result.stderr,
+              ok: true,
+            });
+            await afterSuccess();
+            return result;
+          },
+          (result) => ({
             text: `已发布 ${branch ?? "当前分支"} → ${remote}/${branch ?? ""}`,
             detail: summarize(result.stdout),
-          });
-        } catch (error) {
-          await reportFailure(handle, "发布分支", error, () => retry.current.publish!());
-        }
+          }),
+          () => retry.current.publish!(),
+        );
     },
-    [afterSuccess, api, branch, deps, notify, reportFailure, workdir],
+    [afterSuccess, api, branch, deps, notify, reportFailure, trackProgress, workdir],
   );
   const publish = useCallback(() => guard("发布分支", runPublish), [guard, runPublish]);
 
@@ -421,7 +495,13 @@ export function useRemoteActions(deps: RemoteActionDeps): RemoteActionApi {
   const pushForce = useCallback(
     () =>
       guard("强制推送", async () => {
-        const options = await api.remoteOptions();
+        let options: Awaited<ReturnType<RepositoryApi["remoteOptions"]>>;
+        try {
+          options = await api.remoteOptions();
+        } catch (error) {
+          await reportFailure(null, "强制推送", error);
+          return;
+        }
         const remote = options.push_remote ?? options.pull_remote;
         const target =
           options.push_branch ?? options.local.reference.replace(/^refs\/heads\//, "");
@@ -436,13 +516,18 @@ export function useRemoteActions(deps: RemoteActionDeps): RemoteActionApi {
           source: workdir,
         });
         let plan;
+        let settled = false;
         try {
           plan = await api.preparePush(remote, target, "force", false);
+          settled = true;
+          handle.close();
         } catch (error) {
+          settled = true;
           await reportFailure(handle, "强制推送", error);
           return;
+        } finally {
+          if (!settled) handle.close();
         }
-        handle.close();
         const confirmed = deps.confirm
           ? await deps.confirm({
               title: "强制推送？",
@@ -457,25 +542,28 @@ export function useRemoteActions(deps: RemoteActionDeps): RemoteActionApi {
           progress: true,
           source: workdir,
         });
-        try {
-          const result = await api.applyPush(plan);
-          recordGitOutput({
-            workspace: workdir ?? "",
-            label: "强制推送",
-            stdout: result.stdout,
-            stderr: result.error ?? "",
-            ok: result.outcome === "pushed",
-          });
-          await afterSuccess();
-          if (result.outcome !== "pushed") {
-            throw new Error(result.error ?? `推送未完成：${result.outcome}`);
-          }
-          running.update({ progress: false, text: `已强制推送 → ${remote}/${target}` });
-        } catch (error) {
-          await reportFailure(running, "强制推送", error);
-        }
+        await trackProgress(
+          running,
+          "强制推送",
+          async () => {
+            const result = await api.applyPush(plan);
+            recordGitOutput({
+              workspace: workdir ?? "",
+              label: "强制推送",
+              stdout: result.stdout,
+              stderr: result.error ?? "",
+              ok: result.outcome === "pushed",
+            });
+            await afterSuccess();
+            if (result.outcome !== "pushed") {
+              throw new Error(result.error ?? `推送未完成：${result.outcome}`);
+            }
+            return result;
+          },
+          () => ({ text: `已强制推送 → ${remote}/${target}` }),
+        );
       }),
-    [afterSuccess, api, branch, deps, guard, notify, reportFailure, workdir],
+    [afterSuccess, api, branch, deps, guard, notify, reportFailure, trackProgress, workdir],
   );
 
   const fetch = useCallback(
@@ -489,22 +577,26 @@ export function useRemoteActions(deps: RemoteActionDeps): RemoteActionApi {
           progress: true,
           source: workdir,
         });
-        try {
-          const result = await api.fetch(undefined, { all, prune });
-          recordGitOutput({
-            workspace: workdir ?? "",
-            label: "抓取",
-            stdout: result.stdout,
-            stderr: result.stderr,
-            ok: true,
-          });
-          await afterSuccess();
-          handle.update({ progress: false, text: "抓取完成", detail: summarize(result.stdout) });
-        } catch (error) {
-          await reportFailure(handle, "抓取", error, () => retry.current.fetch!());
-        }
+        await trackProgress(
+          handle,
+          "抓取",
+          async () => {
+            const result = await api.fetch(undefined, { all, prune });
+            recordGitOutput({
+              workspace: workdir ?? "",
+              label: "抓取",
+              stdout: result.stdout,
+              stderr: result.stderr,
+              ok: true,
+            });
+            await afterSuccess();
+            return result;
+          },
+          (result) => ({ text: "抓取完成", detail: summarize(result.stdout) }),
+          () => retry.current.fetch!(),
+        );
       }),
-    [afterSuccess, api, guard, notify, reportFailure, workdir],
+    [afterSuccess, api, guard, notify, trackProgress, workdir],
   );
 
   retry.current = { sync, pull, push, publish: runPublish, fetch };

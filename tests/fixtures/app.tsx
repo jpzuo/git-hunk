@@ -120,7 +120,7 @@ const status: RepoStatus = {
   operation: null,
   detached: query.has("detached"),
   ahead: query.has("ahead") ? 2 : 0,
-  behind: 0,
+  behind: query.has("behind") ? 2 : 0,
   staged: query.has("staged")
     ? [query.has("whole-delete") ? { ...change, area: "staged", status: "deleted", additions: 0, deletions: 4 } : { ...change, area: "staged" }]
     : [],
@@ -168,6 +168,7 @@ const documentFiles = new Map<string, string | null>();
 let documentSaveRelease: (() => void) | undefined;
 let hunkStageRelease: (() => void) | undefined;
 let firstHunkStaged = false;
+let syncFailureRelease: (() => void) | undefined;
 let statisticsSequence = 0;
 const documentVersion = (content: string | null) => content === null ? "missing" : `version:${content}`;
 const scriptsFixture = query.has("scripts");
@@ -181,7 +182,7 @@ const diskDocument = (workspace: unknown, file: unknown) => { const content = do
 
 Object.assign(window, {
   isTauri: true,
-  __fixture: { calls, status, releaseSnapshot: () => releaseSnapshot?.(), documentFiles, releaseDocumentSave: () => documentSaveRelease?.(), releaseHunkStage: () => hunkStageRelease?.(),
+  __fixture: { calls, status, releaseSnapshot: () => releaseSnapshot?.(), documentFiles, releaseDocumentSave: () => documentSaveRelease?.(), releaseHunkStage: () => hunkStageRelease?.(), releaseSyncFailure: () => syncFailureRelease?.(),
     changeDocument: (file: string, content: string | null, workspace = path) => documentFiles.set(`${workspace}/${file}`, content),
     emit: (event: string, payload: unknown) => eventHandlers.get(event)?.forEach(id => callbacks.get(id)?.({event, payload, id: 1})) },
   __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: () => {} },
@@ -285,12 +286,15 @@ Object.assign(window, {
         push_remote: status.upstream?.split("/")[0] ?? (remotes.length === 1 ? remotes[0].name : null),
         push_branch: query.has("tracks-main") ? "main" : status.branch, has_upstream: !!status.upstream,
       };
-      if (command === "repo_pull_prepare") return {
-        remote: args.remote, branch: args.branch, endpoint: `/local/${args.remote}.git`, strategy: args.strategy,
-        merge: { repository_id: "/fixture/repo/.git", target_ref: `refs/heads/${status.branch}`, target_oid: "commit1",
-          source_ref: `refs/remotes/${args.remote}/${args.branch}`, source_oid: "remote123456", mode: args.strategy === "ff_only" ? "ff_only" : "normal", relation: "diverged", incoming_count: 2 },
-        outgoing_count: 1, rebase_has_merges: false,
-      };
+      if (command === "repo_pull_prepare") {
+        if (query.has("pull-error")) throw new Error("模拟拉取失败：无法连接远端");
+        return {
+          remote: args.remote, branch: args.branch, endpoint: `/local/${args.remote}.git`, strategy: args.strategy,
+          merge: { repository_id: "/fixture/repo/.git", target_ref: `refs/heads/${status.branch}`, target_oid: "commit1",
+            source_ref: `refs/remotes/${args.remote}/${args.branch}`, source_oid: "remote123456", mode: args.strategy === "ff_only" ? "ff_only" : "normal", relation: "diverged", incoming_count: 2 },
+          outgoing_count: 1, rebase_has_merges: false,
+        };
+      }
       if (command === "repo_pull_apply") return {
         outcome: "rebased", before_oid: "commit1", after_oid: "rebased123456", conflict_count: 0, stdout: "Rebased", error: null,
       };
@@ -332,6 +336,7 @@ Object.assign(window, {
         return { state: "created", path: plan.input.path, branch: plan.input.branch, error: null, catalog_error: null };
       }
       if (command === "repo_sync") {
+        if (query.has("sync-delay")) await new Promise<void>(resolve => { syncFailureRelease = resolve; });
         if (query.has("sync-conflict")) {
           status.operation = "merge";
           status.unstaged = [{ ...change, status: "conflicted", conflict_count: 1 }];
