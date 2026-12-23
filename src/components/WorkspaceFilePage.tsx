@@ -5,6 +5,7 @@ import { useDocument } from "../documents/useDocument";
 import { checkDocument, documentKey, subscribeDocumentContent } from "../documents/store";
 import { CodeWrapButton, useCodeWrap } from "../hooks/useCodeWrap";
 import { useCodeBlame } from "../hooks/useCodeBlame";
+import { useImportNavigation } from "../hooks/useImportNavigation";
 import { sanitizeMarkdownHtml } from "../utils/sanitizeHtml";
 import { requestFind } from "../utils/findBridge";
 import type { EditorTab } from "../types";
@@ -15,11 +16,13 @@ import { IconButton } from "./IconButton";
 import { createApi } from "../api";
 import type { FileBlameHunk } from "../historyTypes";
 
-export function WorkspaceFilePage({workspace, path, refreshNonce, activeTab, onNavigateFile, onOpenFileExternal, fallback, onShowToast, onOpenFileHistory, onOpenCommit}: {
+export function WorkspaceFilePage({workspace, path, refreshNonce, activeTab, onNavigateFile, onOpenImport, onOpenFileExternal, fallback, onShowToast, onOpenFileHistory, onOpenCommit}: {
   workspace: string; path: string; refreshNonce: number; activeTab?: EditorTab | null; onNavigateFile?: (path: string) => void;
+  onOpenImport?: (path: string) => void;
   onOpenFileExternal?: (path: string) => void; fallback: ReactNode; onShowToast?: (kind: "info" | "error", text: string) => void; onOpenFileHistory?: (path: string) => void; onOpenCommit?: (oid: string) => void;
 }) {
   const {doc, error} = useDocument(workspace, path, refreshNonce);
+  const onImportActivate = useImportNavigation(workspace, doc, onOpenImport, onShowToast);
   const blameContentVersion = useSyncExternalStore(
     listener => doc ? subscribeDocumentContent(doc.key, listener) : () => {},
     () => doc?.contentRevision ?? 0,
@@ -65,15 +68,15 @@ export function WorkspaceFilePage({workspace, path, refreshNonce, activeTab, onN
     }
   }, [preview, markdown, doc?.key, doc?.generation, contentVersion]);
   const report = (cause: unknown) => onShowToast?.("error", String(cause));
-  if (error) return <div className="flex-1 p-6 text-[13px] text-[#e2c08d]">无法打开工作区文件：{path}<p>{error}</p><button className="ml-1 cursor-pointer rounded-lg border-none bg-[#2b3037] px-2.5 py-1 text-[12px] text-[#d4d9df] transition-colors hover:bg-[#39414b] hover:text-white" onClick={() => onOpenFileExternal?.(path)}>外部打开</button></div>;
-  if (!doc) return <div className="flex-1 p-4 text-[12px] text-[#87919c]">正在打开文件…</div>;
-  if (doc.disk.content === null && doc.disk.exists) return <div className="flex min-h-0 flex-1 flex-col"><div className="px-3 py-1 text-[12px] text-[#e2c08d]">{doc.disk.read_only_reason}</div>{fallback}</div>;
+  if (error) return <div className="flex-1 p-6 text-[13px] text-vsc-git-modified">无法打开工作区文件：{path}<p>{error}</p><button className="ml-1 cursor-pointer rounded-lg border-none bg-vsc-input px-2.5 py-1 text-[12px] text-vsc-fg transition-colors hover:bg-vsc-active-inactive hover:text-vsc-fg-bright" onClick={() => onOpenFileExternal?.(path)}>外部打开</button></div>;
+  if (!doc) return <div className="flex-1 p-4 text-[12px] text-vsc-gutter">正在打开文件…</div>;
+  if (doc.disk.content === null && doc.disk.exists) return <div className="flex min-h-0 flex-1 flex-col"><div className="px-3 py-1 text-[12px] text-vsc-git-modified">{doc.disk.read_only_reason}</div>{fallback}</div>;
   const tab: EditorTab = {...(activeTab ?? {id: `preview:${path}`, kind: "preview", title: path.split("/").pop()!, path}), isReadOnly: Boolean(doc.disk.read_only_reason)};
-  return <div className="flex min-h-0 flex-1 flex-col bg-[#1e2226]">
+  return <div className="flex min-h-0 flex-1 flex-col bg-vsc-editor">
     <EditorBreadcrumbs activeTab={tab} workdir={workspace} onOpenFile={onNavigateFile} rightSlot={<>
-      <span className="mr-1 text-[11px] text-[#99a2ad]">{doc.saving ? "正在保存…" : doc.dirty ? "未保存" : ""}</span>
+      <span className="mr-1 text-[11px] text-vsc-fg-muted">{doc.saving ? "正在保存…" : doc.dirty ? "未保存" : ""}</span>
       <CodeWrapButton />
-      {blameError && <button type="button" title={blameError} className="cursor-pointer px-1 text-[10px] text-[#e2c08d] hover:text-white" onClick={() => setBlameRetry(n => n + 1)}>行归属读取失败 · 重试</button>}
+      {blameError && <button type="button" title={blameError} className="cursor-pointer px-1 text-[10px] text-vsc-git-modified hover:text-vsc-fg-bright" onClick={() => setBlameRetry(n => n + 1)}>行归属读取失败 · 重试</button>}
       {onOpenFileHistory && <IconButton tooltip="查看文件历史" icon={<GitCommitHorizontal size={13}/>} onClick={() => onOpenFileHistory(path)}/>}
       {markdown && <IconButton tooltip={preview ? "查看源码" : "预览 Markdown"} icon={preview ? <Code size={13}/> : <Eye size={13}/>} onClick={() => setViewOverride({path, jumpNonce, preview: !preview})}/>}
       {!preview && <IconButton tooltip="在当前文件中查找 (Ctrl+F)" icon={<Search size={13}/>} onClick={() => requestFind()}/>}
@@ -82,8 +85,8 @@ export function WorkspaceFilePage({workspace, path, refreshNonce, activeTab, onN
       <IconButton tooltip="刷新文件" icon={<RefreshCw size={13}/>} onClick={() => void checkDocument(doc)}/>
     </>}/>
     <DocumentStatus doc={doc}/>
-    {!doc.disk.exists && !doc.dirty ? <div className="p-6 text-[13px] text-[#87919c]">当前工作区中不存在 {path}。历史版本仍可在原标签中查看。</div> :
+    {!doc.disk.exists && !doc.dirty ? <div className="p-6 text-[13px] text-vsc-gutter">当前工作区中不存在 {path}。历史版本仍可在原标签中查看。</div> :
       preview ? <div className="flex-1 overflow-auto px-10 py-7"><div className="markdown-body" dangerouslySetInnerHTML={{__html: html}}/></div> :
-      <DocumentCodeEditor doc={doc} wrap={wrap} activeTab={activeTab} readOnly={Boolean(doc.disk.read_only_reason)} blame={blame} blameEnabled={blameEnabled} onOpenCommit={onOpenCommit}/> }
+      <DocumentCodeEditor doc={doc} wrap={wrap} activeTab={activeTab} readOnly={Boolean(doc.disk.read_only_reason)} blame={blame} blameEnabled={blameEnabled} onOpenCommit={onOpenCommit} onImportActivate={onImportActivate}/> }
   </div>;
 }

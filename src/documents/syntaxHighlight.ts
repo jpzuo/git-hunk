@@ -19,7 +19,7 @@ const syntax = StateField.define<DecorationSet>({
 /** Lines highlighted ahead of the viewport so small scrolls need no new request. */
 const VIEWPORT_MARGIN_LINES = 40;
 
-/** Use the same TextMate tokens and Dark+ colors as the original file and diff previews. */
+/** Use the same dual-theme TextMate tokens as the original file and diff previews. */
 export function documentSyntaxHighlight(path: string) {
   return [
     // Suppress minimalSetup's default palette while keeping language parsing/indentation.

@@ -43,5 +43,7 @@ dist-ssr
 /test-results/
 /playwright-report/
 /.ci-artifacts/
+.box-agent
+.box-agent-scratch
 
 AGENTS.md

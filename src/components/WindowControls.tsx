@@ -61,7 +61,7 @@ export const WindowControls = React.memo(function WindowControls() {
     <div className="flex items-center gap-0.5 h-full ml-1 select-none shrink-0 [-webkit-app-region:no-drag]">
       <button
         type="button"
-        className="flex items-center justify-center w-[34px] h-[28px] border-none rounded-lg bg-transparent text-[#99a2ad] hover:bg-[#22272d] hover:text-white cursor-pointer transition-colors p-0"
+        className="flex items-center justify-center w-[34px] h-[28px] border-none rounded-lg bg-transparent text-vsc-fg-muted hover:bg-vsc-hover hover:text-vsc-fg-bright cursor-pointer transition-colors p-0"
         title="最小化"
         onClick={handleMinimize}
       >
@@ -69,7 +69,7 @@ export const WindowControls = React.memo(function WindowControls() {
       </button>
       <button
         type="button"
-        className="flex items-center justify-center w-[34px] h-[28px] border-none rounded-lg bg-transparent text-[#99a2ad] hover:bg-[#22272d] hover:text-white cursor-pointer transition-colors p-0"
+        className="flex items-center justify-center w-[34px] h-[28px] border-none rounded-lg bg-transparent text-vsc-fg-muted hover:bg-vsc-hover hover:text-vsc-fg-bright cursor-pointer transition-colors p-0"
         title={isMaximized ? "向下还原" : "最大化"}
         onClick={handleToggleMaximize}
       >
@@ -77,7 +77,7 @@ export const WindowControls = React.memo(function WindowControls() {
       </button>
       <button
         type="button"
-        className="flex items-center justify-center w-[34px] h-[28px] border-none rounded-lg bg-transparent text-[#99a2ad] hover:bg-[#e81123] hover:text-white cursor-pointer transition-colors p-0"
+        className="flex items-center justify-center w-[34px] h-[28px] border-none rounded-lg bg-transparent text-vsc-fg-muted hover:bg-vsc-danger-solid hover:text-vsc-fg-on-danger cursor-pointer transition-colors p-0"
         title="隐藏到系统托盘"
         onClick={handleClose}
       >

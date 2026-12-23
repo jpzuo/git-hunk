@@ -22,10 +22,10 @@ export function NotificationCenter({ notifications, onDismiss, onOpenOutput }: P
           key={item.id}
           role={item.kind === "error" ? "alert" : "status"}
           aria-live={item.kind === "error" ? "assertive" : "polite"}
-          className={`pointer-events-auto flex items-start gap-2 rounded-xl px-3.5 py-2.5 text-[12px] shadow-[0_6px_20px_rgba(0,0,0,0.55)] ${
+          className={`pointer-events-auto flex items-start gap-2 rounded-xl px-3.5 py-2.5 text-[12px] shadow-vsc-floating ${
             item.kind === "error"
-              ? "bg-[#3a1d1d] text-[#f48771]"
-              : "bg-[#272b31] text-[#d4d9df]"
+              ? "bg-vsc-danger-soft text-vsc-danger-fg"
+              : "bg-vsc-elevated text-vsc-fg"
           }`}
         >
           <span className="mt-[1px] shrink-0">
@@ -48,7 +48,7 @@ export function NotificationCenter({ notifications, onDismiss, onOpenOutput }: P
                   <button
                     key={action.label}
                     type="button"
-                    className="cursor-pointer rounded-lg border-0 bg-white/5 px-2.5 py-1 text-[11px] text-[#d4d9df] transition-colors hover:bg-white/10 hover:text-white"
+                    className="cursor-pointer rounded-lg border-0 bg-vsc-fg-bright/5 px-2.5 py-1 text-[11px] text-vsc-fg transition-colors hover:bg-vsc-fg-bright/10 hover:text-vsc-fg-bright"
                     onClick={() => {
                       onDismiss(item.id);
                       void action.run();
@@ -60,7 +60,7 @@ export function NotificationCenter({ notifications, onDismiss, onOpenOutput }: P
                 {onOpenOutput && (
                   <button
                     type="button"
-                    className="cursor-pointer rounded-lg border-0 bg-transparent px-2.5 py-1 text-[11px] text-[#93d2ae] transition-colors hover:bg-white/10 hover:text-[#b5e0c8]"
+                    className="cursor-pointer rounded-lg border-0 bg-transparent px-2.5 py-1 text-[11px] text-vsc-accent-fg transition-colors hover:bg-vsc-fg-bright/10 hover:text-vsc-accent-fg"
                     onClick={onOpenOutput}
                   >
                     查看输出
@@ -72,7 +72,7 @@ export function NotificationCenter({ notifications, onDismiss, onOpenOutput }: P
           <button
             type="button"
             aria-label="关闭通知"
-            className="shrink-0 cursor-pointer rounded-lg p-1 text-current opacity-70 transition-colors hover:bg-white/10 hover:opacity-100"
+            className="shrink-0 cursor-pointer rounded-lg p-1 text-current opacity-70 transition-colors hover:bg-vsc-fg-bright/10 hover:opacity-100"
             onClick={() => onDismiss(item.id)}
           >
             <X size={12} aria-hidden />

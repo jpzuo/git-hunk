@@ -80,8 +80,8 @@ export const WorkspaceTabs = React.memo(function WorkspaceTabs({
               data-ws-path={ws.path}
               className={`group flex items-center gap-1.5 h-[30px] px-2.5 text-[12px] rounded-[10px] cursor-pointer whitespace-nowrap select-none transition-colors shrink-0 ${
                 isActive
-                  ? "bg-[#252c34] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
-                  : "bg-transparent text-[#8b95a1] hover:bg-[#1d2228] hover:text-[#d4d9df]"
+                  ? "bg-vsc-active-inactive text-vsc-fg-bright shadow-vsc-highlight"
+                  : "bg-transparent text-vsc-fg-dim hover:bg-vsc-hover hover:text-vsc-fg"
               }`}
               onClick={() => onSwitch(ws.path)}
               onAuxClick={(e) => {
@@ -106,15 +106,15 @@ export const WorkspaceTabs = React.memo(function WorkspaceTabs({
 
               {ws.has_changes && (
                 <span
-                  className="w-1.5 h-1.5 rounded-full bg-[#e2c08d] shrink-0"
+                  className="w-1.5 h-1.5 rounded-full bg-vsc-warning shrink-0"
                   title="有未提交的变更"
                 />
               )}
-              {!pending && ws.restore_state !== "unavailable" && ws.has_changes === null && <span title="Git 状态尚未读取" className="text-[10px] text-[#7f8995]">…</span>}
+              {!pending && ws.restore_state !== "unavailable" && ws.has_changes === null && <span title="Git 状态尚未读取" className="text-[10px] text-vsc-fg-dim">…</span>}
 
               <button
                 type="button"
-                className={`inline-flex items-center justify-center w-4 h-4 rounded-lg border-none bg-transparent text-current hover:bg-white/15 cursor-pointer p-0 transition-opacity ${
+                className={`inline-flex items-center justify-center w-4 h-4 rounded-lg border-none bg-transparent text-current hover:bg-vsc-fg-bright/15 cursor-pointer p-0 transition-opacity ${
                   isActive ? "opacity-75 hover:opacity-100" : "opacity-0 group-hover:opacity-75 hover:!opacity-100"
                 }`}
                 title="关闭工作区 (Ctrl+W)"
@@ -132,7 +132,7 @@ export const WorkspaceTabs = React.memo(function WorkspaceTabs({
 
       <button
         type="button"
-        className="flex items-center justify-center w-7 h-7 mx-0.5 rounded-[10px] border-none bg-transparent text-[#8b95a1] hover:bg-[#1d2228] hover:text-white cursor-pointer shrink-0 transition-colors p-0"
+        className="flex items-center justify-center w-7 h-7 mx-0.5 rounded-[10px] border-none bg-transparent text-vsc-fg-dim hover:bg-vsc-hover hover:text-vsc-fg-bright cursor-pointer shrink-0 transition-colors p-0"
         title="打开新工作区 (Ctrl+O)"
         onClick={onNew}
       >
@@ -141,13 +141,13 @@ export const WorkspaceTabs = React.memo(function WorkspaceTabs({
 
       {contextMenu && (
         <div
-          className="fixed z-50 min-w-[190px] bg-[#272b31] border border-[#39414b] rounded-xl py-1.5 shadow-[0_16px_40px_rgba(0,0,0,0.55)] text-[12px] text-[#d4d9df]"
+          className="fixed z-50 min-w-[190px] bg-vsc-elevated border border-vsc-border-strong rounded-xl py-1.5 shadow-vsc-menu text-[12px] text-vsc-fg"
           style={{ left: contextMenu.x, top: contextMenu.y }}
           onClick={(e) => e.stopPropagation()}
         >
           {onRename && (
             <div
-              className="mx-1.5 flex items-center gap-2 rounded-lg px-2.5 py-1.5 cursor-pointer hover:bg-[#38414b] hover:text-white"
+              className="mx-1.5 flex items-center gap-2 rounded-lg px-2.5 py-1.5 cursor-pointer hover:bg-vsc-active-inactive hover:text-vsc-fg-bright"
               onClick={() => {
                 const ws = contextMenu.ws;
                 setContextMenu(null);
@@ -158,9 +158,9 @@ export const WorkspaceTabs = React.memo(function WorkspaceTabs({
               <span>重命名显示别名...</span>
             </div>
           )}
-          <div className="mx-2 my-1 h-px bg-white/5" />
+          <div className="mx-2 my-1 h-px bg-vsc-fg-bright/5" />
           <div
-            className="mx-1.5 flex items-center gap-2 rounded-lg px-2.5 py-1.5 cursor-pointer hover:bg-[#38414b] hover:text-white"
+            className="mx-1.5 flex items-center gap-2 rounded-lg px-2.5 py-1.5 cursor-pointer hover:bg-vsc-active-inactive hover:text-vsc-fg-bright"
             onClick={() => {
               const p = contextMenu.ws.path;
               setContextMenu(null);
@@ -172,7 +172,7 @@ export const WorkspaceTabs = React.memo(function WorkspaceTabs({
           </div>
           {onCloseOthers && workspaces.length > 1 && (
             <div
-              className="mx-1.5 flex items-center gap-2 rounded-lg px-2.5 py-1.5 cursor-pointer hover:bg-[#38414b] hover:text-white"
+              className="mx-1.5 flex items-center gap-2 rounded-lg px-2.5 py-1.5 cursor-pointer hover:bg-vsc-active-inactive hover:text-vsc-fg-bright"
               onClick={() => {
                 const p = contextMenu.ws.path;
                 setContextMenu(null);

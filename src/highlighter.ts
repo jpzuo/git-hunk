@@ -1,4 +1,8 @@
-/** Syntax tokenization runs off the UI thread; unavailable workers degrade to plain text. */
+/**
+ * Syntax tokenization runs off the UI thread; unavailable workers degrade to plain text.
+ * Tokens carry both light and dark colors, so one request (lang + content) serves
+ * either theme and no theme is part of the in-flight or worker cache key.
+ */
 import { MAX_HIGHLIGHT_CHARS } from "./highlight/languages";
 import type { LineTokens } from "./highlight/engine";
 export { detectLanguage, isKnownLanguage } from "./highlight/languages";

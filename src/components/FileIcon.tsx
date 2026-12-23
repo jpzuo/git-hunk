@@ -21,27 +21,27 @@ export function FileTypeIcon({
   const ext = name.split(".").pop()?.toLowerCase() ?? "";
   if (ext === "vue") {
     return (
-      <span className="font-mono text-[10px] font-extrabold text-[#42b883] w-3.5 text-center shrink-0">
+      <span className="font-mono text-[10px] font-extrabold text-vsc-lang-vue w-3.5 text-center shrink-0">
         V
       </span>
     );
   }
   if (ext === "ts" || ext === "tsx") {
     return (
-      <span className="font-mono text-[9.5px] font-extrabold text-[#3178c6] w-3.5 text-center shrink-0">
+      <span className="font-mono text-[9.5px] font-extrabold text-vsc-lang-typescript w-3.5 text-center shrink-0">
         TS
       </span>
     );
   }
   if (ext === "js" || ext === "jsx") {
     return (
-      <span className="font-mono text-[9.5px] font-extrabold text-[#f7df1e] w-3.5 text-center shrink-0">
+      <span className="font-mono text-[9.5px] font-extrabold text-vsc-lang-javascript w-3.5 text-center shrink-0">
         JS
       </span>
     );
   }
-  if (isMarkdown) return <FileText size={14} className="text-[#8ac8a6] shrink-0" />;
-  if (isImage) return <ImageIcon size={14} className="text-[#c586c0] shrink-0" />;
-  if (CODE_EXTENSIONS.has(ext)) return <FileCode size={14} className="text-[#73c991] shrink-0" />;
-  return <File size={14} className="text-[#99a2ad] shrink-0" />;
+  if (isMarkdown) return <FileText size={14} className="text-vsc-accent-fg shrink-0" />;
+  if (isImage) return <ImageIcon size={14} className="text-vsc-lang-image shrink-0" />;
+  if (CODE_EXTENSIONS.has(ext)) return <FileCode size={14} className="text-vsc-git-added shrink-0" />;
+  return <File size={14} className="text-vsc-fg-muted shrink-0" />;
 }

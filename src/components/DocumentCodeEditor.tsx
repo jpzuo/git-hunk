@@ -15,23 +15,31 @@ import type { FileBlameHunk } from "../historyTypes";
 import { EditorDiffMinimap } from "./EditorDiffMinimap";
 import { diffColors } from "../utils/diffAppearance";
 import { createDiffGeometry, type DiffGeometry } from "../utils/diffGeometry";
+import { useResolvedTheme } from "../theme/themeStore";
+import { importLinksExtension } from "../editor/importLinks";
 
+/**
+ * 编辑器基础主题只引用语义 CSS 变量，主题切换不需要重建编辑器。
+ * `EditorView.darkTheme` 是 CodeMirror 的布尔 facet，由使用方放进
+ * Compartment 随解析主题 reconfigure（见 DocumentCodeEditor）。
+ */
 export const editorTheme = EditorView.theme({
-  "&": { height: "100%", backgroundColor: "#1e2226", color: "#d4d9df" },
+  "&": { height: "100%", backgroundColor: "var(--color-vsc-editor)", color: "var(--color-vsc-fg)" },
   ".cm-scroller": { overflow: "auto", fontFamily: "'JetBrains Mono', 'Cascadia Code', Consolas, monospace", fontSize: "12.5px", lineHeight: "20px" },
-  ".cm-content": { padding: "8px 0", caretColor: "#fff" },
+  ".cm-content": { padding: "8px 0", caretColor: "var(--color-vsc-fg-bright)" },
+  ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--color-vsc-fg-bright)" },
   ".cm-line": { padding: "0 14px", position: "relative" },
-  ".cm-gutters": { backgroundColor: "#1e2226", color: "#87919c", borderRight: "1px solid #2a3037" },
+  ".cm-gutters": { backgroundColor: "var(--color-vsc-editor)", color: "var(--color-vsc-gutter)", borderRight: "1px solid var(--color-vsc-border)" },
   ".cm-lineNumbers .cm-gutterElement": { minWidth: "42px" },
   "&.cm-focused": { outline: "none" },
-  ".cm-selectionBackground, &.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground": { backgroundColor: "#2f5742" },
-  ".document-find": { backgroundColor: "#3a424c", borderRadius: "3px" },
-  ".document-find-active": { backgroundColor: "#414a55", borderRadius: "3px", outline: "1px solid rgba(255, 255, 255, 0.22)" },
+  ".cm-selectionBackground, &.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground": { backgroundColor: "var(--color-vsc-selection)" },
+  ".document-find": { backgroundColor: "var(--color-vsc-find-bg)", borderRadius: "3px" },
+  ".document-find-active": { backgroundColor: "var(--color-vsc-find-active-bg)", borderRadius: "3px", outline: "1px solid var(--color-vsc-find-fg)" },
   "&.cm-merge-a .cm-changedLine": { backgroundColor: diffColors.deleted.background },
   "&.cm-merge-b .cm-changedLine": { backgroundColor: diffColors.added.background },
   ".cm-insertedLine, .cm-deletedLine": { textDecoration: "none" },
-  ".cm-blame-inline": { display: "inline-block", marginLeft: "1.5em", padding: "0 2px", borderRadius: "4px", color: "#747474", fontStyle: "italic", fontSize: "10px", lineHeight: "20px", whiteSpace: "nowrap", cursor: "pointer", userSelect: "none" },
-}, { dark: true });
+  ".cm-blame-inline": { display: "inline-block", marginLeft: "1.5em", padding: "0 2px", borderRadius: "4px", color: "var(--color-vsc-fg-dim)", fontStyle: "italic", fontSize: "10px", lineHeight: "20px", whiteSpace: "nowrap", cursor: "pointer", userSelect: "none" },
+});
 const setSearchMarks = StateEffect.define<DecorationSet>();
 const searchMarks = StateField.define<DecorationSet>({
   create: () => Decoration.none,
@@ -96,15 +104,16 @@ export async function loadEditorLanguage(path: string): Promise<Extension> {
     default: return [];
   }
 }
-interface Props { doc: DocumentModel; wrap: boolean; original?: string; originalExists?: boolean; activeTab?: EditorTab | null; isActive?: boolean; readOnly?: boolean; onSelectLine?: (line: number) => void; onSelectBaselineLine?: (line: number) => void; blame?: FileBlameHunk[]; blameEnabled?: boolean; onOpenCommit?: (oid: string) => void; renderMergeOverlay?: (geometry: DiffGeometry, restoreFocus: () => void) => ReactNode }
-export function DocumentCodeEditor({ doc, wrap, original, originalExists = true, activeTab, isActive = true, readOnly = false, onSelectLine, onSelectBaselineLine, blame = [], blameEnabled = true, onOpenCommit, renderMergeOverlay }: Props) {
+interface Props { doc: DocumentModel; wrap: boolean; original?: string; originalExists?: boolean; activeTab?: EditorTab | null; isActive?: boolean; readOnly?: boolean; onSelectLine?: (line: number) => void; onSelectBaselineLine?: (line: number) => void; blame?: FileBlameHunk[]; blameEnabled?: boolean; onOpenCommit?: (oid: string) => void; onImportActivate?: (specifier: string) => void; renderMergeOverlay?: (geometry: DiffGeometry, restoreFocus: () => void) => ReactNode }
+export function DocumentCodeEditor({ doc, wrap, original, originalExists = true, activeTab, isActive = true, readOnly = false, onSelectLine, onSelectBaselineLine, blame = [], blameEnabled = true, onOpenCommit, onImportActivate, renderMergeOverlay }: Props) {
   const contentVersion = useSyncExternalStore(fn => subscribeDocumentContent(doc.key, fn), () => doc.contentRevision);
+  const resolvedTheme = useResolvedTheme();
   const host = useRef<HTMLDivElement>(null), view = useRef<EditorView | null>(null);
   const leftView = useRef<EditorView | null>(null);
   const [mergeView, setMergeView] = useState<MergeView | null>(null);
   const [diffGeometry, setDiffGeometry] = useState<DiffGeometry | null>(null);
-  const configuration = useRef({ wrap: new Compartment(), leftWrap: new Compartment(), syntax: new Compartment(), permission: new Compartment(), blame: new Compartment() });
-  const props = useRef({ onSelectLine, onSelectBaselineLine }); props.current = { onSelectLine, onSelectBaselineLine };
+  const configuration = useRef({ wrap: new Compartment(), leftWrap: new Compartment(), syntax: new Compartment(), permission: new Compartment(), blame: new Compartment(), themeMode: new Compartment() });
+  const props = useRef({ onSelectLine, onSelectBaselineLine, onImportActivate }); props.current = { onSelectLine, onSelectBaselineLine, onImportActivate };
   const [findOpen, setFindOpen] = useState(false), [focusNonce, setFocusNonce] = useState(0);
   const [options, setOptions] = useState<FindQueryOptions>(DEFAULT_FIND_OPTIONS), [index, setIndex] = useState(0);
   const [dismissedHighlight, setDismissedHighlight] = useState(false);
@@ -136,8 +145,12 @@ export function DocumentCodeEditor({ doc, wrap, original, originalExists = true,
     if (!host.current) return;
     const config = configuration.current;
     const rawField = rawDocumentField(doc);
-    const extensions: Extension[] = [minimalSetup, lineNumbers(), editorTheme, keymap.of([{key: "Mod-Shift-z", run: redo, preventDefault: true}, ...historyKeymap, indentWithTab]),
+    const importLinks = onImportActivate && /\.(?:ts|tsx|js|jsx|mjs|cjs)$/i.test(doc.path)
+      ? importLinksExtension({ onActivate: specifier => props.current.onImportActivate?.(specifier) })
+      : [];
+    const extensions: Extension[] = [minimalSetup, lineNumbers(), editorTheme, config.themeMode.of(EditorView.darkTheme.of(resolvedTheme === "dark")), keymap.of([{key: "Mod-Shift-z", run: redo, preventDefault: true}, ...historyKeymap, indentWithTab]),
       config.wrap.of(wrap ? EditorView.lineWrapping : []), config.syntax.of([]), searchMarks, documentSyntaxHighlight(doc.path),
+      importLinks,
       config.permission.of([EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)]),
       config.blame.of(blameEnabled ? blameExtension(blame, activeLine, handleBlameClick) : []),
       rawField,
@@ -165,7 +178,7 @@ export function DocumentCodeEditor({ doc, wrap, original, originalExists = true,
     let mergeGeometry: (DiffGeometry & { dispose(): void }) | null = null;
     if (original !== undefined) {
       merge = new MergeView({ parent: host.current,
-        a: { doc: original.replace(/\r\n/g, "\n"), extensions: [minimalSetup, ...(originalExists ? [lineNumbers()] : []), editorTheme, searchMarks, documentSyntaxHighlight(doc.path), EditorState.readOnly.of(true), EditorView.editable.of(false), config.leftWrap.of(wrap ? EditorView.lineWrapping : []),
+        a: { doc: original.replace(/\r\n/g, "\n"), extensions: [minimalSetup, ...(originalExists ? [lineNumbers()] : []), editorTheme, config.themeMode.of(EditorView.darkTheme.of(resolvedTheme === "dark")), searchMarks, documentSyntaxHighlight(doc.path), EditorState.readOnly.of(true), EditorView.editable.of(false), config.leftWrap.of(wrap ? EditorView.lineWrapping : []),
           EditorView.updateListener.of(update => {
             if (!update.selectionSet) return;
             const line = update.state.doc.lineAt(update.state.selection.main.head).number;
@@ -218,6 +231,12 @@ export function DocumentCodeEditor({ doc, wrap, original, originalExists = true,
     view.current?.dispatch({ effects: configuration.current.wrap.reconfigure(wrap ? EditorView.lineWrapping : []) });
     leftView.current?.dispatch({ effects: configuration.current.leftWrap.reconfigure(wrap ? EditorView.lineWrapping : []) });
   }, [wrap]);
+  useEffect(() => {
+    // Only the darkTheme facet changes: content, selection, undo history and scroll stay untouched.
+    const darkTheme = EditorView.darkTheme.of(resolvedTheme === "dark");
+    view.current?.dispatch({ effects: configuration.current.themeMode.reconfigure(darkTheme) });
+    leftView.current?.dispatch({ effects: configuration.current.themeMode.reconfigure(darkTheme) });
+  }, [resolvedTheme]);
   useEffect(() => {
     const editor = view.current; if (!editor) return;
     for (const [side, pane] of [["left", leftView.current], ["right", editor]] as const) {
@@ -278,12 +297,12 @@ export function DocumentCodeEditor({ doc, wrap, original, originalExists = true,
       </div>
       {original !== undefined && mergeView && <EditorDiffMinimap merge={mergeView} />}
     </div>
-    {blameCard && <div className="cm-blame-card absolute z-50 w-[300px] rounded-xl border border-white/10 bg-[#272b31] p-2.5 text-[11px] text-[#d4d9df] shadow-xl" style={{top: Math.min(blameCard.top, 260), left: Math.min(blameCard.left, 420)}}>
+    {blameCard && <div className="cm-blame-card absolute z-50 w-[300px] rounded-xl border border-vsc-fg-bright/10 bg-vsc-elevated p-2.5 text-[11px] text-vsc-fg shadow-xl" style={{top: Math.min(blameCard.top, 260), left: Math.min(blameCard.left, 420)}}>
       <div className="font-medium">{blameCard.hunk.author}{blameCard.hunk.email ? " <" + blameCard.hunk.email + ">" : ""}</div>
-      <div className="mt-1 text-[#99a2ad]">{blameCard.hunk.timestamp ? new Date(blameCard.hunk.timestamp * 1000).toLocaleString() : "未提交"}</div>
-      <div className="mt-1 truncate text-[#d4d9df]" title={blameCard.hunk.summary}>{blameCard.hunk.summary}</div>
-      <code className="mt-1 block text-[10px] text-[#87919c]">{blameCard.hunk.oid.slice(0, 7)}</code>
-      {onOpenCommit && !/^0+$/.test(blameCard.hunk.oid) && <button type="button" className="mt-2 cursor-pointer text-[#8fd0ad] hover:underline" onClick={() => { setBlameCard(null); onOpenCommit(blameCard.hunk.oid); }}>跳转到提交详情</button>}
+      <div className="mt-1 text-vsc-fg-muted">{blameCard.hunk.timestamp ? new Date(blameCard.hunk.timestamp * 1000).toLocaleString() : "未提交"}</div>
+      <div className="mt-1 truncate text-vsc-fg" title={blameCard.hunk.summary}>{blameCard.hunk.summary}</div>
+      <code className="mt-1 block text-[10px] text-vsc-gutter">{blameCard.hunk.oid.slice(0, 7)}</code>
+      {onOpenCommit && !/^0+$/.test(blameCard.hunk.oid) && <button type="button" className="mt-2 cursor-pointer text-vsc-accent-fg hover:underline" onClick={() => { setBlameCard(null); onOpenCommit(blameCard.hunk.oid); }}>跳转到提交详情</button>}
     </div>}
   </div>;
 }

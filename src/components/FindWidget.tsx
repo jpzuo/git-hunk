@@ -58,15 +58,15 @@ export const FindWidget = React.memo(function FindWidget({
 
   return (
     <div
-      className="absolute right-5 top-1.5 z-30 flex flex-col rounded-xl border border-white/10 bg-[#272b31] px-2 py-1.5 text-[#d4d9df] shadow-[0_10px_30px_rgba(0,0,0,0.45)]"
+      className="absolute right-5 top-1.5 z-30 flex flex-col rounded-xl border border-vsc-fg-bright/10 bg-vsc-elevated px-2 py-1.5 text-vsc-fg shadow-vsc-menu"
       onClick={(e) => e.stopPropagation()}
     >
       <div className="flex items-center gap-1.5">
         <div
-          className={`flex h-[26px] w-[248px] items-center rounded-lg border bg-[#2b3037] pl-2 pr-1 ${
+          className={`flex h-[26px] w-[248px] items-center rounded-lg border bg-vsc-input pl-2 pr-1 ${
             regexError
-              ? "border-[#be1100]"
-              : "border-transparent focus-within:border-[#3f8f68]"
+              ? "border-vsc-danger"
+              : "border-transparent focus-within:border-vsc-accent"
           }`}
         >
           <input
@@ -96,7 +96,7 @@ export const FindWidget = React.memo(function FindWidget({
               }
             }}
             placeholder="查找 (Enter 下一个 · Shift+Enter 上一个)…"
-            className="min-w-0 flex-1 border-none bg-transparent text-[12px] text-[#d4d9df] placeholder-[#7f8995] outline-none"
+            className="min-w-0 flex-1 border-none bg-transparent text-[12px] text-vsc-fg placeholder-vsc-fg-dim outline-none"
           />
 
           <div className="flex shrink-0 items-center gap-0.5 pl-1">
@@ -106,8 +106,8 @@ export const FindWidget = React.memo(function FindWidget({
               aria-pressed={options.caseSensitive}
               className={`flex h-[20px] min-w-[20px] cursor-pointer items-center justify-center rounded-lg px-1 font-mono text-[10.5px] font-semibold transition-colors ${
                 options.caseSensitive
-                  ? "border border-white/10 bg-[#3a424c] text-[#f4f6f8]"
-                  : "border border-transparent bg-transparent text-[#7f8995] hover:bg-[#2d3239] hover:text-[#f4f6f8]"
+                  ? "border border-vsc-fg-bright/10 bg-vsc-selection text-vsc-fg-bright"
+                  : "border border-transparent bg-transparent text-vsc-fg-dim hover:bg-vsc-hover hover:text-vsc-fg-bright"
               }`}
               onClick={() =>
                 onOptionsChange({ ...options, caseSensitive: !options.caseSensitive })
@@ -121,8 +121,8 @@ export const FindWidget = React.memo(function FindWidget({
               aria-pressed={options.wholeWord}
               className={`flex h-[20px] min-w-[20px] cursor-pointer items-center justify-center rounded-lg px-1 font-mono text-[10.5px] font-semibold underline decoration-1 underline-offset-2 transition-colors ${
                 options.wholeWord
-                  ? "border border-white/10 bg-[#3a424c] text-[#f4f6f8]"
-                  : "border border-transparent bg-transparent text-[#7f8995] hover:bg-[#2d3239] hover:text-[#f4f6f8]"
+                  ? "border border-vsc-fg-bright/10 bg-vsc-selection text-vsc-fg-bright"
+                  : "border border-transparent bg-transparent text-vsc-fg-dim hover:bg-vsc-hover hover:text-vsc-fg-bright"
               }`}
               onClick={() => onOptionsChange({ ...options, wholeWord: !options.wholeWord })}
             >
@@ -134,8 +134,8 @@ export const FindWidget = React.memo(function FindWidget({
               aria-pressed={options.useRegex}
               className={`flex h-[20px] min-w-[20px] cursor-pointer items-center justify-center rounded-lg px-1 font-mono text-[10.5px] font-semibold transition-colors ${
                 options.useRegex
-                  ? "border border-white/10 bg-[#3a424c] text-[#f4f6f8]"
-                  : "border border-transparent bg-transparent text-[#7f8995] hover:bg-[#2d3239] hover:text-[#f4f6f8]"
+                  ? "border border-vsc-fg-bright/10 bg-vsc-selection text-vsc-fg-bright"
+                  : "border border-transparent bg-transparent text-vsc-fg-dim hover:bg-vsc-hover hover:text-vsc-fg-bright"
               }`}
               onClick={() => onOptionsChange({ ...options, useRegex: !options.useRegex })}
             >
@@ -146,7 +146,7 @@ export const FindWidget = React.memo(function FindWidget({
 
         <span
           className={`min-w-[54px] select-none px-1 text-center text-[11px] tabular-nums ${
-            noMatches || regexError ? "text-[#f48771]" : "text-[#99a2ad]"
+            noMatches || regexError ? "text-vsc-danger-fg" : "text-vsc-fg-muted"
           }`}
         >
           {hasQuery ? counterText : ""}
@@ -178,7 +178,7 @@ export const FindWidget = React.memo(function FindWidget({
       </div>
 
       {regexError && (
-        <div className="mt-1 max-w-[380px] truncate rounded-lg bg-[#5a1d1d] px-2 py-0.5 text-[11px] text-[#f48771]">
+        <div className="mt-1 max-w-[380px] truncate rounded-lg bg-vsc-danger-soft px-2 py-0.5 text-[11px] text-vsc-danger-fg">
           {regexError}
         </div>
       )}

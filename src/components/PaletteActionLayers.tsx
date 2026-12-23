@@ -120,26 +120,26 @@ export function PaletteCommitLayer(props: PaletteCommitLayerProps) {
   };
 
   return <div className="flex min-h-0 flex-1 flex-col overflow-y-auto" data-commit-layer>
-    <div className="flex flex-wrap items-center gap-1.5 px-3 pt-2 text-[11.5px] text-[#b4bcc7]">
+    <div className="flex flex-wrap items-center gap-1.5 px-3 pt-2 text-[11.5px] text-vsc-fg-muted">
       <span>提交范围</span>
       {(["staged", "all"] as const).map(value => <button key={value} type="button" aria-pressed={scope === value}
-        className={"rounded-lg border-0 px-2 py-0.5 text-[11.5px] outline-none transition-colors focus-visible:ring-1 focus-visible:ring-[#7db696] " + (scope === value ? "bg-[#3a424c] text-[#f4f6f8]" : "bg-white/5 text-[#b4bcc7] hover:bg-white/10")}
+        className={"rounded-lg border-0 px-2 py-0.5 text-[11.5px] outline-none transition-colors focus-visible:ring-1 focus-visible:ring-vsc-focus " + (scope === value ? "bg-vsc-selection text-vsc-fg-bright" : "bg-vsc-fg-bright/5 text-vsc-fg-muted hover:bg-vsc-fg-bright/10")}
         onClick={() => setScope(value)}>
         {value === "staged" ? `仅已暂存 (${stagedCount})` : `全部更改 (${totalChanges})`}
       </button>)}
       <label className="ml-auto flex items-center gap-1.5">
-        <input type="checkbox" className="accent-[#3f8f68]" checked={amend} onChange={event => setAmend(event.target.checked)} />
+        <input type="checkbox" className="accent-vsc-accent" checked={amend} onChange={event => setAmend(event.target.checked)} />
         修改上次提交 (Amend)
       </label>
     </div>
-    {scope === "all" && <div className="px-3 pt-1 text-[11px] text-[#9ba4af]">将先暂存全部未暂存与未跟踪文件，再完成提交。</div>}
-    {amend && pushedHead && <div role="status" className="mx-3 mt-2 rounded-xl bg-[#3a3324] px-2 py-1 text-[11.5px] text-[#e2c08d]">
+    {scope === "all" && <div className="px-3 pt-1 text-[11px] text-vsc-fg-muted">将先暂存全部未暂存与未跟踪文件，再完成提交。</div>}
+          {amend && pushedHead && <div role="status" className="mx-3 mt-2 rounded-xl bg-vsc-warning-soft px-2 py-1 text-[11.5px] text-vsc-warning-fg">
       当前 HEAD 已推送到 {status.upstream}；Amend 只改写本地提交，推送时需要使用强推（force-with-lease）。
     </div>}
-    {!amend && effectiveCount === 0 && <div role="status" className="px-3 pt-2 text-[11.5px] text-[#e2c08d]">
+    {!amend && effectiveCount === 0 && <div role="status" className="px-3 pt-2 text-[11.5px] text-vsc-git-modified">
       暂存区为空，请先暂存更改，或改选「全部更改」。
     </div>}
-    {hasConflicts && <div role="alert" className="px-3 pt-2 text-[11.5px] text-[#f48771]">存在未解决的冲突文件，请先解决并暂存。</div>}
+    {hasConflicts && <div role="alert" className="px-3 pt-2 text-[11.5px] text-vsc-danger-fg">存在未解决的冲突文件，请先解决并暂存。</div>}
     <ConventionalCommitForm
       embedded
       autoFocus
@@ -204,7 +204,7 @@ export function PaletteStashSaveLayer({ commandId, api, hasChanges, hasTrackedCh
   // 只有未跟踪文件时自动包含未跟踪文件，避免用户进入空可用状态后再手动勾选。
   const includeUntracked = defaults.includeUntracked || (commandId === "git.stash" && hasTrackedChanges === false);
   return <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-    <div className="px-3 pt-2 text-[11.5px] text-[#b4bcc7]">储藏当前工作区变更（说明可留空直接保存）</div>
+    <div className="px-3 pt-2 text-[11.5px] text-vsc-fg-muted">储藏当前工作区变更（说明可留空直接保存）</div>
     <StashSaveForm
       embedded
       autoFocus
@@ -292,26 +292,26 @@ export function PaletteStashApplyLayer(props: PaletteStashApplyLayerProps) {
       }
     }}>
     <div className="flex flex-wrap items-center gap-2">
-      <strong className="text-[#e5e9ee]">{title}</strong>
+      <strong className="text-vsc-fg">{title}</strong>
       {!dropOnly && <div className="flex gap-1">
         {(["apply", "pop"] as const).map(value => <button key={value} type="button" aria-pressed={mode === value}
-          className={"rounded-lg border-0 px-2 py-0.5 text-[11.5px] outline-none transition-colors focus-visible:ring-1 focus-visible:ring-[#7db696] " + (mode === value ? "bg-[#3a424c] text-[#f4f6f8]" : "bg-white/5 text-[#b4bcc7] hover:bg-white/10")}
+          className={"rounded-lg border-0 px-2 py-0.5 text-[11.5px] outline-none transition-colors focus-visible:ring-1 focus-visible:ring-vsc-focus " + (mode === value ? "bg-vsc-selection text-vsc-fg-bright" : "bg-vsc-fg-bright/5 text-vsc-fg-muted hover:bg-vsc-fg-bright/10")}
           onClick={() => setMode(value)}>
           {value === "apply" ? "应用（保留记录）" : "弹出（应用后移除）"}
         </button>)}
       </div>}
-      <span className="ml-auto text-[11px] text-[#9ba4af]">↑↓ 选择 · Enter {mode === "drop" ? "确认删除" : mode === "pop" ? "弹出" : "应用"}</span>
+      <span className="ml-auto text-[11px] text-vsc-fg-muted">↑↓ 选择 · Enter {mode === "drop" ? "确认删除" : mode === "pop" ? "弹出" : "应用"}</span>
     </div>
-    {error && <div role="alert" className="text-[11.5px] text-[#f48771] whitespace-pre-wrap">{error}</div>}
-    {loading && !stashes.length ? <div role="status" className="py-6 text-center text-[#9ba4af]">正在读取储藏列表…</div>
-      : stashes.length ? <div role="listbox" aria-label="储藏列表" className="min-h-0 flex-1 overflow-y-auto rounded-xl border border-white/10 p-1">
+    {error && <div role="alert" className="text-[11.5px] text-vsc-danger-fg whitespace-pre-wrap">{error}</div>}
+    {loading && !stashes.length ? <div role="status" className="py-6 text-center text-vsc-fg-muted">正在读取储藏列表…</div>
+      : stashes.length ? <div role="listbox" aria-label="储藏列表" className="min-h-0 flex-1 overflow-y-auto rounded-xl border border-vsc-fg-bright/10 p-1">
         {stashes.map((stash, index) => <button key={stash.oid || stash.name} type="button" role="option" aria-selected={index === selection} disabled={busy}
-          className={"flex w-full items-center gap-2 rounded-lg border-0 px-2 py-1.5 text-left text-[12px] outline-none " + (index === selection ? "bg-[#3a424c] text-[#f4f6f8]" : "bg-transparent text-[#e5e9ee] hover:bg-[#2d3239]")}
+          className={"flex w-full items-center gap-2 rounded-lg border-0 px-2 py-1.5 text-left text-[12px] outline-none " + (index === selection ? "bg-vsc-selection text-vsc-fg-bright" : "bg-transparent text-vsc-fg hover:bg-vsc-hover")}
           onMouseEnter={() => setActive(index)} onClick={() => { setActive(index); void execute(stash); }}>
           <span className="min-w-0 flex-1 truncate">{stash.message || stash.name}</span>
-          <span className="shrink-0 text-[11px] text-[#b4bcc7]">{stash.name}</span>
+          <span className="shrink-0 text-[11px] text-vsc-fg-muted">{stash.name}</span>
         </button>)}
-      </div> : <div role="status" className="py-6 text-center text-[#9ba4af]">当前没有 Stash 储藏记录</div>}
+      </div> : <div role="status" className="py-6 text-center text-vsc-fg-muted">当前没有 Stash 储藏记录</div>}
   </div>;
 }
 

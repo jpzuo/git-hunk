@@ -7,11 +7,13 @@
  * 装饰只携带 class：每种 token 样式在首次出现时生成一条样式表规则
  * （`.document-syntax-token.tok-N`），之后同一语言的几千个 token 共享同一个
  * mark 装饰器，不再为每个 token 分配内联 style 字符串和 attributes 对象。
+ * 颜色写在 `--shiki-light` / `--shiki-dark` 两个自定义属性里，实际取色由
+ * `shiki-token` 与 index.css 的根主题规则决定，切换主题无需重建装饰。
  */
 import type { Text } from "@codemirror/state";
 import { Decoration, type DecorationSet } from "@codemirror/view";
 import type { LineTokens } from "./engine";
-import { tokenInlineStyle } from "./tokenStyle";
+import { SHIKI_TOKEN_CLASS, tokenInlineStyle } from "./tokenStyle";
 
 type Range = ReturnType<ReturnType<typeof Decoration.mark>["range"]>;
 
@@ -49,8 +51,8 @@ function markFor(style: string): ReturnType<typeof Decoration.mark> {
   }
   // Without a stylesheet (non-DOM environments) fall back to inline attributes.
   mark = sheet && className
-    ? Decoration.mark({ class: `document-syntax-token ${className}` })
-    : Decoration.mark({ class: "document-syntax-token", attributes: { style } });
+    ? Decoration.mark({ class: `document-syntax-token ${className} ${SHIKI_TOKEN_CLASS}` })
+    : Decoration.mark({ class: `document-syntax-token ${SHIKI_TOKEN_CLASS}`, attributes: { style } });
   markByClass.set(style, mark);
   return mark;
 }

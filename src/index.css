@@ -18,7 +18,7 @@
 .panel-separator::after {
   content: "";
   position: absolute;
-  background: #2a3037;
+  background: var(--color-vsc-border);
   pointer-events: none;
 }
 .panel-separator[aria-orientation="vertical"] { cursor: col-resize; }
@@ -27,12 +27,13 @@
 .panel-separator[aria-orientation="horizontal"]::after { inset: 2px 1px; border-radius: 999px; }
 .panel-separator:hover::after,
 .panel-separator:focus-visible::after,
-.panel-separator[data-separator="active"]::after { background: #3f8f68; }
-.panel-separator:focus-visible { outline: 1px solid #3f8f68; outline-offset: -1px; }
+.panel-separator[data-separator="active"]::after { background: var(--color-vsc-accent); }
+.panel-separator:focus-visible { outline: 1px solid var(--color-vsc-accent); outline-offset: -1px; }
 
-@theme {
+@theme static {
   /* 隙光 · 柔光主题：中性石墨基底 + 鼠尾草绿强调色。
-     选中态一律用「抬升的中性色块」表达，不再使用蓝色高亮。 */
+     选中态一律用「抬升的中性色块」表达，不再使用蓝色高亮。
+     亮色色板在下方 [data-theme="light"] 中覆盖这些运行时变量。 */
   --color-vsc-canvas: #131518;
   --color-vsc-titlebar: #15171b;
   --color-vsc-activity: #15171b;
@@ -41,6 +42,7 @@
   --color-vsc-tabs: #1a1d22;
   --color-vsc-editor: #1e2226;
   --color-vsc-panel: #1d2024;
+  --color-vsc-inset: #17191d;
   --color-vsc-elevated: #272b31;
   --color-vsc-input: #2b3037;
   --color-vsc-hover: #2d3239;
@@ -49,6 +51,7 @@
   --color-vsc-selection-strong: #414a55;
 
   --color-vsc-border: #2a3037;
+  --color-vsc-border-subtle: rgba(255, 255, 255, 0.07);
   --color-vsc-border-strong: #39414b;
   --color-vsc-border-menu: #49525d;
 
@@ -57,18 +60,37 @@
   --color-vsc-fg-muted: #99a2ad;
   --color-vsc-fg-dim: #7f8995;
   --color-vsc-gutter: #6e7681;
+  --color-vsc-fg-on-accent: #ffffff;
+  --color-vsc-fg-on-danger: #ffffff;
+  --color-vsc-fg-on-selection: #f4f7f4;
+  --color-vsc-fg-on-status: #17191d;
 
   --color-vsc-accent: #3f8f68;
   --color-vsc-accent-hover: #357a59;
   --color-vsc-accent-soft: #243d31;
+  --color-vsc-accent-soft-hover: #2a4939;
   --color-vsc-accent-fg: #93d2ae;
   --color-vsc-link: #8ac8a6;
+  --color-vsc-focus: #7db696;
 
   --color-vsc-git-added: #73c991;
   --color-vsc-git-modified: #e2c08d;
   --color-vsc-git-deleted: #c74e39;
   --color-vsc-git-conflict: #e46767;
   --color-vsc-danger: #f14c4c;
+  --color-vsc-danger-hover: #e45b43;
+  --color-vsc-danger-solid: #c74e39;
+  --color-vsc-danger-solid-hover: #a64b3c;
+  --color-vsc-danger-soft: #3a1d1d;
+  --color-vsc-danger-fg: #f48771;
+  --color-vsc-warning: #e2c08d;
+  --color-vsc-warning-soft: #2a2217;
+  --color-vsc-warning-border: #6b5630;
+  --color-vsc-info: #8ab4e8;
+  --color-vsc-info-soft: #1c2a30;
+  --color-vsc-success-soft: #1c2a23;
+  --color-vsc-success-fg: #73c991;
+  --color-vsc-warning-fg: #e2c08d;
 
   --color-vsc-diff-add: rgba(155, 185, 85, 0.16);
   --color-vsc-diff-add-word: rgba(155, 185, 85, 0.34);
@@ -76,6 +98,57 @@
   --color-vsc-diff-del: rgba(255, 0, 0, 0.16);
   --color-vsc-diff-del-word: rgba(255, 0, 0, 0.34);
   --color-vsc-diff-del-gutter: rgba(255, 0, 0, 0.12);
+  --color-vsc-diff-mod: #293844;
+  --color-vsc-diff-mod-word: #36566f;
+  --color-vsc-diff-mod-border: #50708d;
+  --color-vsc-diff-conflict: #45302e;
+  --color-vsc-diff-conflict-word: #70413b;
+  --color-vsc-diff-conflict-border: #a26359;
+
+  --color-vsc-backdrop: rgba(0, 0, 0, 0.55);
+  --color-vsc-backdrop-strong: rgba(0, 0, 0, 0.65);
+  --color-vsc-scrollbar: rgba(154, 163, 174, 0.32);
+  --color-vsc-scrollbar-hover: rgba(180, 190, 202, 0.55);
+  --color-vsc-hatch: rgba(204, 204, 204, 0.11);
+  --color-vsc-code-inline: #ce9178;
+  --color-vsc-find-bg: #613214;
+  --color-vsc-find-fg: #f8c555;
+  --color-vsc-find-active-bg: #9e6a03;
+  --color-vsc-find-active-fg: #ffffff;
+  --color-vsc-code-find-bg: rgba(58, 66, 76, 0.7);
+  --color-vsc-code-find-active-bg: #414a55;
+
+  --color-vsc-chart-1: #8ac8a6;
+  --color-vsc-chart-2: #e2c08d;
+  --color-vsc-chart-3: #73c991;
+  --color-vsc-chart-4: #c586c0;
+  --color-vsc-chart-5: #4ec9b0;
+  --color-vsc-chart-6: #ce9178;
+  --color-vsc-chart-7: #e46787;
+
+  --color-vsc-lang-typescript: #3178c6;
+  --color-vsc-lang-vue: #42b883;
+  --color-vsc-lang-javascript: #f7df1e;
+  --color-vsc-lang-rust: #dea584;
+  --color-vsc-lang-python: #3572a5;
+  --color-vsc-lang-image: #c586c0;
+
+  --color-vsc-ansi-black: #666666;
+  --color-vsc-ansi-red: #f14c4c;
+  --color-vsc-ansi-green: #73c991;
+  --color-vsc-ansi-yellow: #e2c08d;
+  --color-vsc-ansi-blue: #3794ff;
+  --color-vsc-ansi-magenta: #c586c0;
+  --color-vsc-ansi-cyan: #4ec9b0;
+  --color-vsc-ansi-white: #cccccc;
+  --color-vsc-ansi-bright-black: #868686;
+  --color-vsc-ansi-bright-red: #f48771;
+  --color-vsc-ansi-bright-green: #89d185;
+  --color-vsc-ansi-bright-yellow: #cca700;
+  --color-vsc-ansi-bright-blue: #75beff;
+  --color-vsc-ansi-bright-magenta: #d670d6;
+  --color-vsc-ansi-bright-cyan: #29b8db;
+  --color-vsc-ansi-bright-white: #ffffff;
 
   --font-sans: "Segoe UI", "Microsoft YaHei UI", system-ui, -apple-system, sans-serif;
   --font-mono: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
@@ -93,20 +166,173 @@
   --radius-2xl: 16px;
 }
 
+/* Elevation 单独作为运行时变量：Tailwind 会把 --shadow-* 主题 token 内联进工具类，
+   那样亮色覆盖不会生效；这里用自定义工具类直接引用变量，保证阴影随主题切换。 */
+:root {
+  --elevation-vsc-menu: 0 12px 32px rgba(0, 0, 0, 0.5);
+  --elevation-vsc-dialog: 0 24px 64px rgba(0, 0, 0, 0.55);
+  --elevation-vsc-tooltip: 0 2px 8px rgba(0, 0, 0, 0.5);
+  --elevation-vsc-floating: 0 6px 20px rgba(0, 0, 0, 0.45);
+  --elevation-vsc-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+@utility shadow-vsc-menu {
+  box-shadow: var(--elevation-vsc-menu);
+}
+@utility shadow-vsc-dialog {
+  box-shadow: var(--elevation-vsc-dialog);
+}
+@utility shadow-vsc-tooltip {
+  box-shadow: var(--elevation-vsc-tooltip);
+}
+@utility shadow-vsc-floating {
+  box-shadow: var(--elevation-vsc-floating);
+}
+@utility shadow-vsc-highlight {
+  box-shadow: var(--elevation-vsc-highlight);
+}
+
+/* 暖纸柔光：燕麦纸底 + 暖墨色正文 + 低饱和鼠尾草绿。
+   整块亮色色板不使用纯白/纯黑，也不靠纯白/纯黑半透明叠加表达层级。 */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --color-vsc-canvas: #e9e1d2;
+  --color-vsc-titlebar: #f4eee3;
+  --color-vsc-activity: #efe8dc;
+  --color-vsc-sidebar: #f4eee3;
+  --color-vsc-statusbar: #ece5d8;
+  --color-vsc-tabs: #efe8dc;
+  --color-vsc-editor: #faf5ec;
+  --color-vsc-panel: #f4eee3;
+  --color-vsc-inset: #ede5d7;
+  --color-vsc-elevated: #fcf8f1;
+  --color-vsc-input: #fdf9f2;
+  --color-vsc-hover: #ece4d6;
+  --color-vsc-active-inactive: #e5dccb;
+  --color-vsc-selection: #e1d9c8;
+  --color-vsc-selection-strong: #d6ccb8;
+
+  --color-vsc-border: #d9cebb;
+  --color-vsc-border-subtle: #e8dfd0;
+  --color-vsc-border-strong: #c5b8a3;
+  --color-vsc-border-menu: #ad9e87;
+
+  --color-vsc-fg: #39322a;
+  --color-vsc-fg-bright: #241f19;
+  --color-vsc-fg-muted: #665c50;
+  --color-vsc-fg-dim: #6d6153;
+  --color-vsc-gutter: #766a5a;
+  --color-vsc-fg-on-accent: #fffaf0;
+  --color-vsc-fg-on-danger: #fff8ee;
+  --color-vsc-fg-on-selection: #241f19;
+  --color-vsc-fg-on-status: #fffaf0;
+
+  --color-vsc-accent: #3f7353;
+  --color-vsc-accent-hover: #326046;
+  --color-vsc-accent-soft: #dfe8d8;
+  --color-vsc-accent-soft-hover: #d2e0cb;
+  --color-vsc-accent-fg: #2b5b3d;
+  --color-vsc-link: #356449;
+  --color-vsc-focus: #3f7353;
+
+  --color-vsc-git-added: #3f784d;
+  --color-vsc-git-modified: #8a6321;
+  --color-vsc-git-deleted: #a54d3d;
+  --color-vsc-git-conflict: #a43b30;
+  --color-vsc-danger: #a63f32;
+  --color-vsc-danger-hover: #8c3328;
+  --color-vsc-danger-solid: #9e3b31;
+  --color-vsc-danger-solid-hover: #843227;
+  --color-vsc-danger-soft: #f3ded6;
+  --color-vsc-danger-fg: #862d23;
+  --color-vsc-warning: #8a6321;
+  --color-vsc-warning-soft: #f0e6cb;
+  --color-vsc-warning-border: #c2a06a;
+  --color-vsc-info: #3f6370;
+  --color-vsc-info-soft: #e1eaeb;
+  --color-vsc-success-soft: #e1ecdc;
+  --color-vsc-success-fg: #356b43;
+  --color-vsc-warning-fg: #7a5518;
+
+  --color-vsc-diff-add: #e0ecda;
+  --color-vsc-diff-add-word: #c6dcbd;
+  --color-vsc-diff-add-gutter: #d7e7d0;
+  --color-vsc-diff-del: #f3e0d8;
+  --color-vsc-diff-del-word: #e7c6ba;
+  --color-vsc-diff-del-gutter: #f8eae5;
+  --color-vsc-diff-mod: #e1e9e8;
+  --color-vsc-diff-mod-word: #c4d9d8;
+  --color-vsc-diff-mod-border: #5d7e83;
+  --color-vsc-diff-conflict: #f1ddd3;
+  --color-vsc-diff-conflict-word: #e5c0b3;
+  --color-vsc-diff-conflict-border: #a95a4d;
+
+  --color-vsc-backdrop: rgba(48, 38, 25, 0.34);
+  --color-vsc-backdrop-strong: rgba(48, 38, 25, 0.42);
+  --color-vsc-scrollbar: rgba(105, 90, 68, 0.28);
+  --color-vsc-scrollbar-hover: rgba(105, 90, 68, 0.48);
+  --color-vsc-hatch: rgba(57, 50, 42, 0.12);
+  --color-vsc-code-inline: #8f4a32;
+  --color-vsc-find-bg: #f3e2b3;
+  --color-vsc-find-fg: #6b4a00;
+  --color-vsc-find-active-bg: #e7c879;
+  --color-vsc-find-active-fg: #241f19;
+  --color-vsc-code-find-bg: #f3e2b3;
+  --color-vsc-code-find-active-bg: #f2dfa8;
+
+  --color-vsc-chart-1: #3f7353;
+  --color-vsc-chart-2: #8a6321;
+  --color-vsc-chart-3: #3f6685;
+  --color-vsc-chart-4: #7f547e;
+  --color-vsc-chart-5: #356f75;
+  --color-vsc-chart-6: #a6523f;
+  --color-vsc-chart-7: #626a32;
+
+  --color-vsc-lang-typescript: #28649c;
+  --color-vsc-lang-vue: #2f7d59;
+  --color-vsc-lang-javascript: #856800;
+  --color-vsc-lang-rust: #8a5534;
+  --color-vsc-lang-python: #2d638e;
+  --color-vsc-lang-image: #7f547e;
+
+  --color-vsc-ansi-black: #4a4037;
+  --color-vsc-ansi-red: #a84335;
+  --color-vsc-ansi-green: #3f764b;
+  --color-vsc-ansi-yellow: #876122;
+  --color-vsc-ansi-blue: #3f5f86;
+  --color-vsc-ansi-magenta: #7f547e;
+  --color-vsc-ansi-cyan: #356f75;
+  --color-vsc-ansi-white: #766a5a;
+  --color-vsc-ansi-bright-black: #6a5d4e;
+  --color-vsc-ansi-bright-red: #b64b3b;
+  --color-vsc-ansi-bright-green: #4a8457;
+  --color-vsc-ansi-bright-yellow: #97702c;
+  --color-vsc-ansi-bright-blue: #4b6f9b;
+  --color-vsc-ansi-bright-magenta: #90628f;
+  --color-vsc-ansi-bright-cyan: #3f7e84;
+  --color-vsc-ansi-bright-white: #4a4037;
+
+  --elevation-vsc-menu: 0 12px 32px rgba(72, 56, 36, 0.16);
+  --elevation-vsc-dialog: 0 24px 64px rgba(72, 56, 36, 0.2);
+  --elevation-vsc-tooltip: 0 2px 8px rgba(72, 56, 36, 0.14);
+  --elevation-vsc-floating: 0 6px 20px rgba(72, 56, 36, 0.12);
+  --elevation-vsc-highlight: inset 0 1px 0 rgba(255, 250, 240, 0.5);
+}
+
 @utility bg-diff-hatch {
-  background-color: #1e2226;
+  background-color: var(--color-vsc-editor);
   background-image: repeating-linear-gradient(
     -45deg,
-    rgba(204, 204, 204, 0.11) 0,
-    rgba(204, 204, 204, 0.11) 1px,
+    var(--color-vsc-hatch) 0,
+    var(--color-vsc-hatch) 1px,
     transparent 1px,
     transparent 6px
   );
 }
 
 @utility bg-checkerboard {
-  background-color: #1e2226;
-  background-image: repeating-conic-gradient(#17191d 0% 25%, #272b31 0% 50%);
+  background-color: var(--color-vsc-editor);
+  background-image: repeating-conic-gradient(var(--color-vsc-inset) 0% 25%, var(--color-vsc-elevated) 0% 50%);
   background-size: 20px 20px;
 }
 
@@ -118,23 +344,28 @@
 }
 
 @layer base {
+  html {
+    color-scheme: dark;
+  }
+  html[data-theme="light"] {
+    color-scheme: light;
+  }
   html,
   body,
   #root {
     height: 100%;
     margin: 0;
-    background-color: #131518;
-    color: #d4d9df;
+    background-color: var(--color-vsc-canvas);
+    color: var(--color-vsc-fg);
     font-family: var(--font-sans);
     font-size: 13px;
-    color-scheme: dark;
     overflow: hidden;
     -webkit-font-smoothing: antialiased;
   }
 
   ::selection {
-    background-color: #2f5742;
-    color: #f4f7f4;
+    background-color: var(--color-vsc-accent-soft);
+    color: var(--color-vsc-fg-on-selection);
   }
 
   /* 圆润的细滚动条 */
@@ -146,13 +377,13 @@
     background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    background: rgba(154, 163, 174, 0.32);
+    background: var(--color-vsc-scrollbar);
     border: 3px solid transparent;
     border-radius: 999px;
     background-clip: content-box;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: rgba(180, 190, 202, 0.55);
+    background: var(--color-vsc-scrollbar-hover);
     border: 3px solid transparent;
     border-radius: 999px;
     background-clip: content-box;
@@ -162,12 +393,20 @@
   }
 }
 
+/* 语法 token 的双主题选色：Shiki 输出两套颜色到内联变量，由根主题切换。 */
+.shiki-token {
+  color: var(--shiki-light);
+}
+:root[data-theme="dark"] .shiki-token {
+  color: var(--shiki-dark);
+}
+
 /* Markdown rendered HTML (via marked dangerouslySetInnerHTML) */
 @layer components {
   .markdown-body {
     max-width: none;
     margin: 0;
-    color: #d4d9df;
+    color: var(--color-vsc-fg);
     font-family: var(--font-sans);
     font-size: 14px;
     line-height: 1.65;
@@ -179,7 +418,7 @@
   .markdown-body h4,
   .markdown-body h5,
   .markdown-body h6 {
-    color: #ffffff;
+    color: var(--color-vsc-fg-bright);
     font-weight: 600;
     margin-top: 24px;
     margin-bottom: 12px;
@@ -188,12 +427,12 @@
   .markdown-body h1 {
     font-size: 1.85em;
     padding-bottom: 8px;
-    border-bottom: 1px solid #2a3037;
+    border-bottom: 1px solid var(--color-vsc-border);
   }
   .markdown-body h2 {
     font-size: 1.45em;
     padding-bottom: 6px;
-    border-bottom: 1px solid #2a3037;
+    border-bottom: 1px solid var(--color-vsc-border);
   }
   .markdown-body h3 {
     font-size: 1.25em;
@@ -205,9 +444,9 @@
   .markdown-body blockquote {
     margin: 14px 0;
     padding: 4px 16px;
-    color: #99a2ad;
-    border-left: 3px solid #3f8f68;
-    background: rgba(63, 143, 104, 0.08);
+    color: var(--color-vsc-fg-muted);
+    border-left: 3px solid var(--color-vsc-accent);
+    background: var(--color-vsc-accent-soft);
     border-radius: 0 12px 12px 0;
   }
   .markdown-body table {
@@ -218,29 +457,29 @@
   }
   .markdown-body table th,
   .markdown-body table td {
-    border: 1px solid #2a3037;
+    border: 1px solid var(--color-vsc-border);
     padding: 8px 12px;
     text-align: left;
   }
   .markdown-body table th {
-    background: #272b31;
+    background: var(--color-vsc-elevated);
     font-weight: 600;
-    color: #ffffff;
+    color: var(--color-vsc-fg-bright);
   }
   .markdown-body table tr:nth-child(even) {
-    background: rgba(255, 255, 255, 0.02);
+    background: color-mix(in srgb, var(--color-vsc-fg-bright) 2%, transparent);
   }
   .markdown-body code {
     font-family: var(--font-mono);
     font-size: 12px;
-    background: rgba(255, 255, 255, 0.08);
+    background: color-mix(in srgb, var(--color-vsc-fg-bright) 8%, transparent);
     padding: 2px 5px;
     border-radius: 6px;
-    color: #ce9178;
+    color: var(--color-vsc-code-inline);
   }
   .markdown-body pre {
-    background: #15171b;
-    border: 1px solid #2a3037;
+    background: var(--color-vsc-inset);
+    border: 1px solid var(--color-vsc-border);
     border-radius: 12px;
     padding: 14px;
     overflow-x: auto;
@@ -252,7 +491,7 @@
     border: none;
     font-size: 13px;
     line-height: 1.5;
-    color: #d4d9df;
+    color: var(--color-vsc-fg);
   }
   .markdown-body ul,
   .markdown-body ol {
@@ -263,7 +502,7 @@
     margin: 4px 0;
   }
   .markdown-body a {
-    color: #8ac8a6;
+    color: var(--color-vsc-link);
     text-decoration: none;
   }
   .markdown-body a:hover {
@@ -271,7 +510,7 @@
   }
   .markdown-body hr {
     border: none;
-    border-top: 1px solid #2a3037;
+    border-top: 1px solid var(--color-vsc-border);
     margin: 24px 0;
   }
   .markdown-body img {
@@ -280,3 +519,25 @@
     border-radius: 12px;
   }
 }
+
+/* 系统设置 → 外观：两枚色块即可预览对应主题的底色与强调色。 */
+.theme-preview {
+  display: inline-flex;
+  width: 44px;
+  height: 28px;
+  flex-shrink: 0;
+  overflow: hidden;
+  border: 1px solid var(--color-vsc-border);
+  border-radius: 7px;
+}
+.theme-preview i,
+.theme-preview b {
+  display: block;
+  flex: 1;
+}
+.theme-preview-dark i { background: #1e2226; }
+.theme-preview-dark b { background: #73c991; }
+.theme-preview-light i { background: #faf5ec; }
+.theme-preview-light b { background: #3f7353; }
+.theme-preview-system i { background: linear-gradient(135deg, #faf5ec 0 50%, #1e2226 50%); }
+.theme-preview-system b { background: linear-gradient(135deg, #3f7353 0 50%, #73c991 50%); }

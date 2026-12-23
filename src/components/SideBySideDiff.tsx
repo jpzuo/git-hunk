@@ -30,6 +30,8 @@ export interface SideBySideDiffProps {
   hasPrevFile?: boolean;
   hasNextFile?: boolean;
   onOpenFile?: () => void;
+  onOpenImport?: (path: string) => void;
+  onShowToast?: (kind: "info" | "error", text: string) => void;
   onCopyPath?: () => void;
 }
 

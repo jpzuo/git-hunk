@@ -1,4 +1,4 @@
-/** 轻量级零依赖 ANSI SGR 终端配色与链接切分器（对齐 VS Code Dark Modern 终端色板）。 */
+/** 轻量级零依赖 ANSI SGR 终端配色与链接切分器（标准 16 色引用随主题切换的语义 token）。 */
 
 export interface AnsiStyle {
   fg?: string;
@@ -13,23 +13,24 @@ export interface AnsiSegment {
   url?: string;
 }
 
+/** 30-37 / 90-97 映射到 --color-vsc-ansi-*，由 CSS 跟随当前主题解析。 */
 const STANDARD_COLORS: Record<number, string> = {
-  30: "#666666",
-  31: "#f14c4c",
-  32: "#73c991",
-  33: "#e2c08d",
-  34: "#3794ff",
-  35: "#c586c0",
-  36: "#4ec9b0",
-  37: "#cccccc",
-  90: "#868686",
-  91: "#f48771",
-  92: "#89d185",
-  93: "#cca700",
-  94: "#75beff",
-  95: "#d670d6",
-  96: "#29b8db",
-  97: "#ffffff",
+  30: "var(--color-vsc-ansi-black)",
+  31: "var(--color-vsc-ansi-red)",
+  32: "var(--color-vsc-ansi-green)",
+  33: "var(--color-vsc-ansi-yellow)",
+  34: "var(--color-vsc-ansi-blue)",
+  35: "var(--color-vsc-ansi-magenta)",
+  36: "var(--color-vsc-ansi-cyan)",
+  37: "var(--color-vsc-ansi-white)",
+  90: "var(--color-vsc-ansi-bright-black)",
+  91: "var(--color-vsc-ansi-bright-red)",
+  92: "var(--color-vsc-ansi-bright-green)",
+  93: "var(--color-vsc-ansi-bright-yellow)",
+  94: "var(--color-vsc-ansi-bright-blue)",
+  95: "var(--color-vsc-ansi-bright-magenta)",
+  96: "var(--color-vsc-ansi-bright-cyan)",
+  97: "var(--color-vsc-ansi-bright-white)",
 };
 
 const ANSI_SGR_OR_CONTROL_RE =

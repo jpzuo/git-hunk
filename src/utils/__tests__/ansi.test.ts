@@ -15,4 +15,16 @@ describe("parseAnsiLine", () => {
     const urlSeg = segs.find((s) => s.url);
     expect(urlSeg?.url).toBe("https://example.com/docs?a=1");
   });
+
+  it("maps standard and bright SGR colors to theme-aware CSS variables", () => {
+    const segs = parseAnsiLine("\x1b[31mred\x1b[39m \x1b[96mcyan\x1b[0m");
+    expect(segs[0].style.fg).toBe("var(--color-vsc-ansi-red)");
+    expect(segs[1].style.fg).toBeUndefined();
+    expect(segs[2].style.fg).toBe("var(--color-vsc-ansi-bright-cyan)");
+  });
+
+  it("keeps explicit 24-bit RGB colors literal", () => {
+    const segs = parseAnsiLine("\x1b[38;2;1;2;3mtruecolor\x1b[0m");
+    expect(segs[0].style.fg).toBe("rgb(1, 2, 3)");
+  });
 });

@@ -46,12 +46,12 @@ export function StashSaveForm({
   const form = (
     <form className={embedded ? "px-3 pb-2 pt-1" : "px-2.5 pb-2.5"} onSubmit={handleSave}>
       <fieldset disabled={saving || disabled} className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0 disabled:opacity-60">
-        {embedded && <div className="text-[11.5px] text-[#b4bcc7]">当前分支：{hasChanges ? "有未提交变更" : "没有可储藏的更改"} · 说明可留空直接保存</div>}
+        {embedded && <div className="text-[11.5px] text-vsc-fg-muted">当前分支：{hasChanges ? "有未提交变更" : "没有可储藏的更改"} · 说明可留空直接保存</div>}
         <input
           type="text"
           aria-label="储藏说明"
           autoFocus={autoFocus}
-          className="w-full rounded-lg border border-transparent bg-[#2b3037] px-2.5 py-1.5 text-[12px] text-[#d4d9df] outline-none transition-colors placeholder-[#7f8995] focus:border-[#3f8f68]"
+          className="w-full rounded-lg border border-transparent bg-vsc-input px-2.5 py-1.5 text-[12px] text-vsc-fg outline-none transition-colors placeholder-vsc-fg-dim focus:border-vsc-accent"
           placeholder="储藏说明（可选）"
           value={message}
           onChange={event => setMessage(event.target.value)}
@@ -60,20 +60,20 @@ export function StashSaveForm({
             if (event.key === "Enter") { event.preventDefault(); void event.currentTarget.form?.requestSubmit(); }
           }}
         />
-        <label className="inline-flex items-center gap-1.5 text-[11.5px] text-[#d4d9df]" title="包含新添加但尚未 git add 的文件">
-          <input type="checkbox" checked={includeUntracked} onChange={event => setIncludeUntracked(event.target.checked)} className="accent-[#3f8f68]" />
+        <label className="inline-flex items-center gap-1.5 text-[11.5px] text-vsc-fg" title="包含新添加但尚未 git add 的文件">
+          <input type="checkbox" checked={includeUntracked} onChange={event => setIncludeUntracked(event.target.checked)} className="accent-vsc-accent" />
           <span>包含未跟踪文件 (-u)</span>
         </label>
-        <label className="inline-flex items-center gap-1.5 text-[11.5px] text-[#d4d9df]" title="储藏修改，同时保留暂存区的已暂存状态">
-          <input type="checkbox" checked={keepIndex} onChange={event => setKeepIndex(event.target.checked)} className="accent-[#3f8f68]" />
+        <label className="inline-flex items-center gap-1.5 text-[11.5px] text-vsc-fg" title="储藏修改，同时保留暂存区的已暂存状态">
+          <input type="checkbox" checked={keepIndex} onChange={event => setKeepIndex(event.target.checked)} className="accent-vsc-accent" />
           <span>保留暂存区 (--keep-index)</span>
         </label>
-        {error && <div role="alert" className="text-[11.5px] text-[#f48771] whitespace-pre-wrap">{error}</div>}
+        {error && <div role="alert" className="text-[11.5px] text-vsc-danger-fg whitespace-pre-wrap">{error}</div>}
         <button
           type="submit"
           disabled={!hasChanges}
           title={hasChanges ? "保存当前修改到 Stash" : "工作区无变更可储藏"}
-          className="inline-flex h-[30px] w-full items-center justify-center gap-1.5 rounded-lg bg-[#3f8f68] text-[12px] font-medium text-white transition-colors hover:bg-[#357a59] disabled:cursor-default disabled:opacity-45"
+          className="inline-flex h-[30px] w-full items-center justify-center gap-1.5 rounded-lg bg-vsc-accent text-[12px] font-medium text-vsc-fg-on-accent transition-colors hover:bg-vsc-accent-hover disabled:cursor-default disabled:opacity-45"
         >
           <Archive size={13} />
           <span role="status">{saving ? "正在储藏…" : "储藏当前工作区变更"}</span>
@@ -88,7 +88,7 @@ export function StashSaveForm({
     <section className="shrink-0 px-1.5 pb-1.5">
       <button
         type="button"
-        className="flex h-[28px] w-full items-center gap-1.5 rounded-lg px-2 text-left text-[11px] font-semibold text-[#d4d9df] transition-colors hover:bg-[#2d3239] disabled:opacity-60"
+        className="flex h-[28px] w-full items-center gap-1.5 rounded-lg px-2 text-left text-[11px] font-semibold text-vsc-fg transition-colors hover:bg-vsc-hover disabled:opacity-60"
         aria-expanded={open}
         disabled={saving}
         onClick={() => setOpen(value => !value)}

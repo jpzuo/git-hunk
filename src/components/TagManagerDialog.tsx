@@ -12,10 +12,10 @@ export function TagManagerDialog({ onClose, ...props }: Props) {
   }, []);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 pt-[48px]"
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-vsc-backdrop pt-[48px]"
       onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
       <div ref={dialog} role="dialog" aria-modal="true" aria-label="标签管理"
-        className="flex h-[520px] max-h-[calc(100vh-80px)] w-[620px] max-w-[92vw] flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#272b31] text-[#d4d9df] shadow-[0_24px_64px_rgba(0,0,0,0.5)]"
+        className="flex h-[520px] max-h-[calc(100vh-80px)] w-[620px] max-w-[92vw] flex-col overflow-hidden rounded-2xl border border-vsc-fg-bright/10 bg-vsc-elevated text-vsc-fg shadow-vsc-dialog"
         onKeyDown={event => {
           if (event.nativeEvent.isComposing || event.keyCode === 229) return;
           if (event.key === "Escape") {

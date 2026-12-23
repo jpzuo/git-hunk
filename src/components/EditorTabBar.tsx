@@ -34,37 +34,37 @@ interface Props {
 }
 
 const STATUS_COLOR_MAP: Partial<Record<FileStatus, string>> = {
-  added: "text-[#73c991]",
-  untracked: "text-[#73c991]",
-  modified: "text-[#e2c08d]",
-  deleted: "text-[#c74e39]",
-  renamed: "text-[#73c991]",
-  conflicted: "text-[#e46767]",
-  type_change: "text-[#e2c08d]",
+  added: "text-vsc-git-added",
+  untracked: "text-vsc-git-added",
+  modified: "text-vsc-git-modified",
+  deleted: "text-vsc-git-deleted",
+  renamed: "text-vsc-git-added",
+  conflicted: "text-vsc-git-conflict",
+  type_change: "text-vsc-git-modified",
 };
 
 function renderTabIcon(tab: EditorTab) {
-  if (tab.kind === "conflict-workspace") return <GitMerge size={13} className="text-[#e2c08d]" />;
+  if (tab.kind === "conflict-workspace") return <GitMerge size={13} className="text-vsc-git-modified" />;
   const ext = tab.path.split(".").pop()?.toLowerCase() ?? "";
-  if (ext === "vue") return <span className="font-mono text-[11px] font-extrabold leading-none text-[#42b883]">V</span>;
-  if (ext === "ts" || ext === "tsx") return <span className="font-mono text-[10px] font-extrabold leading-none text-[#3178c6]">TS</span>;
-  if (ext === "js" || ext === "jsx" || ext === "mjs" || ext === "cjs") return <span className="font-mono text-[10px] font-extrabold leading-none text-[#f7df1e]">JS</span>;
-  if (ext === "rs") return <span className="font-mono text-[10px] font-extrabold leading-none text-[#dea584]">RS</span>;
-  if (ext === "py") return <span className="font-mono text-[10px] font-extrabold leading-none text-[#3572a5]">PY</span>;
+  if (ext === "vue") return <span className="font-mono text-[11px] font-extrabold leading-none text-vsc-lang-vue">V</span>;
+  if (ext === "ts" || ext === "tsx") return <span className="font-mono text-[10px] font-extrabold leading-none text-vsc-lang-typescript">TS</span>;
+  if (ext === "js" || ext === "jsx" || ext === "mjs" || ext === "cjs") return <span className="font-mono text-[10px] font-extrabold leading-none text-vsc-lang-javascript">JS</span>;
+  if (ext === "rs") return <span className="font-mono text-[10px] font-extrabold leading-none text-vsc-lang-rust">RS</span>;
+  if (ext === "py") return <span className="font-mono text-[10px] font-extrabold leading-none text-vsc-lang-python">PY</span>;
 
   if (tab.kind !== "preview" && tab.kind !== "commit-preview") {
-    return <FileDiff size={13} className="text-[#8ac8a6]" />;
+    return <FileDiff size={13} className="text-vsc-accent-fg" />;
   }
   if (ext === "md" || ext === "markdown") {
-    return <FileText size={13} className="text-[#8ac8a6]" />;
+    return <FileText size={13} className="text-vsc-accent-fg" />;
   }
   if (["png", "jpg", "jpeg", "svg", "webp", "gif", "ico"].includes(ext)) {
-    return <ImageIcon size={13} className="text-[#c586c0]" />;
+    return <ImageIcon size={13} className="text-vsc-lang-image" />;
   }
   if (["json", "jsonc", "yaml", "yml", "toml", "xml", "css", "scss", "html"].includes(ext)) {
-    return <FileCode size={13} className="text-[#e2c08d]" />;
+    return <FileCode size={13} className="text-vsc-git-modified" />;
   }
-  return <File size={13} className="text-[#99a2ad]" />;
+  return <File size={13} className="text-vsc-fg-muted" />;
 }
 
 export const EditorTabBar = React.memo(function EditorTabBar({
@@ -130,7 +130,7 @@ export const EditorTabBar = React.memo(function EditorTabBar({
   }
 
   return (
-    <div className="flex items-stretch h-[40px] gap-1 bg-[#1a1d22] px-2 py-1.5 border-b border-[#242a31] shrink-0 select-none">
+    <div className="flex items-stretch h-[40px] gap-1 bg-vsc-sidebar px-2 py-1.5 border-b border-vsc-hover shrink-0 select-none">
       <div
         ref={containerRef}
         className="flex items-stretch overflow-x-auto overflow-y-hidden flex-1 scrollbar-none"
@@ -138,7 +138,7 @@ export const EditorTabBar = React.memo(function EditorTabBar({
       >
         {tabs.map((tab, idx) => {
           const isActive = tab.id === activeTabId;
-          const statusColor = tab.statusKind ? (STATUS_COLOR_MAP[tab.statusKind] ?? "text-[#d4d9df]") : "text-[#d4d9df]";
+          const statusColor = tab.statusKind ? (STATUS_COLOR_MAP[tab.statusKind] ?? "text-vsc-fg") : "text-vsc-fg";
 
           return (
             <div
@@ -146,8 +146,8 @@ export const EditorTabBar = React.memo(function EditorTabBar({
               data-tab-id={tab.id}
               className={`group inline-flex items-center h-full pl-3 pr-2 text-[12px] rounded-[10px] cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
                 isActive
-                  ? "bg-[#303840] text-white font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
-                  : "bg-transparent text-[#99a2ad] hover:bg-[#242a31] hover:text-[#d4d9df]"
+                  ? "bg-vsc-active-inactive text-vsc-fg-bright font-medium shadow-vsc-highlight"
+                  : "bg-transparent text-vsc-fg-muted hover:bg-vsc-hover hover:text-vsc-fg"
               }`}
               onClick={() => onSelectTab(tab.id)}
               onAuxClick={(e) => {
@@ -187,7 +187,7 @@ export const EditorTabBar = React.memo(function EditorTabBar({
               {tab.subtitle && (
                 <span
                   className={`ml-1.5 text-[11px] font-normal whitespace-nowrap ${
-                    isActive ? "text-[#99a2ad]" : "text-[#7a7a7a]"
+                    isActive ? "text-vsc-fg-muted" : "text-vsc-gutter"
                   }`}
                   title={tab.subtitle}
                 >
@@ -204,11 +204,11 @@ export const EditorTabBar = React.memo(function EditorTabBar({
                 </span>
               )}
 
-              {tab.isDirty && <span className="ml-2 h-2 w-2 shrink-0 rounded-full bg-[#d4d9df]" title="未保存修改" aria-label="未保存修改"/>}
+              {tab.isDirty && <span className="ml-2 h-2 w-2 shrink-0 rounded-full bg-vsc-fg-bright" title="未保存修改" aria-label="未保存修改"/>}
               {tab.isReadOnly && (
                 <span
                   className={`inline-flex items-center ml-1.5 shrink-0 ${
-                    isActive ? "text-[#99a2ad]" : "text-[#7a7a7a]"
+                    isActive ? "text-vsc-fg-muted" : "text-vsc-gutter"
                   }`}
                   title="只读"
                 >
@@ -218,7 +218,7 @@ export const EditorTabBar = React.memo(function EditorTabBar({
 
               <button
                 type="button"
-                className={`inline-flex items-center justify-center w-[18px] h-[18px] ml-2 border-none bg-transparent text-current rounded-lg p-0 cursor-pointer transition-opacity shrink-0 hover:bg-white/15 ${
+                className={`inline-flex items-center justify-center w-[18px] h-[18px] ml-2 border-none bg-transparent text-current rounded-lg p-0 cursor-pointer transition-opacity shrink-0 hover:bg-vsc-fg-bright/15 ${
                   isActive ? "opacity-75 hover:opacity-100" : "opacity-0 group-hover:opacity-75 hover:!opacity-100"
                 }`}
                 title="关闭 (Ctrl+W)"
@@ -257,7 +257,7 @@ export const EditorTabBar = React.memo(function EditorTabBar({
       {contextMenu && (
         <div
           ref={contextMenuRef}
-          className="fixed z-50 min-w-[180px] bg-[#272b31] border border-[#39414b] rounded-xl py-1.5 shadow-[0_16px_40px_rgba(0,0,0,0.55)] text-[12px] text-[#d4d9df]"
+          className="fixed z-50 min-w-[180px] bg-vsc-elevated border border-vsc-border-strong rounded-xl py-1.5 shadow-vsc-menu text-[12px] text-vsc-fg"
           style={{
             left: Math.min(contextMenu.x, window.innerWidth - 200),
             top: Math.min(contextMenu.y, window.innerHeight - 220),
@@ -265,7 +265,7 @@ export const EditorTabBar = React.memo(function EditorTabBar({
         >
           <button
             type="button"
-            className="flex items-center gap-2 w-full text-left rounded-lg px-3 py-1.5 bg-transparent border-none text-inherit cursor-pointer hover:bg-[#38414b] hover:text-white"
+            className="flex items-center gap-2 w-full text-left rounded-lg px-3 py-1.5 bg-transparent border-none text-inherit cursor-pointer hover:bg-vsc-active-inactive hover:text-vsc-fg-bright"
             onClick={() => {
               onCloseTab(contextMenu.tab.id);
               setContextMenu(null);
@@ -276,7 +276,7 @@ export const EditorTabBar = React.memo(function EditorTabBar({
           </button>
           <button
             type="button"
-            className="flex items-center gap-2 w-full text-left rounded-lg px-3 py-1.5 bg-transparent border-none text-inherit cursor-pointer hover:bg-[#38414b] hover:text-white"
+            className="flex items-center gap-2 w-full text-left rounded-lg px-3 py-1.5 bg-transparent border-none text-inherit cursor-pointer hover:bg-vsc-active-inactive hover:text-vsc-fg-bright"
             onClick={() => {
               onCloseOtherTabs?.(contextMenu.tab.id);
               setContextMenu(null);
@@ -287,7 +287,7 @@ export const EditorTabBar = React.memo(function EditorTabBar({
           {contextMenu.index < tabs.length - 1 && (
             <button
               type="button"
-              className="flex items-center gap-2 w-full text-left rounded-lg px-3 py-1.5 bg-transparent border-none text-inherit cursor-pointer hover:bg-[#38414b] hover:text-white"
+              className="flex items-center gap-2 w-full text-left rounded-lg px-3 py-1.5 bg-transparent border-none text-inherit cursor-pointer hover:bg-vsc-active-inactive hover:text-vsc-fg-bright"
               onClick={() => {
                 onCloseTabsToRight?.(contextMenu.tab.id);
                 setContextMenu(null);
@@ -298,7 +298,7 @@ export const EditorTabBar = React.memo(function EditorTabBar({
           )}
           <button
             type="button"
-            className="flex items-center gap-2 w-full text-left rounded-lg px-3 py-1.5 bg-transparent border-none text-inherit cursor-pointer hover:bg-[#38414b] hover:text-white"
+            className="flex items-center gap-2 w-full text-left rounded-lg px-3 py-1.5 bg-transparent border-none text-inherit cursor-pointer hover:bg-vsc-active-inactive hover:text-vsc-fg-bright"
             onClick={() => {
               onCloseAllTabs?.();
               setContextMenu(null);
@@ -307,13 +307,13 @@ export const EditorTabBar = React.memo(function EditorTabBar({
             <span>全部关闭</span>
           </button>
 
-          <div className="h-[1px] bg-[#39414b] my-1" />
+          <div className="h-[1px] bg-vsc-border my-1" />
 
           {contextMenu.tab.path && (
             <>
               <button
                 type="button"
-                className="flex items-center gap-2 w-full text-left rounded-lg px-3 py-1.5 bg-transparent border-none text-inherit cursor-pointer hover:bg-[#38414b] hover:text-white"
+                className="flex items-center gap-2 w-full text-left rounded-lg px-3 py-1.5 bg-transparent border-none text-inherit cursor-pointer hover:bg-vsc-active-inactive hover:text-vsc-fg-bright"
                 onClick={() => {
                   onCopyPath?.(contextMenu.tab.path);
                   setContextMenu(null);
@@ -324,7 +324,7 @@ export const EditorTabBar = React.memo(function EditorTabBar({
               </button>
               {contextMenu.tab.kind !== "commit-preview" && <button
                 type="button"
-                className="flex items-center gap-2 w-full text-left rounded-lg px-3 py-1.5 bg-transparent border-none text-inherit cursor-pointer hover:bg-[#38414b] hover:text-white"
+                className="flex items-center gap-2 w-full text-left rounded-lg px-3 py-1.5 bg-transparent border-none text-inherit cursor-pointer hover:bg-vsc-active-inactive hover:text-vsc-fg-bright"
                 onClick={() => {
                   onRevealInExplorer?.(contextMenu.tab.path);
                   setContextMenu(null);

@@ -104,18 +104,18 @@ export function QuickPick({
 
   return (
     <div
-      className="fixed inset-0 z-[65] flex items-start justify-center bg-black/40 pt-[48px]"
+      className="fixed inset-0 z-[65] flex items-start justify-center bg-vsc-backdrop pt-[48px]"
       onMouseDown={onClose}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label={title ?? "选择"}
-        className="flex w-[620px] max-w-[92vw] flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#272b31] shadow-[0_24px_60px_rgba(0,0,0,0.55)]"
+        className="flex w-[620px] max-w-[92vw] flex-col overflow-hidden rounded-2xl border border-vsc-fg-bright/10 bg-vsc-elevated shadow-vsc-dialog"
         onMouseDown={(event) => event.stopPropagation()}
       >
         {title && (
-          <div className="px-4 pb-1 pt-3 text-[11px] uppercase tracking-wider text-[#99a2ad]">
+          <div className="px-4 pb-1 pt-3 text-[11px] uppercase tracking-wider text-vsc-fg-muted">
             {title}
           </div>
         )}
@@ -153,25 +153,25 @@ export function QuickPick({
             }}
             placeholder={placeholder}
             spellCheck={false}
-            className="w-full rounded-lg border border-transparent bg-[#1e2226] px-3 py-2 text-[13px] text-[#e5e9ee] outline-none transition-colors placeholder-[#7f8995] focus:border-[#7db696]"
+            className="w-full rounded-lg border border-transparent bg-vsc-editor px-3 py-2 text-[13px] text-vsc-fg outline-none transition-colors placeholder-vsc-fg-dim focus:border-vsc-focus"
           />
         </div>
         <div className="max-h-[320px] overflow-y-auto p-1.5" ref={listRef}>
           {canFreeText && query.trim() && !filtered.some(item => !item.disabled && (item.label === query.trim() || item.id === query.trim())) && (
             <button
               type="button"
-              className="flex w-full items-center gap-2 rounded-lg border-none bg-white/5 px-3 py-2 text-left text-[12.5px] text-[#e5e9ee] transition-colors hover:bg-[#2d3239]"
+              className="flex w-full items-center gap-2 rounded-lg border-none bg-vsc-fg-bright/5 px-3 py-2 text-left text-[12.5px] text-vsc-fg transition-colors hover:bg-vsc-hover"
               onClick={() => void commitFreeText()}
             >
               使用「{query.trim()}」
             </button>
           )}
           {filtered.length === 0 && (
-            <div className="py-5 text-center text-[12px] text-[#7f8995]">
+            <div className="py-5 text-center text-[12px] text-vsc-fg-dim">
               {canFreeText && query.trim() ? (
                 <button
                   type="button"
-                  className="cursor-pointer rounded-lg border-0 bg-white/5 px-3 py-1.5 text-[12px] text-[#d4d9df] transition-colors hover:bg-[#2d3239]"
+                  className="cursor-pointer rounded-lg border-0 bg-vsc-fg-bright/5 px-3 py-1.5 text-[12px] text-vsc-fg transition-colors hover:bg-vsc-hover"
                   onClick={() => void commitFreeText()}
                 >
                   使用「{query.trim()}」并回车确认
@@ -191,8 +191,8 @@ export function QuickPick({
               onMouseEnter={() => setActive(index)}
               onClick={() => void commit(item)}
               className={`flex w-full items-center justify-between gap-3 rounded-lg border-none px-3 py-2 text-left text-[12.5px] transition-colors ${
-                index === active ? "bg-[#3a424c] text-[#f4f6f8]" : "bg-transparent text-[#d4d9df] hover:bg-[#2d3239]"
-              } ${item.disabled ? "cursor-default text-[#7f8995]" : "cursor-pointer"}`}
+                index === active ? "bg-vsc-selection text-vsc-fg-bright" : "bg-transparent text-vsc-fg hover:bg-vsc-hover"
+              } ${item.disabled ? "cursor-default text-vsc-fg-dim" : "cursor-pointer"}`}
             >
               <span className="min-w-0 flex-1">
                 <span className="block truncate">{item.label}</span>
@@ -203,7 +203,7 @@ export function QuickPick({
                 )}
               </span>
               {item.description && (
-                <span className="shrink-0 text-[11px] text-[#7f8995]">{item.description}</span>
+                <span className="shrink-0 text-[11px] text-vsc-fg-dim">{item.description}</span>
               )}
             </button>
           ))}

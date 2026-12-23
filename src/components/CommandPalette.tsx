@@ -52,7 +52,7 @@ const commandSubtitle = (command: Command) => {
   const name = command.title.replace(chineseTitleSuffix, "").trim();
   return name && name !== commandLabel(command) ? name : command.id;
 };
-const controlClass = "rounded-lg border-0 bg-white/5 text-[#e5e9ee] outline-none transition-colors hover:bg-white/10 disabled:cursor-default disabled:opacity-50 focus-visible:ring-1 focus-visible:ring-[#7db696]";
+const controlClass = "rounded-lg border-0 bg-vsc-fg-bright/5 text-vsc-fg outline-none transition-colors hover:bg-vsc-fg-bright/10 disabled:cursor-default disabled:opacity-50 focus-visible:ring-1 focus-visible:ring-vsc-focus";
 const MAX_CONFIRM_PATHS = 50;
 
 export function CommandPalette({ open, registry, ctx, onClose, onError, onInspectCommand, renderAction }: Props) {
@@ -248,8 +248,8 @@ export function CommandPalette({ open, registry, ctx, onClose, onError, onInspec
   const shownPaths = confirmPaths.slice(0, MAX_CONFIRM_PATHS);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 pt-[8vh]" onMouseDown={onClose}>
-      <div ref={dialogRef} className={"flex w-[600px] max-w-[94vw] flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#272b31] shadow-[0_24px_60px_rgba(0,0,0,0.55)] " + (inLayer ? "h-[72vh] max-h-[76vh]" : "max-h-[76vh]")}
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-vsc-backdrop pt-[8vh]" onMouseDown={onClose}>
+      <div ref={dialogRef} className={"flex w-[600px] max-w-[94vw] flex-col overflow-hidden rounded-2xl border border-vsc-fg-bright/10 bg-vsc-elevated shadow-vsc-dialog " + (inLayer ? "h-[72vh] max-h-[76vh]" : "max-h-[76vh]")}
         onMouseDown={event => event.stopPropagation()} role="dialog" aria-modal="true" aria-label="命令面板"
         onKeyDown={event => {
           if (event.nativeEvent.isComposing || event.keyCode === 229) return;
@@ -273,7 +273,7 @@ export function CommandPalette({ open, registry, ctx, onClose, onError, onInspec
           }
         }}>
         {!inLayer && ctx.operationRunning && taskCommand && (
-          <div role="status" className="mx-3 mt-3 flex shrink-0 items-center justify-between gap-2 rounded-xl bg-white/5 px-3 py-2 text-[12px] text-[#e5e9ee]">
+          <div role="status" className="mx-3 mt-3 flex shrink-0 items-center justify-between gap-2 rounded-xl bg-vsc-fg-bright/5 px-3 py-2 text-[12px] text-vsc-fg">
             <span>Git 任务正在执行…</span>
             <button type="button" className={controlClass + " px-2 py-1"} disabled={!!getCommandDisabledReason(taskCommand, ctx)}
               onClick={() => void run({ command: taskCommand, score: 1 })}>
@@ -282,12 +282,12 @@ export function CommandPalette({ open, registry, ctx, onClose, onError, onInspec
           </div>
         )}
         {!inLayer && (
-          <div className="relative mx-3 mb-2 mt-3 flex shrink-0 items-center gap-1 rounded-xl bg-[#1e2226] px-1.5">
+          <div className="relative mx-3 mb-2 mt-3 flex shrink-0 items-center gap-1 rounded-xl bg-vsc-editor px-1.5">
             <div className="relative min-w-0 flex-1">
-              <Search size={15} className="pointer-events-none absolute left-2.5 top-2.5 text-[#9ba4af]" />
+              <Search size={15} className="pointer-events-none absolute left-2.5 top-2.5 text-vsc-fg-muted" />
               <input ref={inputRef} role="combobox" aria-label="搜索命令" aria-expanded={mode === "command"} aria-controls={mode === "command" ? "command-palette-list" : undefined}
                 aria-activedescendant={activeId ? "command-option-" + activeId : undefined} aria-autocomplete="list"
-                className="w-full rounded-lg border-0 bg-transparent py-2 pl-8 pr-2 text-[14px] text-[#e5e9ee] outline-none placeholder-[#868a93]"
+                className="w-full rounded-lg border-0 bg-transparent py-2 pl-8 pr-2 text-[14px] text-vsc-fg outline-none placeholder-vsc-fg-dim"
                 placeholder="搜索操作…" value={query} spellCheck={false}
                 onChange={event => { setQuery(event.target.value); setActive(0); }}
                 onKeyDown={event => {
@@ -306,24 +306,24 @@ export function CommandPalette({ open, registry, ctx, onClose, onError, onInspec
                 }} />
             </div>
             {mode === "command" && activeCategory !== "all" && (
-              <button type="button" data-palette-active-filter={activeCategory} className="flex shrink-0 items-center gap-1 rounded-lg bg-[#3a424c] px-2 py-1 text-[11px] text-[#f4f6f8] outline-none transition-colors hover:bg-[#414a55] focus-visible:ring-1 focus-visible:ring-[#7db696]"
+              <button type="button" data-palette-active-filter={activeCategory} className="flex shrink-0 items-center gap-1 rounded-lg bg-vsc-selection px-2 py-1 text-[11px] text-vsc-fg-bright outline-none transition-colors hover:bg-vsc-selection-strong focus-visible:ring-1 focus-visible:ring-vsc-focus"
                 title="清除分类过滤" onClick={() => selectCategory("all")}>
                 {paletteGroupLabel(activeCategory)}<X size={11} />
               </button>
             )}
             {mode === "command" && (
               <button type="button" aria-label="按分类过滤" aria-expanded={filterOpen} aria-haspopup="menu"
-                className={"flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-lg outline-none focus-visible:ring-1 focus-visible:ring-[#7db696] " + (filterOpen || activeCategory !== "all" ? "bg-[#3a424c] text-[#f4f6f8]" : "text-[#9ba4af] hover:bg-white/5 hover:text-[#e5e9ee]")}
+                className={"flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-lg outline-none focus-visible:ring-1 focus-visible:ring-vsc-focus " + (filterOpen || activeCategory !== "all" ? "bg-vsc-selection text-vsc-fg-bright" : "text-vsc-fg-muted hover:bg-vsc-fg-bright/5 hover:text-vsc-fg")}
                 onClick={() => setFilterOpen(value => !value)}>
                 <List size={14} />
               </button>
             )}
             {filterOpen && mode === "command" && (
-              <div role="menu" aria-label="命令分类" className="absolute right-0 top-[34px] z-10 max-h-[46vh] w-[190px] overflow-y-auto rounded-xl border border-white/10 bg-[#1e2226] p-1 shadow-[0_12px_32px_rgba(0,0,0,0.5)]">
+              <div role="menu" aria-label="命令分类" className="absolute right-0 top-[34px] z-10 max-h-[46vh] w-[190px] overflow-y-auto rounded-xl border border-vsc-fg-bright/10 bg-vsc-editor p-1 shadow-vsc-menu">
                 {categories.map(item => {
                   const Icon = item.icon;
                   return <button key={item.id} type="button" role="menuitemradio" aria-checked={activeCategory === item.id} data-palette-category={item.id}
-                    className={"flex w-full items-center gap-2 rounded-lg border-none px-2.5 py-1.5 text-left text-[12px] outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[#7db696] " + (activeCategory === item.id ? "bg-[#3a424c] text-[#f4f6f8]" : "bg-transparent text-[#b4bcc7] hover:bg-[#2d3239]")}
+                    className={"flex w-full items-center gap-2 rounded-lg border-none px-2.5 py-1.5 text-left text-[12px] outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-vsc-focus " + (activeCategory === item.id ? "bg-vsc-selection text-vsc-fg-bright" : "bg-transparent text-vsc-fg-muted hover:bg-vsc-hover")}
                     onClick={() => selectCategory(item.id)}>
                     <Icon size={13} className="shrink-0" /><span className="min-w-0 truncate">{item.label}</span>
                   </button>;
@@ -334,38 +334,38 @@ export function CommandPalette({ open, registry, ctx, onClose, onError, onInspec
         )}
         <div className="relative flex min-h-0 flex-1 flex-col">
           {executing && !confirmRequest ? (
-            <div role="status" className="px-4 py-8 text-center text-[12px] text-[#9ba4af]">正在执行…</div>
+            <div role="status" className="px-4 py-8 text-center text-[12px] text-vsc-fg-muted">正在执行…</div>
           ) : actionId && renderAction ? (
             <div className="flex min-h-0 flex-1 flex-col" data-palette-action={actionId}>
               {renderAction(actionId, layerApi)}
             </div>
           ) : result ? (
             <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4 text-[12.5px]" data-palette-result={result.kind}>
-              <strong className={result.kind === "error" ? "text-[#f48771]" : "text-[#73c991]"}>{result.kind === "error" ? "操作未完成" : "已完成"}</strong>
-              <div className="whitespace-pre-wrap text-[#e5e9ee]">{result.message}</div>
+              <strong className={result.kind === "error" ? "text-vsc-danger-fg" : "text-vsc-git-added"}>{result.kind === "error" ? "操作未完成" : "已完成"}</strong>
+              <div className="whitespace-pre-wrap text-vsc-fg">{result.message}</div>
               <div className="mt-auto flex flex-wrap justify-end gap-2">
                 {result.actions?.map(action => (
                   <button key={action.label} type="button" disabled={resultBusy}
-                    className={controlClass + " px-3 py-1.5 " + (action.primary ? "bg-[#3a424c]" : "")}
+                    className={controlClass + " px-3 py-1.5 " + (action.primary ? "bg-vsc-selection" : "")}
                     onClick={() => void runResultAction(action)}>{action.label}</button>
                 ))}
                 <button type="button" className={controlClass + " px-3 py-1.5"} disabled={resultBusy} onClick={backToList}>返回搜索</button>
-                <button type="button" className={controlClass + " bg-[#3a424c] px-3 py-1.5"} disabled={resultBusy} onClick={onClose}>完成</button>
+                <button type="button" className={controlClass + " bg-vsc-selection px-3 py-1.5"} disabled={resultBusy} onClick={onClose}>完成</button>
               </div>
             </div>
           ) : mode === "help" ? (
-            <div className="overflow-y-auto px-4 py-3 text-[12px] text-[#d4d9df]">
+            <div className="overflow-y-auto px-4 py-3 text-[12px] text-vsc-fg">
               <div className="mb-2 font-medium">前缀用法</div>
               <ul className="flex flex-col gap-1.5">{PREFIX_HELP.map(item => <li key={item.prefix} className="flex gap-3"><kbd className={controlClass + " w-6 text-center"}>{item.prefix}</kbd><span>{item.meaning}</span></li>)}</ul>
-              <div className="mt-3 text-[11px] text-[#9ba4af]">Enter 执行 · ↑↓ 选择 · Alt+↑↓ 分类过滤 · Shift+Enter 显示不可用 · Tab 切换控件 · Esc 关闭</div>
+              <div className="mt-3 text-[11px] text-vsc-fg-muted">Enter 执行 · ↑↓ 选择 · Alt+↑↓ 分类过滤 · Shift+Enter 显示不可用 · Tab 切换控件 · Esc 关闭</div>
             </div>
           ) : mode === "find" ? (
-            <div className="overflow-y-auto px-4 py-4 text-[12px] text-[#9ba4af]">按 Enter 在当前文件或对比中查找「{query.slice(1).trim() || "…"}」</div>
+            <div className="overflow-y-auto px-4 py-4 text-[12px] text-vsc-fg-muted">按 Enter 在当前文件或对比中查找「{query.slice(1).trim() || "…"}」</div>
           ) : (
             <>
-              {heading && <div className="flex shrink-0 items-center justify-between gap-2 px-4 pb-1 text-[11px] font-medium text-[#b4bcc7]">
+              {heading && <div className="flex shrink-0 items-center justify-between gap-2 px-4 pb-1 text-[11px] font-medium text-vsc-fg-muted">
                 <span>{heading}</span>
-                {!typed && disabledCount > 0 && <button type="button" className="rounded-lg border-0 bg-transparent px-1 py-0.5 text-[11px] font-normal text-[#8fd0ad] outline-none hover:bg-white/5 focus-visible:ring-1 focus-visible:ring-[#7db696]"
+                {!typed && disabledCount > 0 && <button type="button" className="rounded-lg border-0 bg-transparent px-1 py-0.5 text-[11px] font-normal text-vsc-accent-fg outline-none hover:bg-vsc-fg-bright/5 focus-visible:ring-1 focus-visible:ring-vsc-focus"
                   onClick={() => setShowDisabled(value => !value)}>
                   {showDisabled ? "隐藏不可用操作" : `显示不可用操作 (${disabledCount})`}
                 </button>}
@@ -378,7 +378,7 @@ export function CommandPalette({ open, registry, ctx, onClose, onError, onInspec
                   const extra = match.disabledReason ?? detail;
                   return <button key={match.command.id} id={"command-option-" + match.command.id} type="button" role="option" tabIndex={-1}
                     aria-selected={selected} data-index={index} disabled={!!match.disabledReason} aria-disabled={!!match.disabledReason} title={match.disabledReason ?? commandLabel(match.command)}
-                    className={"block w-full rounded-lg border-none px-2.5 py-1.5 text-left text-[12.5px] outline-none " + (selected ? "bg-[#3a424c] text-[#f4f6f8]" : "text-[#e5e9ee] hover:bg-[#2d3239]") + (match.disabledReason ? " cursor-default opacity-60" : " cursor-pointer")}
+                    className={"block w-full rounded-lg border-none px-2.5 py-1.5 text-left text-[12.5px] outline-none " + (selected ? "bg-vsc-selection text-vsc-fg-bright" : "text-vsc-fg hover:bg-vsc-hover") + (match.disabledReason ? " cursor-default opacity-60" : " cursor-pointer")}
                     onMouseEnter={() => setActive(index)} onMouseDown={event => event.preventDefault()} onClick={() => void run(match)}>
                     <span className="flex min-w-0 items-center gap-2">
                       <span className="min-w-0 flex-1 truncate">{commandLabel(match.command)}</span>
@@ -386,7 +386,7 @@ export function CommandPalette({ open, registry, ctx, onClose, onError, onInspec
                       {selected && !match.disabledReason && <ChevronRight size={13} className="shrink-0" />}
                     </span>
                     {selected && (
-                      <span className="mt-0.5 block text-[11px] text-[#b4bcc7]">
+                      <span className="mt-0.5 block text-[11px] text-vsc-fg-muted">
                         <span className="block truncate" title={subtitle}>{subtitle}</span>
                         {extra && <span className="block truncate">{extra}</span>}
                       </span>
@@ -394,7 +394,7 @@ export function CommandPalette({ open, registry, ctx, onClose, onError, onInspec
                   </button>;
                 })}
               </div>
-              {visible.length === 0 && <div role="status" className="px-4 py-6 text-center text-[12px] text-[#9ba4af]">
+              {visible.length === 0 && <div role="status" className="px-4 py-6 text-center text-[12px] text-vsc-fg-muted">
                 <p>{matches.length > 0 ? "当前没有可用操作" : typed ? "没有匹配的操作" : "暂无操作"}</p>
                 {disabledCount > 0 && !showDisabled && !typed && <button type="button" className={controlClass + " mt-3 px-2 py-1"} onClick={() => setShowDisabled(true)}>查看不可用操作</button>}
                 {typed && <button type="button" className={controlClass + " mt-3 px-2 py-1"} onClick={() => { setQuery(""); setActive(0); }}>清空搜索</button>}
@@ -405,29 +405,29 @@ export function CommandPalette({ open, registry, ctx, onClose, onError, onInspec
           )}
           {confirmRequest && (
             <div role="alertdialog" aria-modal="true" aria-label="确认操作" data-palette-confirm
-              className="absolute inset-0 z-20 flex flex-col gap-3 overflow-y-auto bg-[#272b31] px-4 py-4 text-[12.5px]">
-              <strong className="text-[#e2c08d]">请确认：{confirmRequest.title}</strong>
-              {confirmRequest.workspace && <div className="break-all text-[11.5px] text-[#9ba4af]">{confirmRequest.workspace}</div>}
-              {confirmRequest.message && <div className="whitespace-pre-wrap text-[#e5e9ee]">{confirmRequest.message}</div>}
+              className="absolute inset-0 z-20 flex flex-col gap-3 overflow-y-auto bg-vsc-elevated px-4 py-4 text-[12.5px]">
+              <strong className="text-vsc-git-modified">请确认：{confirmRequest.title}</strong>
+              {confirmRequest.workspace && <div className="break-all text-[11.5px] text-vsc-fg-muted">{confirmRequest.workspace}</div>}
+              {confirmRequest.message && <div className="whitespace-pre-wrap text-vsc-fg">{confirmRequest.message}</div>}
               {confirmPaths.length > 0 && (
-                <div className="rounded-xl bg-black/20 p-2.5">
-                  <div className="mb-1 text-[11px] text-[#b4bcc7]">影响范围 · 共 {confirmPaths.length} 个{confirmRequest.itemLabel ?? "文件"}</div>
-                  <ul className="max-h-[30vh] overflow-y-auto font-mono text-[11.5px] text-[#e5e9ee]">
+                <div className="rounded-xl bg-vsc-inset p-2.5">
+                  <div className="mb-1 text-[11px] text-vsc-fg-muted">影响范围 · 共 {confirmPaths.length} 个{confirmRequest.itemLabel ?? "文件"}</div>
+                  <ul className="max-h-[30vh] overflow-y-auto font-mono text-[11.5px] text-vsc-fg">
                     {shownPaths.map(path => <li key={path} className="break-all py-0.5">{path}</li>)}
                   </ul>
-                  {confirmPaths.length > MAX_CONFIRM_PATHS && <div className="mt-1 text-[11px] text-[#9ba4af]">另有 {confirmPaths.length - MAX_CONFIRM_PATHS} 项未显示</div>}
+                  {confirmPaths.length > MAX_CONFIRM_PATHS && <div className="mt-1 text-[11px] text-vsc-fg-muted">另有 {confirmPaths.length - MAX_CONFIRM_PATHS} 项未显示</div>}
                 </div>
               )}
-              {confirmRequest.detail && <div className="whitespace-pre-wrap text-[#e5e9ee]">{confirmRequest.detail}</div>}
+              {confirmRequest.detail && <div className="whitespace-pre-wrap text-vsc-fg">{confirmRequest.detail}</div>}
               <div className="mt-auto flex justify-end gap-2">
                 <button ref={confirmCancelRef} type="button" className={controlClass + " px-3 py-1.5"} onClick={() => settleConfirm(false)}>取消</button>
-                <button type="button" className="rounded-lg border-0 bg-[#c74e39] px-3 py-1.5 text-[#ffffff] outline-none hover:bg-[#b54330] focus-visible:ring-1 focus-visible:ring-[#7db696]"
+                <button type="button" className="rounded-lg border-0 bg-vsc-git-deleted px-3 py-1.5 text-vsc-fg-on-danger outline-none hover:bg-vsc-danger-solid-hover focus-visible:ring-1 focus-visible:ring-vsc-focus"
                   onClick={() => settleConfirm(true)}>确认执行</button>
               </div>
             </div>
           )}
         </div>
-        <div className="flex shrink-0 items-center gap-2 bg-[#1f2327] px-4 py-2 text-[11px] text-[#9ba4af]">
+        <div className="flex shrink-0 items-center gap-2 bg-vsc-inset px-4 py-2 text-[11px] text-vsc-fg-muted">
           <span>{confirmRequest ? "Esc 取消" : inLayer ? "Esc 返回 · Enter 执行" : "↑↓ 选择 · Enter 执行 · Esc 关闭"}</span>
         </div>
       </div>

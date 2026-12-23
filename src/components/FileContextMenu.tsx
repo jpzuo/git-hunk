@@ -41,10 +41,10 @@ interface Props {
 }
 
 const menuItemCls =
-  "mx-1 flex w-[calc(100%_-_8px)] items-center gap-2 rounded-lg px-2.5 py-1.5 text-[12px] text-[#d4d9df] cursor-pointer hover:bg-[#2d3239] hover:text-white transition-colors";
+  "mx-1 flex w-[calc(100%_-_8px)] items-center gap-2 rounded-lg px-2.5 py-1.5 text-[12px] text-vsc-fg cursor-pointer hover:bg-vsc-hover hover:text-vsc-fg-bright transition-colors";
 
 const dangerItemCls =
-  "mx-1 flex w-[calc(100%_-_8px)] items-center gap-2 rounded-lg px-2.5 py-1.5 text-[12px] text-[#f14c4c] cursor-pointer hover:bg-[#2d3239] hover:text-[#ff7070] transition-colors";
+  "mx-1 flex w-[calc(100%_-_8px)] items-center gap-2 rounded-lg px-2.5 py-1.5 text-[12px] text-vsc-danger cursor-pointer hover:bg-vsc-hover hover:text-vsc-danger-fg transition-colors";
 
 export const FileContextMenu = React.memo(function FileContextMenu({
   target,
@@ -100,7 +100,7 @@ export const FileContextMenu = React.memo(function FileContextMenu({
 
   return (
     <div
-      className="fixed z-50 min-w-[200px] bg-[#272b31] border border-white/10 rounded-xl py-1 shadow-[0_12px_32px_rgba(0,0,0,0.55)] select-none"
+      className="fixed z-50 min-w-[200px] bg-vsc-elevated border border-vsc-fg-bright/10 rounded-xl py-1 shadow-vsc-menu select-none"
       ref={menuRef}
       style={style}
     >
@@ -139,7 +139,7 @@ export const FileContextMenu = React.memo(function FileContextMenu({
         <span>在集成终端中打开</span>
       </div>
 
-      <div className="mx-2 my-1 h-px bg-white/[0.07]" />
+      <div className="mx-2 my-1 h-px bg-vsc-fg-bright/[0.07]" />
 
       {target.area !== "staged" && (
         <div
@@ -193,7 +193,7 @@ export const FileContextMenu = React.memo(function FileContextMenu({
         </div>
       )}
 
-      <div className="mx-2 my-1 h-px bg-white/[0.07]" />
+      <div className="mx-2 my-1 h-px bg-vsc-fg-bright/[0.07]" />
 
       <div
         className={menuItemCls}

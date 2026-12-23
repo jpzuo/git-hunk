@@ -65,12 +65,12 @@ export function CommitSnapshotTree({ workdir, oid, state, selectedPath, onSelect
 
   function renderDirectory(path: string, depth: number): React.ReactNode {
     const entries = directories.get(path);
-    if (errors[path]) return <div role="alert" className="py-2 pr-3 text-[12px] text-[#e2c08d]" style={{ paddingLeft: 12 + depth * 14 }}>
+    if (errors[path]) return <div role="alert" className="py-2 pr-3 text-[12px] text-vsc-git-modified" style={{ paddingLeft: 12 + depth * 14 }}>
       <div className="break-words">读取目录失败：{errors[path]}</div>
-      <button type="button" className="mt-1 cursor-pointer text-[#9ad4b3]" onClick={() => void load(path)}>重试</button>
+      <button type="button" className="mt-1 cursor-pointer text-vsc-accent-fg" onClick={() => void load(path)}>重试</button>
     </div>;
-    if (!entries || loading.has(path)) return <div role="status" className="py-2 text-[12px] text-[#7f8995]" style={{ paddingLeft: 12 + depth * 14 }}>正在读取目录…</div>;
-    if (!entries.length) return <div className="py-2 text-[12px] text-[#7f8995]" style={{ paddingLeft: 12 + depth * 14 }}>{path ? "空目录" : "该提交的项目快照为空"}</div>;
+    if (!entries || loading.has(path)) return <div role="status" className="py-2 text-[12px] text-vsc-fg-dim" style={{ paddingLeft: 12 + depth * 14 }}>正在读取目录…</div>;
+    if (!entries.length) return <div className="py-2 text-[12px] text-vsc-fg-dim" style={{ paddingLeft: 12 + depth * 14 }}>{path ? "空目录" : "该提交的项目快照为空"}</div>;
     return entries.map(entry => {
       const isDirectory = entry.kind === "tree";
       const open = expanded.has(entry.path);
@@ -80,14 +80,14 @@ export function CommitSnapshotTree({ workdir, oid, state, selectedPath, onSelect
           aria-expanded={isDirectory ? open : undefined}
           disabled={submodule}
           title={submodule ? `${entry.path} · 子模块 ${entry.oid}` : entry.path}
-          className={`mx-1.5 flex min-h-[26px] items-center gap-1.5 rounded-lg pr-3 text-left text-[12px] transition-colors ${submodule ? "text-[#7f8995]" : selectedPath === entry.path ? "cursor-pointer bg-[#3a424c] text-[#f4f6f8]" : "cursor-pointer text-[#d4d9df] hover:bg-[#2d3239]"}`}
+          className={`mx-1.5 flex min-h-[26px] items-center gap-1.5 rounded-lg pr-3 text-left text-[12px] transition-colors ${submodule ? "text-vsc-fg-dim" : selectedPath === entry.path ? "cursor-pointer bg-vsc-selection text-vsc-fg-bright" : "cursor-pointer text-vsc-fg hover:bg-vsc-hover"}`}
           style={{ paddingLeft: 10 + depth * 14 }}
           onClick={() => isDirectory ? toggle(entry.path) : onSelectFile(entry.path)}>
           {isDirectory ? open ? <ChevronDown size={12} className="shrink-0" /> : <ChevronRight size={12} className="shrink-0" /> : <span className="w-3 shrink-0" />}
-          {isDirectory ? open ? <FolderOpen size={14} className="shrink-0 text-[#dcb67a]" /> : <Folder size={14} className="shrink-0 text-[#dcb67a]" /> : submodule ? <GitBranch size={14} className="shrink-0" /> : <FileTypeIcon name={entry.name} isMarkdown={/[.](md|markdown|mdown)$/i.test(entry.name)} isImage={/[.](png|jpe?g|gif|svg|webp|ico|bmp|avif)$/i.test(entry.name)} />}
+          {isDirectory ? open ? <FolderOpen size={14} className="shrink-0 text-vsc-git-modified" /> : <Folder size={14} className="shrink-0 text-vsc-git-modified" /> : submodule ? <GitBranch size={14} className="shrink-0" /> : <FileTypeIcon name={entry.name} isMarkdown={/[.](md|markdown|mdown)$/i.test(entry.name)} isImage={/[.](png|jpe?g|gif|svg|webp|ico|bmp|avif)$/i.test(entry.name)} />}
           <span className="min-w-0 truncate">{entry.name}</span>
           {submodule && <span className="ml-auto shrink-0 font-mono text-[10px]">子模块 {entry.oid.slice(0, 7)}</span>}
-          {entry.file_mode === 0o120000 && <span className="ml-auto shrink-0 text-[10px] text-[#7f8995]">符号链接</span>}
+          {entry.file_mode === 0o120000 && <span className="ml-auto shrink-0 text-[10px] text-vsc-fg-dim">符号链接</span>}
         </button>
         {isDirectory && open && renderDirectory(entry.path, depth + 1)}
       </div>;

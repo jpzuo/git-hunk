@@ -321,6 +321,12 @@ export interface FileSearchResult {
   truncated: boolean;
 }
 
+export type ImportUnresolvedReason = "not_found" | "outside_workspace" | "blocked";
+export type ImportResolution =
+  | { status: "resolved"; path: string }
+  | { status: "external" }
+  | { status: "unresolved"; reason: ImportUnresolvedReason };
+
 /** 目标同名时的处理策略。 */
 export type ConflictPolicy = "rename" | "overwrite" | "skip";
 

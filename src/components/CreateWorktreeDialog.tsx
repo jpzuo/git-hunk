@@ -13,9 +13,9 @@ interface Props {
   onOpen: (path: string) => Promise<void>;
 }
 
-const field = "w-full bg-[#2b3037] border border-white/10 focus:border-[#3f8f68] outline-none rounded-lg px-2.5 py-1.5";
-const button = "px-3 py-1.5 rounded-lg text-[#d4d9df] hover:bg-white/10 disabled:opacity-40 disabled:cursor-default cursor-pointer";
-const primary = "px-3 py-1.5 rounded-lg font-medium cursor-pointer bg-[#3f8f68] text-white hover:bg-[#357a59] disabled:opacity-40 disabled:cursor-default";
+const field = "w-full bg-vsc-input border border-vsc-fg-bright/10 focus:border-vsc-accent outline-none rounded-lg px-2.5 py-1.5";
+const button = "px-3 py-1.5 rounded-lg text-vsc-fg hover:bg-vsc-fg-bright/10 disabled:opacity-40 disabled:cursor-default cursor-pointer";
+const primary = "px-3 py-1.5 rounded-lg font-medium cursor-pointer bg-vsc-accent text-vsc-fg-on-accent hover:bg-vsc-accent-hover disabled:opacity-40 disabled:cursor-default";
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 function suggestedPath(mainPath: string, branch: string) {
@@ -116,16 +116,16 @@ export function CreateWorktreeDialog({ workspace, client, activeWorkspace, onClo
   };
   const close = () => { if (busy && dispatched) setMinimized(true); else if (!busy) onClose(); };
 
-  if (minimized) return <button className="fixed bottom-10 right-4 z-50 bg-[#272b31] text-[#d4d9df] border border-white/10 p-3 rounded-xl text-xs shadow-[0_16px_40px_rgba(0,0,0,0.45)]"
+  if (minimized) return <button className="fixed bottom-10 right-4 z-50 bg-vsc-elevated text-vsc-fg border border-vsc-fg-bright/10 p-3 rounded-xl text-xs shadow-vsc-menu"
     onClick={() => setMinimized(false)}>正在创建工作树：{input.branch} · 查看进度</button>;
 
   const candidates = options?.branches.filter(branch => branch.name.toLowerCase().includes(query.toLowerCase())) ?? [];
   const selected = options?.branches.find(branch => branch.name === input.branch);
   const branchReady = !!input.branch.trim() && (input.mode === "new_branch" || (!!selected && !selected.occupied_path));
 
-  return <div className="fixed inset-0 z-50 flex items-start justify-center pt-[48px] bg-black/50" onMouseDown={close}>
+  return <div className="fixed inset-0 z-50 flex items-start justify-center pt-[48px] bg-vsc-backdrop" onMouseDown={close}>
     <div ref={dialog} role="dialog" aria-modal="true" aria-label="创建工作树" aria-busy={busy}
-      className="w-[620px] max-w-[92vw] max-h-[85vh] overflow-auto bg-[#272b31] text-[#d4d9df] border border-white/10 rounded-2xl shadow-[0_24px_64px_rgba(0,0,0,0.5)] text-[12.5px]"
+      className="w-[620px] max-w-[92vw] max-h-[85vh] overflow-auto bg-vsc-elevated text-vsc-fg border border-vsc-fg-bright/10 rounded-2xl shadow-vsc-dialog text-[12.5px]"
       onMouseDown={e => e.stopPropagation()} onKeyDown={e => {
         e.stopPropagation();
         if (e.nativeEvent.isComposing || e.keyCode === 229) { if (e.key === "Enter") e.preventDefault(); return; }
@@ -141,14 +141,14 @@ export function CreateWorktreeDialog({ workspace, client, activeWorkspace, onClo
         <strong>创建工作树</strong>
         <button type="button" className={button} disabled={busy && !dispatched} onClick={close}>{busy ? "后台运行" : "关闭"}</button>
       </div>
-      <div className="px-5 pt-2 text-[#99a2ad] break-all">来源仓库：{workspace}</div>
-      {error && <div role="alert" className="px-5 pt-3 text-[#f48771] whitespace-pre-wrap">{error}</div>}
+      <div className="px-5 pt-2 text-vsc-fg-muted break-all">来源仓库：{workspace}</div>
+      {error && <div role="alert" className="px-5 pt-3 text-vsc-danger-fg whitespace-pre-wrap">{error}</div>}
       {result ? <div className="p-5 flex flex-col gap-3">
         <strong>{result.state === "created" ? "工作树已创建" : "创建结果需要核查"}</strong>
         <div className="break-all">{result.branch} · {result.path}</div>
-        {result.error && <div className="whitespace-pre-wrap text-[#e2c08d]">{result.error}</div>}
+        {result.error && <div className="whitespace-pre-wrap text-vsc-git-modified">{result.error}</div>}
         {result.state === "uncertain" && <p className="m-0">请检查该目录、分支和 Git 工作树登记信息；已完成的部分会保留。</p>}
-        {result.catalog_error && <div role="alert" className="text-[#f48771]">加入仓库管理失败：{result.catalog_error}</div>}
+        {result.catalog_error && <div role="alert" className="text-vsc-danger-fg">加入仓库管理失败：{result.catalog_error}</div>}
         <div className="flex justify-end gap-2">
           {result.state === "created" && result.catalog_error && <button className={button} disabled={busy} onClick={() => void run(async () => {
             await client.registerWorktree(plan!, group);
@@ -203,9 +203,9 @@ export function CreateWorktreeDialog({ workspace, client, activeWorkspace, onClo
             {options.groups.map(name => <option key={name} value={name}>{name}</option>)}
           </select></label>
           <label className="flex items-center gap-2"><input type="checkbox" checked={openAfter} onChange={e => setOpenAfter(e.target.checked)} />创建后打开</label>
-          <p className="m-0 text-[#99a2ad]">未提交更改保留在原工作区，新工作树从所选提交检出。</p>
-          {branchReady && input.path && <div className="rounded-xl bg-[#1e2226] px-3 py-2 text-[11.5px] text-[#b4bcc7] break-all">
-            {input.mode === "new_branch" ? "新建分支" : "已有分支"} <strong className="text-[#e5e9ee]">{input.branch}</strong> → {input.path} · 分组 {group} · {openAfter ? "创建后打开" : "保留当前工作区"}
+          <p className="m-0 text-vsc-fg-muted">未提交更改保留在原工作区，新工作树从所选提交检出。</p>
+          {branchReady && input.path && <div className="rounded-xl bg-vsc-editor px-3 py-2 text-[11.5px] text-vsc-fg-muted break-all">
+            {input.mode === "new_branch" ? "新建分支" : "已有分支"} <strong className="text-vsc-fg">{input.branch}</strong> → {input.path} · 分组 {group} · {openAfter ? "创建后打开" : "保留当前工作区"}
           </div>}
         </fieldset>
         {operationRunning && !dispatched && <div role="status">同一仓库的 Git 任务正在执行，请等待完成。</div>}

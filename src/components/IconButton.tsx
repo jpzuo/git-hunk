@@ -26,13 +26,13 @@ const SIZE_CLS: Record<IconButtonSize, string> = {
 
 const VARIANT_CLS: Record<IconButtonVariant, string> = {
   ghost:
-    "bg-transparent border border-transparent text-[#99a2ad] hover:bg-[#2d3239] hover:text-white",
+    "bg-transparent border border-transparent text-vsc-fg-muted hover:bg-vsc-hover hover:text-vsc-fg-bright",
   surface:
-    "bg-[#272b31] border border-transparent text-[#d4d9df] hover:bg-[#2d3239] hover:text-white",
+    "bg-vsc-elevated border border-transparent text-vsc-fg hover:bg-vsc-hover hover:text-vsc-fg-bright",
   active:
-    "bg-[#3a424c] border border-transparent text-white",
+    "bg-vsc-selection border border-transparent text-vsc-fg-bright",
   danger:
-    "bg-transparent border border-transparent text-[#99a2ad] hover:bg-[#f14c4c]/15 hover:text-[#f14c4c]",
+    "bg-transparent border border-transparent text-vsc-fg-muted hover:bg-vsc-danger/15 hover:text-vsc-danger",
 };
 
 export const IconButton = React.memo(function IconButton({
@@ -101,7 +101,7 @@ export const IconButton = React.memo(function IconButton({
         createPortal(
           <div
             role="tooltip"
-            className="pointer-events-none fixed z-[200] whitespace-nowrap rounded-[10px] border border-[#39414b] bg-[#272b31] px-2 py-1 text-[11px] font-normal leading-none text-[#d4d9df] shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
+            className="pointer-events-none fixed z-[200] whitespace-nowrap rounded-[10px] border border-vsc-border-strong bg-vsc-elevated px-2 py-1 text-[11px] font-normal leading-none text-vsc-fg shadow-vsc-tooltip"
             style={{
               top: showBelow ? rect.bottom + 6 : rect.top - 28,
               ...(align === "right" || centerX > window.innerWidth - 96
