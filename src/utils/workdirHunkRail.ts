@@ -9,7 +9,7 @@ import {
 
 /** Width reserved between the two versions for the workdir hunk actions. */
 export const HUNK_RAIL_WIDTH = 36;
-/** Height of one hunk's pair of icon buttons, matching MergeConnector. */
+/** Height of one hunk's pair of icon buttons, matching the workspace diff controls. */
 export const HUNK_RAIL_CONTROL_HEIGHT = 22;
 /** A boundary (pure insertion or deletion) still needs a visible target. */
 export const HUNK_RAIL_MIN_SPAN = MERGE_BOUNDARY_HEIGHT;
