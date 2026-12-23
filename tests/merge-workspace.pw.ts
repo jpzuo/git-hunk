@@ -1,414 +1,678 @@
-import { test, expect, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
-async function expectContinuous(page: Page) {
-  await expect(page.locator(".merge-alignment-spacer")).toHaveCount(0);
-  await expect.poll(async () => page.evaluate(() => {
-    const editors = [...document.querySelectorAll(".cm-editor")];
-    return editors.length === 3 && editors.every(editor => {
-      const viewport = editor.querySelector(".cm-scroller")!.getBoundingClientRect();
-      const lines = [...editor.querySelectorAll(".cm-line")].map(line => line.getBoundingClientRect())
-        .filter(rect => rect.bottom > viewport.top && rect.top < viewport.bottom);
-      return lines.length > 0 && lines.every((rect, index) => !index || Math.abs(rect.top - lines[index - 1].bottom) < 1);
-    });
-  })).toBe(true);
-}
-test("three panes stay continuous through resolving, editing, undo, resize and scroll", async ({ page }) => {
-  const errors: string[] = [];
-  page.on("pageerror", error => errors.push(error.message));
-  await page.goto("/tests/fixtures/merge-workspace.html");
-  await expectContinuous(page);
-  await expect(page.getByRole("region", { name: "解决合并冲突" }).locator("nav")).toHaveCount(0);
-  await expect(page.locator(".cm-activeLine")).toHaveCount(0);
-  await expect(page.locator(".cm-editor").nth(1)).not.toContainText("<<<<<<<");
-  // Syntax decorations must come back from the real highlighter worker.
-  await expect(page.locator(".cm-line .document-syntax-token").first()).toBeVisible();
-  await page.getByRole("button", { name: "下一个未处理块" }).click();
-  await expectContinuous(page);
-  await expect(page.locator('svg g[data-merge-fragment] > path:first-child')).toHaveCount(2);
-  // Ribbons use each source pane’s own coordinates; source rows need not align.
-  const geometry = await page.evaluate(() => {
-    return [...document.querySelectorAll("g[data-merge-fragment]")].map(group => {
-      const svg = group.closest("svg")!;
-      const connector = svg.parentElement!;
-      const ours = connector.getAttribute("aria-label") === "本地差异连接带";
-      const side = ours ? "ours" : "theirs";
-      const line = [...document.querySelectorAll("[data-merge-pane=" + side + "] .cm-line")].find(line => line.textContent?.startsWith("const value ="))!;
-      const path = group.querySelector("path")!.getAttribute("d")!.split(" ").map(Number);
-      const y = ours ? path[2] : path[9];
-      return Math.abs(svg.getBoundingClientRect().top + y - line.getBoundingClientRect().top);
-    });
-  });
-  expect(geometry.every(error => error < 1)).toBe(true);
-  await page.getByRole("button", { name: /冲突 \d+：接受传入/ }).click();
-  await expectContinuous(page);
-  await expect(page.getByRole("button", { name: /冲突 \d+：接受传入/ })).toHaveCount(0);
-  await page.locator(".cm-content").nth(1).click();
-  await page.keyboard.press("Control+Home");
-  await page.keyboard.press("Enter");
-  await expectContinuous(page);
-  await page.keyboard.press("Control+z");
-  await expectContinuous(page);
-  await page.keyboard.press("Control+End");
-  await page.keyboard.type("\nconst appended = 1;\nconst appended2 = 2;");
-  await expectContinuous(page);
-  await page.keyboard.press("Control+z");
-  await expectContinuous(page);
-  await page.setViewportSize({ width: 1100, height: 700 });
-  await expectContinuous(page);
-  for (const [index, top] of [[0, 700], [2, 1200]]) {
-    await page.locator(".cm-scroller").nth(index).evaluate((element, top) => { element.scrollTop = top; }, top);
-    await expectContinuous(page);
+const fixture = "/tests/fixtures/merge-workspace.html";
+
+const PREFIX = Array.from({ length: 35 }, (_, index) => `const before${index} = ${index};\n`).join("");
+const SUFFIX = Array.from({ length: 65 }, (_, index) => `const after${index} = ${index};\n`).join("");
+const LOCAL = "const value = 1;\nconst extra = true;\n";
+const INCOMING = "const value = 2;\n";
+const MIDDLE = "const shared = 1;\n";
+const INSERTED_LOCAL = "const insertedLocal = 1;\n";
+const INSERTED_INCOMING = "const insertedRemote = 2;\n";
+
+const editor = (page: Page) => page.locator(".cm-editor");
+const editorContent = (page: Page) => page.locator(".cm-content");
+const lens = (page: Page, index: number) => page.locator(`[data-conflict-lens="${index}"]`);
+const lensButton = (page: Page, index: number, name: string) =>
+  lens(page, index).getByRole("button", { name, exact: true });
+const applyButton = (page: Page) => page.getByRole("button", { name: "应用更改", exact: true });
+const saveCloseButton = (page: Page) => page.getByRole("button", { name: "保存并关闭", exact: true });
+const allResolved = (page: Page) => page.getByText("所有冲突已解决", { exact: true });
+const unresolved = (page: Page, count: number) =>
+  page.getByText(`${count} 个冲突未解决`, { exact: true });
+const savedResult = (page: Page) => page.getByLabel("已保存结果");
+const rawMarkerLine = (page: Page, text: string) =>
+  page
+    .locator("[data-conflict-editor] .cm-line.cm-conflict-marker-line")
+    .filter({ hasText: text })
+    .first();
+
+const pageErrors = new WeakMap<Page, string[]>();
+
+async function openFixture(page: Page, query = "") {
+  let errors = pageErrors.get(page);
+  if (!errors) {
+    errors = [];
+    pageErrors.set(page, errors);
+    page.on("pageerror", (error) => errors!.push(error.message));
   }
+  await page.goto(fixture + query);
+  await expect(page.getByRole("region", { name: "解决合并冲突" })).toBeVisible();
+  return errors;
+}
+
+async function clickLens(page: Page, index: number, name: string) {
+  await lensButton(page, index, name).click();
+}
+
+async function useMenu(page: Page, name: string) {
+  await page.locator('summary[aria-label="更多合并操作"]').click();
+  await page.getByRole("menuitem", { name, exact: true }).click();
+}
+
+async function expectSavedResult(page: Page, expected: string) {
+  await expect.poll(async () => (await savedResult(page).textContent()) ?? "", { timeout: 15_000 }).toBe(
+    expected,
+  );
+}
+
+async function undoWithKeyboard(page: Page) {
+  await editorContent(page).focus();
+  await page.keyboard.press("Control+z");
+}
+
+async function appendToLine(page: Page, lineText: string, addition: string) {
+  await page.locator(".cm-line").filter({ hasText: lineText }).first().click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(addition);
+}
+
+async function expectActiveBlock(page: Page, index: number) {
+  await expect(page.locator("[data-conflict-active]")).toHaveAttribute(
+    "data-conflict-active",
+    String(index),
+  );
+}
+
+async function expectSyntaxHighlighted(page: Page) {
+  await expect(
+    page.locator("[data-conflict-editor] .cm-line .document-syntax-token").first(),
+  ).toBeVisible();
+}
+
+/**
+ * The inline editor is the only conflict editing surface now. Legacy file
+ * chrome, the conflict nav strip, the sticky action toolbar, and the old
+ * marker-label widgets must stay gone.
+ */
+async function expectNoLegacyChrome(page: Page) {
+  for (const selector of [
+    "[data-conflict-file-list]",
+    "[data-conflict-file]",
+    'select[aria-label="切换冲突文件"]',
+    "[data-conflict-nav]",
+    "[data-conflict-jump]",
+    "[data-conflict-toolbar]",
+    "[data-conflict-label]",
+    "[data-conflict-block]",
+  ]) {
+    await expect(page.locator(selector)).toHaveCount(0);
+  }
+  for (const name of ["上一个未解决冲突", "下一个未解决冲突"]) {
+    await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
+  }
+}
+
+test("one inline editor exposes CodeLens actions, raw markers, syntax tokens, native undo/redo and exact apply", async ({ page }) => {
+  const errors = await openFixture(page, "?scenario=multiple");
+  await expect(editor(page)).toHaveCount(1);
+  await expectNoLegacyChrome(page);
+
+  const header = page.getByRole("toolbar", { name: "合并工具栏" });
+  await expect(header).toBeVisible();
+  await expect(header).toContainText("demo.ts");
+  await expect(page.locator('summary[aria-label="更多合并操作"]')).toBeVisible();
+  for (const name of ["撤销合并编辑", "重做合并编辑", "自动换行"]) {
+    await expect(page.getByRole("button", { name, exact: true })).toBeVisible();
+  }
+
+  // Each unresolved block gets a CodeLens block widget with four real buttons.
+  await expect(lens(page, 0)).toBeVisible();
+  await expect(lens(page, 0)).toHaveClass(/cm-conflict-lens/);
+  await expect(lens(page, 1)).toBeVisible();
+  for (const name of ["接受当前更改", "接受传入更改", "接受双方更改", "比较更改"]) {
+    await expect(lensButton(page, 0, name)).toBeVisible();
+  }
+
+  // Raw conflict markers remain in the document, with the new line classes.
+  await expect(rawMarkerLine(page, "<<<<<<< HEAD")).toBeVisible();
+  await expect(rawMarkerLine(page, "=======")).toBeVisible();
+  await expect(rawMarkerLine(page, ">>>>>>> branch")).toBeVisible();
+  await expect(page.locator("[data-conflict-editor] .cm-conflict-marker-line").first()).toBeVisible();
+  for (const className of [
+    "cm-conflict-ours-line",
+    "cm-conflict-theirs-line",
+    "cm-conflict-changed-ours",
+    "cm-conflict-changed-theirs",
+  ]) {
+    await expect(page.locator(`[data-conflict-editor] .${className}`).first()).toBeVisible();
+  }
+
+  // The conflict editor now uses the same Shiki worker tokens as normal previews.
+  await expectSyntaxHighlighted(page);
+
+  await expect(unresolved(page, 2)).toBeVisible();
+  await expect(applyButton(page)).toBeDisabled();
+  await expect(saveCloseButton(page)).toBeDisabled();
+  await expectActiveBlock(page, 0);
+
+  await clickLens(page, 0, "接受传入更改");
+  await expect(unresolved(page, 1)).toBeVisible();
+  await expect(page.locator("[data-conflict-lens]")).toHaveCount(1);
+  await expect(lens(page, 1)).toHaveCount(0);
+  await expect(lens(page, 0)).toBeVisible();
+  await expect(rawMarkerLine(page, "<<<<<<< HEAD")).toBeVisible();
+  await expect(applyButton(page)).toBeDisabled();
+  await expectActiveBlock(page, 0);
+
+  // Undo is CodeMirror's native history and brings the whole block back.
+  await undoWithKeyboard(page);
+  await expect(unresolved(page, 2)).toBeVisible();
+  await expect(lens(page, 0)).toBeVisible();
+  await expect(lens(page, 1)).toBeVisible();
+  await expect(rawMarkerLine(page, "<<<<<<< HEAD")).toBeVisible();
+  await expect(applyButton(page)).toBeDisabled();
+  await expectActiveBlock(page, 0);
+
+  await page.getByRole("button", { name: "重做合并编辑", exact: true }).click();
+  await expect(unresolved(page, 1)).toBeVisible();
+  await expect(page.locator("[data-conflict-lens]")).toHaveCount(1);
+  await expect(lens(page, 1)).toHaveCount(0);
+  await expect(applyButton(page)).toBeDisabled();
+
+  await clickLens(page, 0, "接受当前更改");
+  await expect(allResolved(page)).toBeVisible();
+  await expect(page.locator("[data-conflict-lens]")).toHaveCount(0);
+  await expect(page.locator(".cm-conflict-marker-line")).toHaveCount(0);
+  await expect(applyButton(page)).toBeEnabled();
+  await expect(editor(page)).toHaveCount(1);
+
+  await applyButton(page).click();
+  await expectSavedResult(page, PREFIX + INCOMING + MIDDLE + LOCAL + SUFFIX);
+  await expect(page.getByLabel("已保存暂存选项")).toHaveText("true");
+  await expect(page.getByLabel("应用后暂存")).toBeChecked();
   expect(errors).toEqual([]);
 });
 
-for (const scenario of ["eof", "delete", "multiple"]) {
-  test(`keeps text continuous and resolves ${scenario} conflicts`, async ({ page }) => {
-    await page.goto(`/tests/fixtures/merge-workspace.html?scenario=${scenario}`);
-    await expectContinuous(page);
-    await page.getByRole("button", { name: "下一个未处理块" }).click();
-    await expectContinuous(page);
-    const accept = page.getByRole("button", { name: /冲突 \d+：接受传入/ }).first();
-    await accept.click();
-    await expectContinuous(page);
-    if (scenario === "multiple") {
-      await page.getByRole("button", { name: "下一个未处理块" }).click();
-      await accept.click();
-      await expectContinuous(page);
-    }
-    await expect(accept).toHaveCount(0);
-  });
-}
+test("direct keyboard editing inside a conflict block works in place and native undo restores it", async ({ page }) => {
+  const errors = await openFixture(page);
+  await expect(editor(page)).toHaveCount(1);
+  await expect(lens(page, 0)).toBeVisible();
+  await expect(unresolved(page, 1)).toBeVisible();
 
+  await appendToLine(page, "const extra = true;", " // inline edit");
+  await expect(page.locator(".cm-line").filter({ hasText: "// inline edit" })).toBeVisible();
+  await expect(editor(page)).toHaveCount(1);
+  await expect(lens(page, 0)).toBeVisible();
+  await expect(rawMarkerLine(page, "<<<<<<< HEAD")).toBeVisible();
+  await expect(unresolved(page, 1)).toBeVisible();
+  await expect(applyButton(page)).toBeDisabled();
 
-test("keeps merge drafts after closing, reopening and reloading the page", async ({ page }) => {
-  await page.goto("/tests/fixtures/merge-workspace.html");
-  await page.getByRole("button", { name: "下一个未处理块" }).click();
-  await page.getByRole("button", { name: /冲突 \d+：接受传入/ }).click();
-  const result = page.locator(".cm-editor").nth(1);
-  await expect(result).toContainText("const value = 2;");
-  await page.getByLabel("更多合并操作", { exact: true }).filter({ has: page.locator("svg") }).click();
-  await page.getByRole("menuitem", { name: "关闭合并编辑器", exact: true }).click();
-  await page.getByRole("button", { name: "重新打开冲突编辑器" }).click();
-  await expect(page.getByText("所有冲突已解决", { exact: false })).toBeVisible();
+  await page.keyboard.press("Control+z");
+  await expect(page.locator(".cm-line").filter({ hasText: "// inline edit" })).toHaveCount(0);
+  await expect(lens(page, 0)).toBeVisible();
+  await expect(rawMarkerLine(page, "<<<<<<< HEAD")).toBeVisible();
+  await expect(applyButton(page)).toBeDisabled();
+
+  await clickLens(page, 0, "接受传入更改");
+  await expect(allResolved(page)).toBeVisible();
+  await expect(page.locator("[data-conflict-lens]")).toHaveCount(0);
+  await applyButton(page).click();
+  await expectSavedResult(page, PREFIX + INCOMING + SUFFIX);
+  await expect(editor(page)).toHaveCount(1);
+  expect(errors).toEqual([]);
+});
+
+test("both sides, the compare drawer, whole-file local, and the read-only base drawer", async ({ page }) => {
+  const errors = await openFixture(page);
+  await expect(lens(page, 0)).toBeVisible();
+
+  await clickLens(page, 0, "比较更改");
+  let compare = page.locator("[data-conflict-compare]");
+  await expect(compare).toBeVisible();
+  await expect(compare).toContainText("本地版本");
+  await expect(compare).toContainText("传入版本");
+  await expect(compare).toContainText("const value = 1;");
+  await expect(compare).toContainText("const value = 2;");
+  await expect(compare.locator('[contenteditable="true"]')).toHaveCount(0);
+  await page.getByRole("button", { name: "关闭对照", exact: true }).click();
+  await expect(compare).toBeHidden();
+
+  await clickLens(page, 0, "接受双方更改");
+  await expect(allResolved(page)).toBeVisible();
+  await expect(page.locator("[data-conflict-lens]")).toHaveCount(0);
+  await expect(page.locator(".cm-conflict-marker-line")).toHaveCount(0);
+  await applyButton(page).click();
+  await expectSavedResult(page, PREFIX + LOCAL + INCOMING + SUFFIX);
+  await expect(applyButton(page)).toBeEnabled();
+
+  // Successful apply removes the draft, so a reload starts from the fixture again.
   await page.reload();
-  await expect(page.getByText("所有冲突已解决", { exact: false })).toBeVisible();
-  // 应用更改写入合并结果，并使用当前的暂存选项。
-  await expect(page.getByRole("button", { name: "应用更改", exact: true })).toBeEnabled();
+  await expect(page.getByRole("region", { name: "解决合并冲突" })).toBeVisible();
+  await expect(unresolved(page, 1)).toBeVisible();
+  await expect(lens(page, 0)).toBeVisible();
+
+  await useMenu(page, "查看共同基准版本");
+  compare = page.locator("[data-conflict-compare]");
+  await expect(compare).toBeVisible();
+  await expect(compare).toContainText("共同基准版本");
+  await expect(compare).toContainText("const value = 0;");
+  await expect(compare.locator('[contenteditable="true"]')).toHaveCount(0);
+  await page.getByRole("button", { name: "关闭对照", exact: true }).click();
+  await expect(compare).toBeHidden();
+
+  await useMenu(page, "使用整个本地版本");
+  await expect(allResolved(page)).toBeVisible();
+  await expect(page.locator("[data-conflict-lens]")).toHaveCount(0);
+  await expect(page.locator(".cm-conflict-marker-line")).toHaveCount(0);
+  await applyButton(page).click();
+  await expectSavedResult(page, PREFIX + LOCAL + SUFFIX);
+  await expect(page.getByLabel("已保存暂存选项")).toHaveText("true");
+  expect(errors).toEqual([]);
 });
 
+test("F7 and Shift+F7 cycle conflicts, the second lens resolves only its block, and selection advances", async ({ page }) => {
+  const errors = await openFixture(page, "?scenario=multiple");
+  await expect(lens(page, 0)).toBeVisible();
+  await expect(lens(page, 1)).toBeVisible();
+  await expectActiveBlock(page, 0);
 
-test("long Vue conflicts split ribbons at shared context and disappear when resolved", async ({ page }) => {
-  await page.goto("/tests/fixtures/merge-workspace.html?scenario=long-vue");
-  const ribbon = page.locator('g[data-merge-fragment]');
-  await expect(ribbon.first()).toBeVisible();
-  const common = page.locator('.cm-line').filter({ hasText: /data-shared=/ });
-  await expect(common.first()).toBeVisible();
-  expect(await common.evaluateAll(lines => lines.every(line => !/merge-(conflict|modified|inserted|deleted)/.test(line.className)))).toBe(true);
-  await expect(page.getByRole("button", { name: "冲突 1：接受本地", exact: true })).toHaveCount(1);
-  await expect(page.getByRole("button", { name: "冲突 1：接受传入", exact: true })).toHaveCount(1);
-  await page.getByRole("button", { name: "冲突 1：接受传入", exact: true }).click();
-  await expect(page.locator('g[data-merge-change="0"]')).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "冲突 1：接受本地", exact: true })).toHaveCount(0);
-  await page.getByRole("button", { name: "撤销合并编辑", exact: true }).click();
-  await expect(page.locator('g[data-merge-change="0"]').first()).toBeVisible();
-  await page.getByLabel("更多合并操作", { exact: true }).filter({ has: page.locator("svg") }).click();
-  await page.getByRole("menuitem", { name: "使用整个本地版本", exact: true }).click();
-  await expect(ribbon).toHaveCount(0);
-  await expect(page.locator('.cm-line.merge-conflict, .cm-line.merge-modified, .cm-line.merge-inserted, .cm-line.merge-deleted')).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /冲突 \d+：/ })).toHaveCount(0);
+  await editorContent(page).focus();
+  await page.keyboard.press("F7");
+  await expectActiveBlock(page, 1);
+  await expect(lens(page, 1)).toBeVisible();
+  await page.keyboard.press("Shift+F7");
+  await expectActiveBlock(page, 0);
+  await page.keyboard.press("F7");
+  await expectActiveBlock(page, 1);
+
+  // The lens targets its own block, not merely the active one.
+  await clickLens(page, 1, "接受传入更改");
+  await expect(unresolved(page, 1)).toBeVisible();
+  await expectActiveBlock(page, 0);
+  await expect(page.locator("[data-conflict-lens]")).toHaveCount(1);
+  await expect(editorContent(page)).toContainText("const extra = true;");
+
+  await clickLens(page, 0, "接受当前更改");
+  await expect(allResolved(page)).toBeVisible();
+  await expect(page.locator("[data-conflict-lens]")).toHaveCount(0);
+  await applyButton(page).click();
+  await expectSavedResult(page, PREFIX + LOCAL + MIDDLE + INCOMING + SUFFIX);
+  expect(errors).toEqual([]);
 });
 
-for (const state of ["partial", "resolved"]) {
-  test("opens " + state + " Vue results without decorations on handled changes", async ({ page }) => {
-    await page.goto("/tests/fixtures/merge-workspace.html?scenario=long-vue&state=" + state);
-    await expect(page.locator('.cm-editor')).toHaveCount(3);
-    await expect(page.locator('g[data-merge-change="0"]')).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "冲突 1：接受本地", exact: true })).toHaveCount(0);
-    if (state === "resolved") await expect(page.locator('g[data-merge-fragment]')).toHaveCount(0);
-    else await expect(page.getByRole("button", { name: "冲突 3：接受传入", exact: true })).toBeVisible();
-  });
-}
+test("deletion conflicts keep their raw markers and accepting the incoming deletion leaves an empty result", async ({ page }) => {
+  const errors = await openFixture(page, "?scenario=delete");
+  await expect(unresolved(page, 1)).toBeVisible();
+  await expect(lens(page, 0)).toBeVisible();
+  await expect(rawMarkerLine(page, "<<<<<<< HEAD")).toBeVisible();
+  await expect(rawMarkerLine(page, "=======")).toBeVisible();
+  await expect(rawMarkerLine(page, ">>>>>>> branch")).toBeVisible();
+  await expect(page.locator("[data-conflict-editor] .cm-conflict-ours-line").first()).toBeVisible();
 
-test("wrap preserves text and horizontal scrolling stays local to each pane", async ({ page }) => {
-  await page.goto("/tests/fixtures/merge-workspace.html?scenario=long-vue");
+  await clickLens(page, 0, "接受传入更改");
+  await expect(allResolved(page)).toBeVisible();
+  await expect(page.locator("[data-conflict-lens]")).toHaveCount(0);
+  await expect(page.locator(".cm-conflict-marker-line")).toHaveCount(0);
+  await applyButton(page).click();
+  await expectSavedResult(page, PREFIX + SUFFIX);
+  await expect(page.getByLabel("已保存暂存选项")).toHaveText("true");
+  expect(errors).toEqual([]);
+});
+
+test("accepting the local deletion removes the file, and add/add disables the base preview", async ({ page }) => {
+  const errors = await openFixture(page, "?scenario=file-deleted");
+  await expect(unresolved(page, 1)).toBeVisible();
+  await expect(lens(page, 0)).toBeVisible();
+  await useMenu(page, "使用整个本地版本");
+  await expect(allResolved(page)).toBeVisible();
+  await expect(page.locator("[data-conflict-lens]")).toHaveCount(0);
+  await expect(page.locator(".cm-conflict-marker-line")).toHaveCount(0);
+  await expect(applyButton(page)).toBeEnabled();
+  await applyButton(page).click();
+  await expectSavedResult(page, "<deleted>");
+  await expect(page.getByLabel("已保存暂存选项")).toHaveText("true");
+
+  await openFixture(page, "?scenario=add-add");
+  await expect(unresolved(page, 1)).toBeVisible();
+  await expect(lens(page, 0)).toBeVisible();
+  await page.locator('summary[aria-label="更多合并操作"]').click();
+  const baseItem = page.getByRole("menuitem", { name: "查看共同基准版本", exact: true });
+  await expect(baseItem).toBeVisible();
+  await expect(baseItem).toBeDisabled();
+  await page.getByRole("menuitem", { name: "使用整个传入版本", exact: true }).click();
+  await expect(allResolved(page)).toBeVisible();
+  await expect(page.locator("[data-conflict-lens]")).toHaveCount(0);
+  await applyButton(page).click();
+  await expectSavedResult(page, "export const answer = 42;\n");
+  expect(errors).toEqual([]);
+});
+
+test("recursive base content stays inside one outer conflict, and incomplete markers have no lens until fixed", async ({ page }) => {
+  const errors = await openFixture(page, "?scenario=recursive-base");
+  await expect(unresolved(page, 1)).toBeVisible();
+  await expect(page.locator(".cm-conflict-lens")).toHaveCount(1);
+  await expect(lens(page, 0)).toBeVisible();
+  await expect(lens(page, 1)).toHaveCount(0);
+  await expect(rawMarkerLine(page, "<<<<<<< HEAD")).toBeVisible();
+  await expect(page.locator("[data-conflict-editor] .cm-conflict-base-line").first()).toBeVisible();
+
+  await clickLens(page, 0, "比较更改");
+  const compare = page.locator("[data-conflict-compare]");
+  await expect(compare).toBeVisible();
+  await expect(compare).toContainText("本地版本");
+  await expect(compare).toContainText("传入版本");
+  await expect(compare).toContainText("共同基准版本");
+  await page.getByRole("button", { name: "关闭对照", exact: true }).click();
+  await expect(compare).toBeHidden();
+
+  await clickLens(page, 0, "接受传入更改");
+  await expect(allResolved(page)).toBeVisible();
+  await expect(page.locator("[data-conflict-lens]")).toHaveCount(0);
+  await applyButton(page).click();
+  await expectSavedResult(page, "{\nremote\n}\n");
+
+  await openFixture(page, "?scenario=incomplete");
+  await expect(editor(page)).toHaveCount(1);
+  await expect(page.locator("[data-conflict-lens]")).toHaveCount(0);
+  const incompleteAlert = page.getByRole("alert").filter({ hasText: /不完整|无法识别/ });
+  await expect(incompleteAlert.first()).toBeVisible();
+  await expect(incompleteAlert.first()).toContainText(/不完整|无法识别/);
+  await expect(applyButton(page)).toBeDisabled();
+  await expect(saveCloseButton(page)).toBeDisabled();
+
+  // Whole-file acceptance is the escape hatch for an unparseable block.
+  await useMenu(page, "使用整个本地版本");
+  await expect(allResolved(page)).toBeVisible();
+  await expect(page.locator("[data-conflict-lens]")).toHaveCount(0);
+  await expect(page.locator(".cm-conflict-marker-line")).toHaveCount(0);
+  await expect(applyButton(page)).toBeEnabled();
+  await applyButton(page).click();
+  await expectSavedResult(page, PREFIX + LOCAL + SUFFIX);
+  expect(errors).toEqual([]);
+});
+
+test("there is no extra file list or nav chrome, and the fixture's own file switch keeps per-file drafts", async ({ page }) => {
+  const errors = await openFixture(page, "?files=2");
+  await expect(editor(page)).toHaveCount(1);
+  await expectNoLegacyChrome(page);
+
+  const header = page.getByRole("toolbar", { name: "合并工具栏" });
+  await expect(header).toContainText("demo.ts");
+  await expect(lens(page, 0)).toBeVisible();
+  await clickLens(page, 0, "接受传入更改");
+  await expect(allResolved(page)).toBeVisible();
+  await expect(page.locator(".cm-conflict-lens")).toHaveCount(0);
+
+  // The fixture owns file selection now (the conflict workspace has no rail).
+  const fixtureToggle = page.getByRole("button", { name: "切换冲突文件", exact: true });
+  await expect(fixtureToggle).toBeVisible();
+  await fixtureToggle.click();
+  await expect(header).toContainText("another/demo.ts");
+  await expect(unresolved(page, 1)).toBeVisible();
+  await expect(lens(page, 0)).toBeVisible();
+  await expect(editor(page)).toHaveCount(1);
+  await fixtureToggle.click();
+  await expect(header).toContainText("demo.ts");
+  await expect(allResolved(page)).toBeVisible();
+  await expect(page.locator(".cm-conflict-lens")).toHaveCount(0);
+
+  // Even on a small viewport the workspace must not grow a second file picker.
+  await page.setViewportSize({ width: 520, height: 900 });
+  await expectNoLegacyChrome(page);
+  await fixtureToggle.click();
+  await expect(unresolved(page, 1)).toBeVisible();
+  await expect(lens(page, 0)).toBeVisible();
+  await fixtureToggle.click();
+  await expect(allResolved(page)).toBeVisible();
+  await expect(editor(page)).toHaveCount(1);
+  expect(errors).toEqual([]);
+});
+
+test("hidden tabs, a failed apply, and reload all preserve the resolved draft", async ({ page }) => {
+  const errors = await openFixture(page, "?files=2&save=fail");
+  await expect(lens(page, 0)).toBeVisible();
+  await clickLens(page, 0, "接受传入更改");
+  await expect(allResolved(page)).toBeVisible();
+
+  const hide = page.getByRole("button", { name: "切换其他标签", exact: true });
+  await hide.click();
+  await expect(editor(page)).toBeHidden();
+  await hide.click();
+  await expect(editor(page)).toBeVisible();
+  await expect(allResolved(page)).toBeVisible();
+  await expect(page.locator(".cm-conflict-lens")).toHaveCount(0);
+
+  await applyButton(page).click();
+  const failure = page.getByRole("alert").filter({ hasText: "模拟保存失败" });
+  await expect(failure).toBeVisible();
+  await expect(allResolved(page)).toBeVisible();
+  await expect(page.locator(".cm-conflict-lens")).toHaveCount(0);
+  await expect(page.locator(".cm-conflict-marker-line")).toHaveCount(0);
+  await expect(applyButton(page)).toBeEnabled();
+  await expect(editor(page)).toHaveCount(1);
+
+  await page.reload();
+  await expect(page.getByRole("region", { name: "解决合并冲突" })).toBeVisible();
+  await expect(allResolved(page)).toBeVisible();
+  await expect(page.locator(".cm-conflict-lens")).toHaveCount(0);
+  await expect(page.locator(".cm-conflict-marker-line")).toHaveCount(0);
+  await expect(applyButton(page)).toBeEnabled();
+
+  // Same draft, now without the injected save failure: applying it writes the resolved file.
+  await page.goto(fixture + "?files=2");
+  await expect(allResolved(page)).toBeVisible();
+  await expect(lens(page, 0)).toHaveCount(0);
+  await applyButton(page).click();
+  await expectSavedResult(page, PREFIX + INCOMING + SUFFIX);
+  await expect(page.getByLabel("已保存暂存选项")).toHaveText("true");
+  expect(errors).toEqual([]);
+});
+
+test("auto-stage false and save-and-close apply the chosen side and close the tab", async ({ page }) => {
+  const errors = await openFixture(page);
+  const stage = page.getByLabel("应用后暂存");
+  await expect(stage).toBeChecked();
+  await expect(lens(page, 0)).toBeVisible();
+  await clickLens(page, 0, "接受传入更改");
+  await expect(allResolved(page)).toBeVisible();
+  await stage.uncheck();
+  await expect(stage).not.toBeChecked();
+
+  await saveCloseButton(page).click();
+  await expect(page.getByRole("button", { name: "重新打开冲突编辑器", exact: true })).toBeVisible();
+  await expect(editor(page)).toHaveCount(0);
+  await expect(page.getByLabel("已保存暂存选项")).toHaveText("false");
+  await expectSavedResult(page, PREFIX + INCOMING + SUFFIX);
+  expect(errors).toEqual([]);
+});
+
+test("binary conflicts offer whole-side buttons and accepting incoming saves its bytes", async ({ page }) => {
+  const errors = await openFixture(page, "?scenario=binary");
+  await expect(editor(page)).toHaveCount(0);
+  await expect(page.locator("[data-conflict-lens]")).toHaveCount(0);
+  await expect(page.getByText("二进制文件无法逐行合并", { exact: true })).toBeVisible();
+  await expect(page.getByText("二进制文件：请选择要保留的版本", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "接受本地版本", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "接受传入版本", exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "接受传入版本", exact: true }).click();
+  await expect(page.getByLabel("已保存字节")).toHaveText("cmVtb3RlLWJ5dGVz");
+  await expect(page.getByLabel("已保存暂存选项")).toHaveText("true");
+  await expectSavedResult(page, "<deleted>");
+  expect(errors).toEqual([]);
+});
+
+test("wrapping toggles line wrapping without duplicating the single editor", async ({ page }) => {
+  const errors = await openFixture(page, "?scenario=wrapped-edges");
+  await expect(editor(page)).toHaveCount(1);
   const wrap = page.getByRole("button", { name: "自动换行", exact: true });
+  const whiteSpace = () => editorContent(page).evaluate((element) => getComputedStyle(element).whiteSpace);
   await expect(wrap).toHaveAttribute("aria-pressed", "true");
-  const sharedLine = page.locator('.cm-editor').nth(1).locator('.cm-line').filter({ hasText: 'data-shared="0"' });
-  const text = await sharedLine.first().textContent();
+  const wrappedWhiteSpace = await whiteSpace();
+  expect(wrappedWhiteSpace).not.toBe("pre");
   await wrap.click();
-  const scrollers = page.locator('.cm-scroller');
-  const previous = await scrollers.evaluateAll(elements => elements.map(element => element.scrollLeft));
-  await scrollers.nth(0).evaluate(element => { element.scrollLeft = 200; });
-  await expect.poll(() => scrollers.nth(0).evaluate(element => element.scrollLeft)).toBeGreaterThan(0);
-  expect(await scrollers.nth(1).evaluate(element => element.scrollLeft)).toBe(previous[1]);
-  expect(await scrollers.nth(2).evaluate(element => element.scrollLeft)).toBe(previous[2]);
+  await expect(wrap).toHaveAttribute("aria-pressed", "false");
+  await expect.poll(whiteSpace).toBe("pre");
   await wrap.click();
-  expect(await sharedLine.first().textContent()).toBe(text);
-  await page.setViewportSize({ width: 1100, height: 720 });
-  await expect(page.getByRole("button", { name: "冲突 1：接受本地", exact: true })).toBeVisible();
-});
-
-test("a spanning conflict keeps its block controls visible while scrolling", async ({ page }) => {
-  await page.goto("/tests/fixtures/merge-workspace.html?scenario=cross-screen");
-  await expect(page.getByRole("button", { name: "冲突 1：接受传入", exact: true })).toBeVisible();
-  await page.locator('.cm-scroller').nth(1).evaluate(element => { element.scrollTop = 600; });
-  await expect(page.getByRole("button", { name: "冲突 1：接受传入", exact: true })).toBeVisible();
-});
-
-test("keeps results across hidden tabs and file switches and retains drafts after save failure", async ({ page }) => {
-  await page.goto("/tests/fixtures/merge-workspace.html?files=2&save=fail");
-  await page.getByRole("button", { name: /冲突 \d+：接受传入/ }).click();
-  await page.getByRole("button", { name: "切换其他标签", exact: true }).click();
-  await page.getByRole("button", { name: "切换其他标签", exact: true }).click();
-  await expect(page.locator('.cm-editor').nth(1)).toContainText("const value = 2;");
-  await page.getByRole("button", { name: "切换冲突文件", exact: true }).click();
-  await page.getByRole("button", { name: "切换冲突文件", exact: true }).click();
-  await expect(page.locator('.cm-editor').nth(1)).toContainText("const value = 2;");
-  await page.getByRole("button", { name: "应用更改", exact: true }).click();
-  await expect(page.getByRole("alert")).toContainText("模拟保存失败");
-  await expect(page.locator('.cm-editor').nth(1)).toContainText("const value = 2;");
-  await page.reload();
-  await expect(page.getByText("所有冲突已解决", { exact: false })).toBeVisible();
-});
-
-
-test("merge panes hide scrollbars and use seamless ribbons without marker text", async ({ page }) => {
-  await page.goto("/tests/fixtures/merge-workspace.html?scenario=recursive-base");
-  const result = page.locator('[data-merge-pane="result"]');
-  await expect(result.locator('.cm-content')).not.toContainText("Temporary merge branch");
-  await expect(result.locator('.cm-content')).not.toContainText("=======");
-  await expect(result.locator('.cm-content')).not.toContainText(">>>>>>>");
-  await expect(result.locator('.cm-content')).not.toContainText("<<<<<<<");
-  await expect(page.getByRole("button", { name: /冲突 \d+：接受传入/ })).toBeVisible();
-  expect(await page.locator('.cm-scroller').evaluateAll(elements => elements.every(element => getComputedStyle(element).scrollbarWidth === "none"))).toBe(true);
-  await expect(page.locator('g[data-merge-fragment] path[stroke]')).toHaveCount(0);
-  await page.getByRole("button", { name: /冲突 \d+：接受传入/ }).click();
-  await expect(result.locator('.cm-content')).toContainText("remote");
-  await expect(result.locator('.cm-content')).not.toContainText("Temporary merge branch");
-});
-
-
-test("single-sided changes inside a wide marker do not become conflicts", async ({ page }) => {
-  await page.goto("/tests/fixtures/merge-workspace.html?scenario=mixed-changes");
-  await expect(page.getByText("1 个冲突未解决", { exact: true })).toBeVisible();
-  const result = page.locator('[data-merge-pane="result"]');
-  await expect(result.locator('.cm-content')).toContainText("@param customErrorHandler");
-  await expect(result.locator('.cm-content')).toContainText("headers: customErrorHandler");
-  const additions = result.locator('.cm-line').filter({ hasText: /@param customErrorHandler|signature extended|headers: customErrorHandler/ });
-  expect(await additions.evaluateAll(lines => lines.every(line => !line.classList.contains("merge-conflict")))).toBe(true);
-  await expect(page.getByRole("button", { name: /冲突 \d+：接受本地/ })).toHaveCount(1);
-  await expect(page.getByRole("button", { name: /冲突 \d+：接受传入/ })).toHaveCount(1);
-});
-
-test("incoming-only edits merge without conflict controls", async ({ page }) => {
-  await page.goto("/tests/fixtures/merge-workspace.html?scenario=incoming-only");
-  await expect(page.getByText("所有冲突已解决", { exact: true })).toBeVisible();
-  await expect(page.locator('[data-merge-pane="result"] .cm-content')).toContainText("headers: customErrorHandler");
-  await expect(page.getByRole("button", { name: /冲突 \d+：/ })).toHaveCount(0);
-  await expect(page.locator('g[data-merge-fragment]')).toHaveCount(0);
-});
-
-
-test("unequal conflict lengths never add padding and preserve real blank lines", async ({ page }) => {
-  await page.goto("/tests/fixtures/merge-workspace.html?scenario=no-padding");
-  await expectContinuous(page);
-  const result = page.locator('[data-merge-pane="result"] .cm-content');
-  await expect(result).toContainText("const base = 0;");
-  const before = await result.textContent();
-  const heights = await page.locator('.cm-content').evaluateAll(elements => elements.map(element => element.getBoundingClientRect().height));
-  expect(heights[0]).toBeGreaterThan(heights[1] + 1000);
-  await expect(page.locator('[data-merge-pane="result"] .cm-line').filter({ hasText: /^$/ })).toHaveCount(3);
-  await page.getByRole("button", { name: "自动换行", exact: true }).click();
-  await expectContinuous(page);
-  await page.setViewportSize({ width: 1100, height: 700 });
-  await expectContinuous(page);
-  expect(await result.textContent()).toBe(before);
-  await page.getByRole("button", { name: /冲突 \d+：接受传入/ }).click();
-  await expectContinuous(page);
-  await expect(result).toContainText("const remote = 1;");
-  await page.getByRole("button", { name: "撤销合并编辑", exact: true }).click();
-  await expectContinuous(page);
-  await expect(result).toContainText("const base = 0;");
-});
-
-
-for (const scenario of ["empty-result", "empty-result-eof"]) {
-  test(scenario + " shows a zero-height boundary without adding document lines", async ({ page }) => {
-    await page.goto("/tests/fixtures/merge-workspace.html?scenario=" + scenario);
-    const result = page.locator('[data-merge-pane="result"]');
-    const boundary = result.locator('[data-merge-empty]');
-    await expect(boundary).toHaveCount(1);
-    const style = await boundary.evaluate(element => {
-      const before = getComputedStyle(element, "::before");
-      return { height: before.height, position: before.position, color: before.backgroundColor, left: before.left, right: before.right, opacity: before.opacity, lineHeight: element.getBoundingClientRect().height };
-    });
-    expect(style.height).toBe("2px");
-    expect(style.position).toBe("absolute");
-    expect(style.left).toBe("0px");
-    expect(style.right).toBe("0px");
-    expect(style.color).not.toBe("rgba(0, 0, 0, 0)");
-    expect(style.lineHeight).toBe(22);
-    const gutter = result.locator(".cm-lineNumbers .merge-empty-gutter");
-    await expect(gutter).toHaveCount(1);
-    const gutterStyle = await gutter.evaluate(element => {
-      const before = getComputedStyle(element, "::before");
-      return { color: before.backgroundColor, opacity: before.opacity, left: before.left, right: before.right };
-    });
-    expect(gutterStyle).toEqual({ color: style.color, opacity: style.opacity, left: "0px", right: "0px" });
-    const gradients = await page.locator("g[data-merge-fragment] linearGradient").evaluateAll(elements => elements.map(element =>
-      [...element.querySelectorAll("stop")].map(stop => ({ color: stop.getAttribute("stop-color"), opacity: stop.getAttribute("stop-opacity") }))));
-    expect(gradients).toHaveLength(2);
-    expect(gradients.every(stops => stops.some(stop => stop.opacity === style.opacity))).toBe(true);
-    await expect(page.locator('.merge-alignment-spacer')).toHaveCount(0);
-    await page.getByRole("button", { name: /冲突 \d+：接受传入/ }).click();
-    await expect(boundary).toHaveCount(0);
-    await expect(result).toContainText("insertedRemote");
-    await page.getByRole("button", { name: "撤销合并编辑", exact: true }).click();
-    await expect(boundary).toHaveCount(1);
-  });
-}
-
-test("ribbon endpoints track the code on each scrolling frame", async ({ page }) => {
-  await page.goto("/tests/fixtures/merge-workspace.html?scenario=empty-result");
-  await expect(page.locator('g[data-merge-fragment]')).toHaveCount(2);
-  const samples = await page.evaluate(async () => {
-    const errors: number[] = [];
-    const scroller = document.querySelector('[data-merge-pane="result"] .cm-scroller')!;
-    for (let frame = 0; frame < 12; frame++) {
-      scroller.scrollTop += frame < 6 ? 11 : -11;
-      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
-      for (const group of document.querySelectorAll('g[data-merge-fragment]')) {
-        const id = group.getAttribute("data-merge-fragment")!;
-        const svg = group.closest("svg")!;
-        const ours = svg.parentElement!.getAttribute("aria-label") === "本地差异连接带";
-        const source = document.querySelector('[data-merge-pane="' + (ours ? "ours" : "theirs") + '"] [data-merge-highlight="' + id + '"]')!;
-        const target = document.querySelector('[data-merge-pane="result"] [data-merge-empty="' + id + '"]')!;
-        const coords = group.querySelector("path")!.getAttribute("d")!.split(" ").map(Number);
-        const svgTop = svg.getBoundingClientRect().top;
-        errors.push(Math.abs(svgTop + (ours ? coords[2] : coords[9]) - source.getBoundingClientRect().top));
-        errors.push(Math.abs(svgTop + (ours ? coords[9] : coords[2]) - target.getBoundingClientRect().top));
-      }
-    }
-    return errors;
-  });
-  expect(samples.length).toBeGreaterThan(0);
-  expect(Math.max(...samples)).toBeLessThanOrEqual(1);
-});
-
-
-test("small scrolls across an empty result do not skip a long incoming conflict", async ({ page }) => {
-  const errors: string[] = [];
-  page.on("pageerror", error => errors.push(error.message));
-  await page.setViewportSize({ width: 1400, height: 900 });
-  await page.goto("/tests/fixtures/merge-workspace.html?scenario=empty-result-long-incoming");
-  await expect(page.locator('[data-merge-pane="result"] [data-merge-empty]')).toHaveCount(1);
-  for (let mode = 0; mode < 2; mode++) {
-    const samples = await page.evaluate(async () => {
-      const result = document.querySelector('[data-merge-pane="result"] .cm-scroller')!;
-      const incoming = document.querySelector('[data-merge-pane="theirs"] .cm-scroller')!;
-      const boundary = result.querySelector('[data-merge-empty]')!;
-      const boundaryY = result.scrollTop + boundary.getBoundingClientRect().top - result.getBoundingClientRect().top;
-      const nextFrame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
-      result.scrollTop = boundaryY - 18;
-      for (let frame = 0; frame < 4; frame++) await nextFrame();
-      const samples: { jump: number; sourceError: number; visibleLines: number; ribbons: number }[] = [];
-      let previous = incoming.scrollTop;
-      for (let step = 0; step < 18; step++) {
-        const requested = result.scrollTop + (step < 9 ? 4 : -4);
-        result.scrollTop = requested;
-        await nextFrame();
-        const box = incoming.getBoundingClientRect();
-        const visibleLines = [...incoming.querySelectorAll('[data-merge-highlight]')].filter(line => {
-          const rect = line.getBoundingClientRect();
-          return rect.bottom > box.top && rect.top < box.bottom;
-        }).length;
-        const ribbons = document.querySelectorAll('[aria-label="传入差异连接带"] g[data-merge-fragment]').length;
-        samples.push({ jump: Math.abs(incoming.scrollTop - previous), sourceError: Math.abs(result.scrollTop - requested), visibleLines, ribbons });
-        previous = incoming.scrollTop;
-      }
-      return samples;
-    });
-    expect(samples).toHaveLength(18);
-    expect(Math.max(...samples.map(sample => sample.jump))).toBeLessThan(80);
-    expect(Math.max(...samples.map(sample => sample.sourceError))).toBeLessThanOrEqual(1);
-    expect(samples.every(sample => sample.visibleLines > 0 && sample.ribbons > 0)).toBe(true);
-    await expect(page.getByText("1 个冲突未解决", { exact: true })).toBeVisible();
-    await expectContinuous(page);
-    if (!mode) await page.getByRole("button", { name: "自动换行", exact: true }).click();
-  }
+  await expect(wrap).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(whiteSpace).toBe(wrappedWhiteSpace);
+  await expect(editor(page)).toHaveCount(1);
+  await expect(lens(page, 0)).toBeVisible();
   expect(errors).toEqual([]);
 });
 
-test("wrapped Vue changes keep their connections when one endpoint leaves the screen", async ({ page }) => {
-  const errors: string[] = [];
-  page.on("pageerror", error => errors.push(error.message));
-  await page.setViewportSize({ width: 1100, height: 450 });
-  await page.goto("/tests/fixtures/merge-workspace.html?scenario=wrapped-edges");
-  await expect(page.getByRole("button", { name: /冲突 \d+：接受传入/ }).first()).toBeVisible();
-  const checks = await page.evaluate(async () => {
-    let expectedConnections = 0, clippedConnections = 0, lastFrame = 0;
-    const endpointErrors: number[] = [];
-    const check = () => {
-      const frames = new Set<number>();
-      for (const side of ["ours", "theirs"]) {
-        const source = document.querySelector('[data-merge-pane="' + side + '"]')!;
-        const target = document.querySelector('[data-merge-pane="result"]')!;
-        const connector = document.querySelector('[aria-label="' + (side === "ours" ? "本地差异连接带" : "传入差异连接带") + '"]')!;
-        const svg = connector.querySelector("svg")!;
-        const sourceBox = source.getBoundingClientRect(), targetBox = target.getBoundingClientRect();
-        const visibleIds = (pane: Element, box: DOMRect) => [...pane.querySelectorAll('[data-merge-highlight], [data-merge-empty]')]
-          .filter(element => { const rect = element.getBoundingClientRect(); return rect.bottom > box.top && rect.top < box.bottom; })
-          .map(element => element.getAttribute("data-merge-highlight") ?? element.getAttribute("data-merge-empty"));
-        // Result highlights can belong only to the opposite source side.
-        const sourceIds = new Set((source.getAttribute("data-merge-fragments") ?? "").split(" "));
-        const ids = new Set([...visibleIds(source, sourceBox), ...visibleIds(target, targetBox)].filter(id => id !== null && sourceIds.has(id)));
-        for (const id of ids) {
-          const group = connector.querySelector('g[data-merge-fragment="' + id + '"]');
-          if (!group) throw new Error("Visible change lost connector: " + side + " / " + id);
-          expectedConnections++;
-        }
-        for (const group of connector.querySelectorAll('g[data-merge-fragment]')) {
-          frames.add(Number(group.getAttribute("data-merge-frame")));
-          const a = group.getAttribute("data-source-visibility"), b = group.getAttribute("data-result-visibility");
-          if ((a === "visible" && (b === "above" || b === "below")) || (b === "visible" && (a === "above" || a === "below"))) clippedConnections++;
-          const id = group.getAttribute("data-merge-fragment")!;
-          const path = group.querySelector("path")!.getAttribute("d")!.split(" ").map(Number);
-          const svgTop = svg.getBoundingClientRect().top;
-          for (const [pane, box, y] of [[source, sourceBox, side === "ours" ? path[2] : path[9]], [target, targetBox, side === "ours" ? path[9] : path[2]]] as const) {
-            const first = pane.querySelector('[data-merge-highlight="' + id + '"]');
-            if (!first) continue;
-            const rect = first.getBoundingClientRect();
-            if (rect.top >= box.top && rect.top < box.bottom) endpointErrors.push(Math.abs(svgTop + y - rect.top));
-          }
-        }
-      }
-      if (frames.size > 1) throw new Error("Mixed measurement frames: " + [...frames].join(","));
-      const frame = [...frames][0];
-      if (frame !== undefined) { if (frame < lastFrame) throw new Error("Old geometry overwrote new frame"); lastFrame = frame; }
-    };
-    for (const pane of ["result", "ours", "theirs"]) {
-      const scroller = document.querySelector('[data-merge-pane="' + pane + '"] .cm-scroller')!;
-      for (let step = 0; step < 64; step++) {
-        scroller.scrollTop += step < 32 ? 13 : -13;
-        await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
-        check();
-      }
-    }
-    // Check the stopped state too, without requiring another scroll to refresh it.
-    for (let frame = 0; frame < 3; frame++) { await new Promise<void>(resolve => requestAnimationFrame(() => resolve())); check(); }
-    return { expectedConnections, clippedConnections, endpointErrors };
+test("a long file opens with the first conflict revealed and F7 moves to the next block", async ({ page }) => {
+  const errors = await openFixture(page, "?scenario=long-vue");
+  await expect(editor(page)).toHaveCount(1);
+  await expect(lens(page, 0)).toBeVisible();
+  await expect(lens(page, 0)).toBeInViewport();
+  await expect(rawMarkerLine(page, "<<<<<<< HEAD")).toBeInViewport();
+  await expectActiveBlock(page, 0);
+
+  await editorContent(page).focus();
+  await page.keyboard.press("F7");
+  await expectActiveBlock(page, 1);
+  await expect(lens(page, 1)).toBeInViewport();
+  await page.keyboard.press("Shift+F7");
+  await expectActiveBlock(page, 0);
+  await expect(lens(page, 0)).toBeInViewport();
+
+  // Resolving the first block selects and reveals the next conflict.
+  await clickLens(page, 0, "接受传入更改");
+  await expect(unresolved(page, 1)).toBeVisible();
+  await expectActiveBlock(page, 0);
+  await expect(lens(page, 0)).toBeInViewport();
+  await expect(lens(page, 0)).toHaveClass(/cm-conflict-lens/);
+  await expect(editor(page)).toHaveCount(1);
+  expect(errors).toEqual([]);
+});
+
+test("cross-screen conflicts open on the unresolved block and resolved files apply without any lens", async ({ page }) => {
+  const errors = await openFixture(page, "?scenario=cross-screen&state=partial");
+  await expect(editor(page)).toHaveCount(1);
+  await expect(unresolved(page, 1)).toBeVisible();
+  await expect(lens(page, 0)).toBeVisible();
+  await expect(lens(page, 0)).toBeInViewport();
+  await expect(rawMarkerLine(page, "<<<<<<< HEAD")).toBeInViewport();
+
+  await clickLens(page, 0, "接受传入更改");
+  await expect(allResolved(page)).toBeVisible();
+  await expect(page.locator("[data-conflict-lens]")).toHaveCount(0);
+  await applyButton(page).click();
+  await expect.poll(async () => (await savedResult(page).textContent()) ?? "").toContain(
+    'data-change="first" data-version="local"',
+  );
+  const saved = (await savedResult(page).textContent()) ?? "";
+  expect(saved).toContain('data-change="second" data-version="remote"');
+  expect(saved).toContain("Shared context between conflicts");
+  expect(saved).not.toContain("<<<<<<<");
+
+  await openFixture(page, "?scenario=cross-screen&state=resolved");
+  await expect(editor(page)).toHaveCount(1);
+  await expect(allResolved(page)).toBeVisible();
+  await expect(page.locator("[data-conflict-lens]")).toHaveCount(0);
+  await expect(applyButton(page)).toBeEnabled();
+  expect(errors).toEqual([]);
+});
+
+test("marker-free incoming-only files open without a conflict lens and remain directly editable", async ({ page }) => {
+  const errors = await openFixture(page, "?scenario=incoming-only");
+  await expect(editor(page)).toHaveCount(1);
+  await expectNoLegacyChrome(page);
+  await expect(page.locator("[data-conflict-lens]")).toHaveCount(0);
+  await expect(page.locator(".cm-conflict-marker-line")).toHaveCount(0);
+  await expect(allResolved(page)).toBeVisible();
+  await expect(applyButton(page)).toBeEnabled();
+  await expect(editorContent(page)).toContainText("signature extended");
+  await expect(editorContent(page)).not.toContainText("<<<<<<<");
+  await expectSyntaxHighlighted(page);
+
+  await appendToLine(page, "return remote", " // manual");
+  await expect(page.locator(".cm-line").filter({ hasText: "return remote // manual" })).toBeVisible();
+  await expect(page.locator("[data-conflict-lens]")).toHaveCount(0);
+  await expect(editor(page)).toHaveCount(1);
+  await expect(applyButton(page)).toBeEnabled();
+  await applyButton(page).click();
+  const incoming =
+    "header\ndoc\n@param customErrorHandler\nsignature extended\nbody\nheaders: customErrorHandler\nsignal\nreturn remote\nend\n";
+  await expectSavedResult(page, incoming.replace("return remote", "return remote // manual"));
+  expect(errors).toEqual([]);
+});
+
+test("mixed-changes resolves by keeping the complete incoming version, not a partial merge", async ({ page }) => {
+  const errors = await openFixture(page, "?scenario=mixed-changes");
+  await expect(unresolved(page, 1)).toBeVisible();
+  await expect(lens(page, 0)).toBeVisible();
+  await expect(editorContent(page)).toContainText("return local");
+  await expect(editorContent(page)).toContainText("return remote");
+
+  await clickLens(page, 0, "接受传入更改");
+  await expect(allResolved(page)).toBeVisible();
+  await expect(page.locator("[data-conflict-lens]")).toHaveCount(0);
+  await applyButton(page).click();
+  const incoming =
+    "header\ndoc\n@param customErrorHandler\nsignature extended\nbody\nheaders: customErrorHandler\nsignal\nreturn remote\nend\n";
+  await expectSavedResult(page, incoming);
+  const saved = (await savedResult(page).textContent()) ?? "";
+  expect(saved).toContain("@param customErrorHandler");
+  expect(saved).toContain("signature extended");
+  expect(saved).toContain("headers: customErrorHandler");
+  expect(saved).toContain("return remote");
+  expect(saved).not.toContain("return local");
+  expect(saved).not.toContain("<<<<<<<");
+  expect(errors).toEqual([]);
+});
+
+for (const scenario of [
+  { name: "eof", query: "?scenario=eof", expected: () => PREFIX + INCOMING },
+  { name: "empty-result", query: "?scenario=empty-result", expected: () => PREFIX + INSERTED_INCOMING + SUFFIX },
+  {
+    name: "empty-result-eof",
+    query: "?scenario=empty-result-eof",
+    expected: () => "head\n" + INSERTED_INCOMING,
+  },
+  {
+    name: "no-padding",
+    query: "?scenario=no-padding",
+    expected: () => "const before0 = 0;\n\nconst remote = 1;\n\nconst after0 = 0;\n",
+  },
+]) {
+  test(`edge-of-file scenario ${scenario.name} resolves through its CodeLens and applies exactly`, async ({ page }) => {
+    const errors = await openFixture(page, scenario.query);
+    await expect(editor(page)).toHaveCount(1);
+    await expect(unresolved(page, 1)).toBeVisible();
+    await expect(lens(page, 0)).toBeVisible();
+    await expect(rawMarkerLine(page, "<<<<<<< HEAD")).toBeVisible();
+
+    await clickLens(page, 0, "接受传入更改");
+    await expect(allResolved(page)).toBeVisible();
+    await expect(page.locator("[data-conflict-lens]")).toHaveCount(0);
+    await expect(page.locator(".cm-conflict-marker-line")).toHaveCount(0);
+    await applyButton(page).click();
+    await expectSavedResult(page, scenario.expected());
+    expect(errors).toEqual([]);
   });
-  expect(checks.expectedConnections).toBeGreaterThan(0);
-  expect(checks.clippedConnections).toBeGreaterThan(0);
-  expect(checks.endpointErrors.length).toBeGreaterThan(0);
-  expect(Math.max(...checks.endpointErrors)).toBeLessThanOrEqual(1);
-  await expectContinuous(page);
-  await page.getByRole("button", { name: "切换其他标签", exact: true }).click();
-  await page.getByRole("button", { name: "切换其他标签", exact: true }).click();
-  await expect(page.locator('g[data-merge-fragment]').first()).toBeVisible();
-  await page.getByRole("button", { name: "自动换行", exact: true }).click();
-  await page.setViewportSize({ width: 1400, height: 700 });
-  await expectContinuous(page);
+}
+
+test("empty-result-long-incoming applies the complete large incoming block", async ({ page }) => {
+  const errors = await openFixture(page, "?scenario=empty-result-long-incoming");
+  await expect(editor(page)).toHaveCount(1);
+  await expect(unresolved(page, 1)).toBeVisible();
+  await expect(lens(page, 0)).toBeVisible();
+  await expect(page.locator("[data-conflict-editor] .cm-conflict-ours-line").first()).toBeVisible();
+  await expect(page.locator("[data-conflict-editor] .cm-conflict-theirs-line").first()).toBeVisible();
+
+  await clickLens(page, 0, "接受传入更改");
+  await expect(allResolved(page)).toBeVisible();
+  await expect(page.locator("[data-conflict-lens]")).toHaveCount(0);
+  await applyButton(page).click();
+
+  const before =
+    "<template>\n" +
+    Array.from({ length: 55 }, (_, index) => `  <!-- header ${index} -->\n`).join("");
+  const after =
+    '  <el-result v-if="error" icon="warning" :title="error" />\n' +
+    Array.from({ length: 80 }, (_, index) => `  <!-- shared footer ${index} -->\n`).join("") +
+    "</template>\n";
+  const incoming =
+    "  <nav>\n" +
+    Array.from(
+      { length: 37 },
+      (_, index) =>
+        `    <button data-page="${index}" class="flex min-w-0 items-center gap-3 rounded px-3 py-2">Page ${index}</button>\n`,
+    ).join("") +
+    "  </nav>\n";
+  await expectSavedResult(page, before + incoming + after);
   expect(errors).toEqual([]);
 });

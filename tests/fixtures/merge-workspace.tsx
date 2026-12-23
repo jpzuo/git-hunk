@@ -69,7 +69,12 @@ if (scenario === "mixed-changes" || scenario === "incoming-only") {
   const base = "header\ndoc\nsignature\nbody\nsignal\nreturn base\nend\n";
   const local = scenario === "incoming-only" ? base : base.replace("return base", "return local");
   const incoming = "header\ndoc\n@param customErrorHandler\nsignature extended\nbody\nheaders: customErrorHandler\nsignal\nreturn remote\nend\n";
-  Object.assign(file, { base_content: base, ours_content: local, theirs_content: incoming, initial_result: markers(local, incoming) });
+  Object.assign(file, {
+    base_content: base,
+    ours_content: local,
+    theirs_content: incoming,
+    initial_result: scenario === "incoming-only" ? incoming : markers(local, incoming),
+  });
 }
 if (scenario === "long-vue" || scenario === "cross-screen") {
   const header = "<!-- Shared file header -->\n<template>\n  <main>\n";
@@ -91,9 +96,47 @@ if (scenario === "long-vue" || scenario === "cross-screen") {
       (state === "resolved" ? remoteB : markers(localB, remoteB)) + footer,
   });
 }
+if (scenario === "binary") {
+  Object.assign(file, {
+    path: "assets/portal-logo.png",
+    binary: true,
+    base_content: null,
+    ours_content: null,
+    theirs_content: null,
+    initial_result: null,
+    ours_bytes_base64: "bG9jYWwtYnl0ZXM=",
+    theirs_bytes_base64: "cmVtb3RlLWJ5dGVz",
+  });
+}
+if (scenario === "incomplete") {
+  Object.assign(file, {
+    initial_result: prefix + markers(current, incoming).replace(">>>>>>> branch\n", "") + suffix,
+  });
+}
+if (scenario === "add-add") {
+  Object.assign(file, {
+    path: "src/new-module.ts",
+    base_content: null,
+    ours_content: "export const answer = 41;\n",
+    theirs_content: "export const answer = 42;\n",
+    initial_result: markers("export const answer = 41;\n", "export const answer = 42;\n"),
+  });
+}
+if (scenario === "file-deleted") {
+  Object.assign(file, {
+    path: "src/removed.ts",
+    ours_exists: false,
+    ours_content: null,
+    base_content: "export const removed = true;\n",
+    theirs_content: "export const replacement = true;\n",
+    initial_result: markers("", "export const replacement = true;\n"),
+  });
+}
 function Fixture() {
   const [open, setOpen] = useState(true), [visible, setVisible] = useState(true);
   const [applied, setApplied] = useState("");
+  const [stageOption, setStageOption] = useState("");
+  const [binaryResult, setBinaryResult] = useState("");
   const [selected, setSelected] = useState(file.path);
   const second: ConflictMergeData = { ...file, path: "another/" + file.path };
   return <div className="flex h-full min-h-0 flex-col">
@@ -101,12 +144,16 @@ function Fixture() {
       <button onClick={() => setVisible(value => !value)}>切换其他标签</button>
       <button onClick={() => setSelected(value => value === file.path ? second.path : file.path)}>切换冲突文件</button>
       <output aria-label="已保存结果">{applied}</output>
+      <output aria-label="已保存暂存选项">{stageOption}</output>
+      <output aria-label="已保存字节">{binaryResult}</output>
     </div>
     {open ? <div className={visible ? "flex min-h-0 flex-1" : "hidden"}><ConflictWorkspace
       workspace="merge-fixture" files={[file, ...(query.get("files") === "2" ? [second] : [])]} initialPath={selected} onSelectFile={setSelected}
       loading={false} error={null} onApply={async input => {
         if (query.get("save") === "fail") throw new Error("模拟保存失败：文件已被外部修改");
         setApplied(input.result_content ?? "<deleted>");
+        setStageOption(String(input.stage ?? true));
+        setBinaryResult(input.result_bytes_base64 ?? "");
       }} onReload={async () => {}} onClose={() => setOpen(false)}
     /></div> : <button type="button" onClick={() => setOpen(true)}>重新打开冲突编辑器</button>}
   </div>;
