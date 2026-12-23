@@ -99,6 +99,48 @@ test("copy then paste moves through the explorer clipboard", async ({ page }) =>
   });
 });
 
+test("copy then paste into the blank explorer area targets the workspace root", async ({ page }) => {
+  await page.goto("/tests/fixtures/app.html?explorer");
+  const panel = page.locator('[data-panel="explorer"]');
+  await panel.getByText("src", { exact: true }).click();
+  await panel.getByText("main.rs", { exact: true }).click();
+  await page.keyboard.press("Control+c");
+
+  const list = panel.locator("div.overflow-y-auto");
+  const box = (await list.boundingBox())!;
+  await list.click({ position: { x: 40, y: box.height - 10 } });
+  await page.keyboard.press("Control+v");
+
+  await expect.poll(async () => (await callsFor(page, "repo_fs_copy")).length).toBe(1);
+  expect((await callsFor(page, "repo_fs_copy"))[0].args).toEqual({
+    workspace: "/fixture/repo",
+    sources: ["rel:src/main.rs"],
+    destDir: "",
+    onConflict: "rename",
+  });
+});
+
+test("system clipboard paste into the blank explorer area targets the workspace root", async ({ page }) => {
+  await page.goto("/tests/fixtures/app.html?explorer&external-clipboard");
+  const panel = page.locator('[data-panel="explorer"]');
+  await panel.getByText("src", { exact: true }).click();
+  await panel.getByText("main.rs", { exact: true }).click();
+
+  const list = panel.locator("div.overflow-y-auto");
+  const box = (await list.boundingBox())!;
+  await list.click({ position: { x: 40, y: box.height - 10 } });
+  await page.keyboard.press("Control+v");
+
+  await expect.poll(async () => (await callsFor(page, "repo_fs_import")).length).toBe(1);
+  expect((await callsFor(page, "repo_fs_import"))[0].args).toMatchObject({
+    workspace: "/fixture/repo",
+    paths: ["abs:C:\\incoming\\copied.txt"],
+    destDir: "",
+    mode: "copy",
+    onConflict: "rename",
+  });
+});
+
 test("cut then paste moves the entry into the selected folder", async ({ page }) => {
   await page.goto("/tests/fixtures/app.html?explorer");
   const panel = page.locator('[data-panel="explorer"]');

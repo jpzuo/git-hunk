@@ -169,6 +169,7 @@ let documentSaveRelease: (() => void) | undefined;
 let hunkStageRelease: (() => void) | undefined;
 let firstHunkStaged = false;
 let syncFailureRelease: (() => void) | undefined;
+const publishReleases = new Map<string, () => void>();
 let statisticsSequence = 0;
 const documentVersion = (content: string | null) => content === null ? "missing" : `version:${content}`;
 const scriptsFixture = query.has("scripts");
@@ -198,7 +199,7 @@ const diskDocument = (workspace: unknown, file: unknown) => { const content = do
 
 Object.assign(window, {
   isTauri: true,
-  __fixture: { calls, status, releaseSnapshot: () => releaseSnapshot?.(), documentFiles, releaseDocumentSave: () => documentSaveRelease?.(), releaseHunkStage: () => hunkStageRelease?.(), releaseSyncFailure: () => syncFailureRelease?.(),
+  __fixture: { calls, status, releaseSnapshot: () => releaseSnapshot?.(), documentFiles, releaseDocumentSave: () => documentSaveRelease?.(), releaseHunkStage: () => hunkStageRelease?.(), releaseSyncFailure: () => syncFailureRelease?.(), releasePublish: () => { for (const release of publishReleases.values()) release(); publishReleases.clear(); },
     changeDocument: (file: string, content: string | null, workspace = path) => documentFiles.set(`${workspace}/${file}`, content),
     emit: (event: string, payload: unknown) => eventHandlers.get(event)?.forEach(id => callbacks.get(id)?.({event, payload, id: 1})) },
   __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: () => {} },
@@ -369,6 +370,9 @@ Object.assign(window, {
         return { success: true, stdout: `同步完成 (${args.strategy ?? "merge"})`, stderr: "" };
       }
       if (command === "repo_publish_branch") {
+        if (query.has("publish-delay") && args.workspace === path) await new Promise<void>(resolve => {
+          publishReleases.set(String(args.workspace), resolve);
+        });
         if (query.has("push-error"))
           throw new Error("remote rejected publishing");
         status.upstream = `${args.remote}/${status.branch}`;
@@ -577,6 +581,7 @@ Object.assign(window, {
       }
       // 资源管理器写操作的模拟：读目录反映最新状态，便于断言新建/删除后的界面。
       if (query.has("explorer")) {
+        if (query.has("external-clipboard") && command === "system_clipboard_files") return ["C:\\incoming\\copied.txt"];
         if (command === "repo_read_dir") {
           const dir = String(args.path ?? "");
           return explorerEntries.filter((entry: { path: string }) => (dir ? entry.path.startsWith(`${dir}/`) && !entry.path.slice(dir.length + 1).includes("/") : !entry.path.includes("/")));
@@ -608,10 +613,11 @@ Object.assign(window, {
         }
         if (command === "repo_fs_move" || command === "repo_fs_copy" || command === "repo_fs_import") {
           const destDir = String(args.destDir ?? "");
-          const sources = (args.sources as string[] | undefined) ?? [];
+          const sources = (args.sources as string[] | undefined) ?? (args.paths as string[] | undefined) ?? [];
           const items = sources.map(source => {
-            const relative = source.replace(/^rel:/, "");
-            const target = destDir ? `${destDir}/${relative.split("/").pop()}` : relative.split("/").pop();
+            const relative = source.replace(/^(rel|abs):/, "");
+            const name = relative.split(/[\\/]/).pop() ?? relative;
+            const target = destDir ? `${destDir}/${name}` : name;
             const entry = explorerEntries.find((item: { path: string }) => item.path === relative);
             if (entry) { entry.path = target; }
             return { source, target_path: target, action: command === "repo_fs_move" ? "moved" : "copied" };
@@ -654,6 +660,42 @@ Object.assign(window, {
         }
         if (command === "repo_read_file") return { path: args.path, name: "file.ts", text_content: "current workspace version", is_binary: false, is_image: false, is_markdown: false, size: 25, line_count: 1 };
       }
+      if (query.has("stashed") && command === "repo_stash_detail") return {
+        oid: args.oid, short_oid: String(args.oid).slice(0, 7), message: "stashed changes\n", summary: "stashed changes",
+        author_name: "Fixture Author", author_email: "fixture@example.com", timestamp: 1700000000, parents: [],
+        files: [{ ...change, path: "stashed.ts", status: "modified" }, { ...change, path: "added.ts", status: "added", additions: 2, deletions: 0 }],
+        file_count: 2, additions: 3, deletions: 1,
+      };
+      if (query.has("stashed") && command === "repo_stash_file_pair" && args.path === "added.ts") return {
+        path: "added.ts", old_path: null, status: "added",
+        old_content: "", new_content: "const stashedNew = 1;\nconst stashedSecond = 2;\n",
+        old_exists: false, new_exists: true, binary: false, truncated: false,
+        version_token: "stash-added-version", additions: 2, deletions: 0,
+        conflict_blocks: [], conflict_working_content: null,
+        hunks: [{
+          index: 0, header: "@@ -0,0 +1,2 @@", old_start: 0, old_lines: 0, new_start: 1, new_lines: 2,
+          additions: 2, deletions: 0,
+          lines: [
+            { kind: "addition", content: "const stashedNew = 1;", old_lineno: null, new_lineno: 1, no_newline: false },
+            { kind: "addition", content: "const stashedSecond = 2;", old_lineno: null, new_lineno: 2, no_newline: false },
+          ],
+        }],
+      };
+      if (query.has("stashed") && command === "repo_stash_file_pair") return {
+        path: String(args.path), old_path: null, status: "modified",
+        old_content: "const stashedBefore = 1;\n", new_content: "const stashedAfter = 1;\n",
+        old_exists: true, new_exists: true, binary: false, truncated: false,
+        version_token: "stash-version", additions: 1, deletions: 1,
+        conflict_blocks: [], conflict_working_content: null,
+        hunks: [{
+          index: 0, header: "@@ -1 +1 @@", old_start: 1, old_lines: 1, new_start: 1, new_lines: 1,
+          additions: 1, deletions: 1,
+          lines: [
+            { kind: "deletion", content: "const stashedBefore = 1;", old_lineno: 1, new_lineno: null, no_newline: false },
+            { kind: "addition", content: "const stashedAfter = 1;", old_lineno: null, new_lineno: 1, no_newline: false },
+          ],
+        }],
+      };
       if (query.has("stashed") && command === "repo_commit_detail") return {
         oid: args.oid, short_oid: String(args.oid).slice(0, 7), message: "stashed changes\n", summary: "stashed changes",
         author_name: "Fixture Author", author_email: "fixture@example.com", timestamp: 1700000000, parents: [],

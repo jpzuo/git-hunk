@@ -263,6 +263,9 @@ export function createApi(workspace: string | null) {
     cleanUntracked: () => call<SyncResult>("repo_clean_untracked"),
     continueOperation: () => call<SyncResult>("repo_continue_operation"),
     cancelOperation: () => call<void>("repo_cancel_operation"),
+    /** 取消指定工作区正在进行的 Git 操作；不校验当前工作区，供已切走的后台操作取消用。 */
+    cancelOperationForWorkspace: (workspace: string) =>
+      invoke<void>("repo_cancel_operation", { workspace }),
     abortOperation: () => call<SyncResult>("repo_abort_operation"),
     publishBranch: (remote?: string) =>
       call<SyncResult>("repo_publish_branch", { remote: remote ?? null }),
@@ -350,6 +353,10 @@ export function createApi(workspace: string | null) {
 
     // ---------------- Stash ----------------
     stashes: () => call<StashInfo[]>("repo_stashes"),
+    stashDetail: (oid: string) =>
+      call<CommitDetail>("repo_stash_detail", { oid }),
+    stashFilePair: (oid: string, path: string) =>
+      call<FilePair>("repo_stash_file_pair", { oid, path }),
     stashSave: (
       message?: string,
       includeUntracked = false,

@@ -2,10 +2,14 @@
 use crate::error::{AppError, AppResult};
 use crate::operations::{
     self, MergeMode, MergePlan, MergeResult, run_git_cli, run_git_cli_network,
+    run_git_cli_with_timeout,
 };
 use git2::{Direction, ErrorCode, Oid, Repository};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
+
+/// 只读的 ls-remote 探测不应拖住整个发布/推送流程。
+const REMOTE_PROBE_TIMEOUT: Duration = Duration::from_secs(30);
 
 fn invalid(message: impl Into<String>) -> AppError {
     AppError::State(message.into())
@@ -328,9 +332,10 @@ pub struct PushPlan {
     pub behind: Option<usize>,
 }
 fn remote_oid(repo: &Repository, endpoint: &str, reference: &str) -> AppResult<Option<String>> {
-    let result = run_git_cli_network(
+    let result = run_git_cli_with_timeout(
         root(repo)?,
         &["ls-remote", "--refs", "--", endpoint, reference],
+        REMOTE_PROBE_TIMEOUT,
     )?;
     for line in result.stdout.lines() {
         if let Some((oid, name)) = line.split_once('\t') {

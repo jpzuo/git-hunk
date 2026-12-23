@@ -22,7 +22,7 @@ pub(crate) fn visited_commits(repo: &Repository) -> usize {
     paging::visited(repo)
 }
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::error::{AppError, AppResult};
 use crate::model::{
@@ -200,36 +200,29 @@ fn build_ref_map(repo: &Repository) -> AppResult<HashMap<String, Vec<CommitRef>>
 // 提交详情
 // ---------------------------------------------------------------------------
 
-/// 读取单个提交的详情（含变更文件列表与统计）。
+/// 收集两棵树之间的变更文件及逐文件增删统计。
 ///
-/// 变更文件通过「第一父提交 tree → 本提交 tree」的 diff 得出；
-/// 根提交则与空 tree 比较（即所有文件都是新增）。
-pub fn read_commit_detail(repo: &Repository, oid: &str) -> AppResult<CommitDetail> {
-    let oid = Oid::from_str(oid)
-        .map_err(|_| crate::error::AppError::State(format!("invalid commit oid: {oid}")))?;
-    let commit = repo.find_commit(oid)?;
-
-    let new_tree = commit.tree()?;
-    let parent_tree = match commit.parent_count() {
-        0 => None,
-        _ => Some(commit.parent(0)?.tree()?),
-    };
-
+/// `old_tree == None` 表示与空树比较；`find_renames` 只在同一组已知文件前后
+/// 之间开启，避免把 Stash 的未跟踪文件误配成已跟踪文件的迁移。
+fn collect_changed_files(
+    repo: &Repository,
+    old_tree: Option<&git2::Tree<'_>>,
+    new_tree: &git2::Tree<'_>,
+    find_renames: bool,
+) -> AppResult<Vec<crate::model::ChangedFile>> {
     let mut opts = git2::DiffOptions::new();
     opts.include_typechange(true);
 
-    let mut diff =
-        repo.diff_tree_to_tree(parent_tree.as_ref(), Some(&new_tree), Some(&mut opts))?;
+    let mut diff = repo.diff_tree_to_tree(old_tree, Some(new_tree), Some(&mut opts))?;
 
-    // 开启 rename 检测，避免重命名被拆成删除 + 新增
-    let mut find = git2::DiffFindOptions::new();
-    find.renames(true).rename_threshold(50);
-    let _ = diff.find_similar(Some(&mut find));
+    if find_renames {
+        // 开启 rename 检测，避免重命名被拆成删除 + 新增
+        let mut find = git2::DiffFindOptions::new();
+        find.renames(true).rename_threshold(50);
+        let _ = diff.find_similar(Some(&mut find));
+    }
 
     let mut files = Vec::new();
-    let mut total_add = 0u32;
-    let mut total_del = 0u32;
-
     for (idx, delta) in diff.deltas().enumerate() {
         let status = match delta.status() {
             git2::Delta::Added => crate::model::FileStatus::Added,
@@ -254,18 +247,18 @@ pub fn read_commit_detail(repo: &Repository, oid: &str) -> AppResult<CommitDetai
             .map(|p| p.to_string_lossy().replace('\\', "/"))
             .filter(|p| *p != path);
 
-        let binary = delta.new_file().is_binary() || delta.old_file().is_binary();
-
-        let (add, del) = match git2::Patch::from_diff(&diff, idx) {
-            Ok(Some(patch)) => patch
-                .line_stats()
-                .map(|(_, a, d)| (a as u32, d as u32))
-                .unwrap_or((0, 0)),
-            _ => (0, 0),
-        };
-
-        total_add += add;
-        total_del += del;
+        // 二进制标记在补丁生成后才完整；只看 delta 会漏掉体积很小的含 NUL 文件。
+        let patch = git2::Patch::from_diff(&diff, idx).ok().flatten();
+        let binary = delta.new_file().is_binary()
+            || delta.old_file().is_binary()
+            || patch.as_ref().is_some_and(|patch| {
+                patch.delta().new_file().is_binary() || patch.delta().old_file().is_binary()
+            });
+        let (add, del) = patch
+            .as_ref()
+            .and_then(|patch| patch.line_stats().ok())
+            .map(|(_, additions, deletions)| (additions as u32, deletions as u32))
+            .unwrap_or((0, 0));
 
         files.push(crate::model::ChangedFile {
             path,
@@ -285,16 +278,25 @@ pub fn read_commit_detail(repo: &Repository, oid: &str) -> AppResult<CommitDetai
             conflict_count: 0,
         });
     }
+    Ok(files)
+}
 
+fn build_commit_detail(
+    commit: &git2::Commit<'_>,
+    oid: &str,
+    files: Vec<crate::model::ChangedFile>,
+) -> CommitDetail {
+    let total_add = files.iter().map(|file| file.additions).sum();
+    let total_del = files.iter().map(|file| file.deletions).sum();
     let short = commit
         .as_object()
         .short_id()
         .map(|b| b.as_str().unwrap_or("").to_string())
-        .unwrap_or_else(|_| oid.to_string().chars().take(7).collect());
+        .unwrap_or_else(|_| oid.chars().take(7).collect());
 
     let author = commit.author();
 
-    Ok(CommitDetail {
+    CommitDetail {
         oid: oid.to_string(),
         short_oid: short,
         message: commit.message().unwrap_or("").to_string(),
@@ -307,7 +309,72 @@ pub fn read_commit_detail(repo: &Repository, oid: &str) -> AppResult<CommitDetai
         files,
         additions: total_add,
         deletions: total_del,
-    })
+    }
+}
+
+/// 读取单个提交的详情（含变更文件列表与统计）。
+///
+/// 变更文件通过「第一父提交 tree → 本提交 tree」的 diff 得出；
+/// 根提交则与空 tree 比较（即所有文件都是新增）。
+pub fn read_commit_detail(repo: &Repository, oid: &str) -> AppResult<CommitDetail> {
+    let oid = Oid::from_str(oid)
+        .map_err(|_| crate::error::AppError::State(format!("invalid commit oid: {oid}")))?;
+    let commit = repo.find_commit(oid)?;
+
+    let new_tree = commit.tree()?;
+    let parent_tree = match commit.parent_count() {
+        0 => None,
+        _ => Some(commit.parent(0)?.tree()?),
+    };
+    let files = collect_changed_files(repo, parent_tree.as_ref(), &new_tree, true)?;
+    Ok(build_commit_detail(&commit, &oid.to_string(), files))
+}
+
+/// 只接受当前 Stash 栈中的提交，防止把普通多父合并提交当成储藏读取。
+fn find_stash_commit<'repo>(
+    repo: &'repo Repository,
+    oid: &str,
+) -> AppResult<git2::Commit<'repo>> {
+    let oid = Oid::from_str(oid)
+        .map_err(|_| crate::error::AppError::State(format!("invalid stash oid: {oid}")))?;
+    let reflog = repo.reflog("refs/stash")?;
+    if !reflog.iter().any(|entry| entry.id_new() == oid) {
+        return Err(crate::error::AppError::State(
+            "该 Stash 储藏记录已不存在，请刷新储藏列表".into(),
+        ));
+    }
+    repo.find_commit(oid).map_err(Into::into)
+}
+
+/// 收集 Stash 的完整文件范围：已跟踪改动 + 随 `git stash push -u`
+/// 保存在第三父提交里的未跟踪文件。后者不在 Stash 主提交树中，必须单独比较空树。
+fn collect_stash_files(
+    repo: &Repository,
+    commit: &git2::Commit<'_>,
+) -> AppResult<Vec<crate::model::ChangedFile>> {
+    let base_tree = commit.parent(0)?.tree()?;
+    let tracked_tree = commit.tree()?;
+    let mut files = collect_changed_files(repo, Some(&base_tree), &tracked_tree, true)?;
+
+    if commit.parent_count() > 2 {
+        let untracked_tree = commit.parent(2)?.tree()?;
+        let mut seen: HashSet<String> = files.iter().map(|file| file.path.clone()).collect();
+        for file in collect_changed_files(repo, None, &untracked_tree, false)? {
+            if seen.insert(file.path.clone()) {
+                files.push(file);
+            }
+        }
+    }
+
+    files.sort_by(|left, right| left.path.cmp(&right.path));
+    Ok(files)
+}
+
+/// 读取 Stash 详情。列表同时包含已跟踪变更和储藏进去的未跟踪新增文件。
+pub fn read_stash_detail(repo: &Repository, oid: &str) -> AppResult<CommitDetail> {
+    let commit = find_stash_commit(repo, oid)?;
+    let files = collect_stash_files(repo, &commit)?;
+    Ok(build_commit_detail(&commit, &commit.id().to_string(), files))
 }
 
 /// 读取「某个提交中某个文件」的 diff，用于点击提交里的文件时预览。
@@ -335,20 +402,16 @@ pub fn read_commit_file_diff(
 /// - 修改前内容取自**第一父提交**的 tree；根提交没有父，`old_exists = false`
 /// - 修改后内容取自**本提交**的 tree；文件被删除时 `new_exists = false`
 /// - 二进制或超大文件不返回全文（避免 WebView 卡死），只保留 hunks
-pub fn read_file_pair(repo: &Repository, commit_oid: &str, path: &str) -> AppResult<FilePair> {
-    let oid = Oid::from_str(commit_oid)
-        .map_err(|_| AppError::State(format!("invalid commit oid: {commit_oid}")))?;
-    let commit = repo.find_commit(oid)?;
-    let new_tree = commit.tree()?;
-    let parent_tree = match commit.parent_count() {
-        0 => None,
-        _ => Some(commit.parent(0)?.tree()?),
-    };
-
+fn read_tree_file_pair(
+    repo: &Repository,
+    parent_tree: Option<&git2::Tree<'_>>,
+    new_tree: &git2::Tree<'_>,
+    path: &str,
+) -> AppResult<FilePair> {
     let normalized = path.replace('\\', "/");
 
     // 先拿 diff，既用于 hunks，也用于确定真实路径（重命名场景）
-    let diff = crate::git::read_tree_diff_file(repo, parent_tree.as_ref(), &new_tree, &normalized)?;
+    let diff = crate::git::read_tree_diff_file(repo, parent_tree, new_tree, &normalized)?;
     if diff.truncated {
         return Ok(crate::git::empty_pair(diff));
     }
@@ -358,12 +421,11 @@ pub fn read_file_pair(repo: &Repository, commit_oid: &str, path: &str) -> AppRes
 
     // 取两侧内容
     let old_blob = parent_tree
-        .as_ref()
         .and_then(|t| read_blob_at(repo, t, old_path.as_deref().unwrap_or(&new_path)));
     let new_blob = if diff.status == FileStatus::Deleted {
         None
     } else {
-        read_blob_at(repo, &new_tree, &new_path)
+        read_blob_at(repo, new_tree, &new_path)
     };
 
     // 二进制判定优先用 diff 的结论，其次看 blob
@@ -414,6 +476,49 @@ pub fn read_file_pair(repo: &Repository, commit_oid: &str, path: &str) -> AppRes
         conflict_blocks: Vec::new(),
         conflict_working_content: None,
     })
+}
+
+pub fn read_file_pair(repo: &Repository, commit_oid: &str, path: &str) -> AppResult<FilePair> {
+    let oid = Oid::from_str(commit_oid)
+        .map_err(|_| AppError::State(format!("invalid commit oid: {commit_oid}")))?;
+    let commit = repo.find_commit(oid)?;
+    let new_tree = commit.tree()?;
+    let parent_tree = match commit.parent_count() {
+        0 => None,
+        _ => Some(commit.parent(0)?.tree()?),
+    };
+    read_tree_file_pair(repo, parent_tree.as_ref(), &new_tree, path)
+}
+
+fn tree_has_blob(tree: &git2::Tree<'_>, path: &str) -> bool {
+    tree.get_path(std::path::Path::new(path))
+        .is_ok_and(|entry| entry.kind() == Some(git2::ObjectType::Blob))
+}
+
+/// 读取 Stash 中单个文件的完整前后内容。
+///
+/// 已跟踪文件仍比较第一父提交与 Stash 提交树；未跟踪新增文件只存在于第三父
+/// 提交的树中，因此旧侧视为不存在，新侧直接读取该树的 blob。
+pub fn read_stash_file_pair(repo: &Repository, stash_oid: &str, path: &str) -> AppResult<FilePair> {
+    let commit = find_stash_commit(repo, stash_oid)?;
+    let normalized = path.replace('\\', "/");
+    let base_tree = commit.parent(0)?.tree()?;
+    let tracked_tree = commit.tree()?;
+
+    if tree_has_blob(&tracked_tree, &normalized) || tree_has_blob(&base_tree, &normalized) {
+        return read_tree_file_pair(repo, Some(&base_tree), &tracked_tree, &normalized);
+    }
+
+    if commit.parent_count() > 2 {
+        let untracked_tree = commit.parent(2)?.tree()?;
+        if tree_has_blob(&untracked_tree, &normalized) {
+            return read_tree_file_pair(repo, None, &untracked_tree, &normalized);
+        }
+    }
+
+    Err(AppError::State(format!(
+        "文件 {normalized} 不在此 Stash 储藏中"
+    )))
 }
 
 /// Compare one file as it exists in any two commits.

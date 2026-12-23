@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { CodeLine } from "./CodeLine";
-import { detectLanguage, highlightLines, type LineTokens } from "../highlighter";
+import { useCodeHighlight } from "../hooks/useCodeHighlight";
 
 function previewLines(text: string): string[] {
   const normalized = text.replace(/\r\n/g, "\n");
@@ -40,32 +40,12 @@ export function ConflictCodeBlock({
 }: Props) {
   const normalized = useMemo(() => text.replace(/\r\n/g, "\n"), [text]);
   const lines = useMemo(() => previewLines(normalized), [normalized]);
-  const source = useMemo(
-    () => (normalized.endsWith("\n") ? normalized.slice(0, -1) : normalized),
-    [normalized],
-  );
-  const highlightKey = path + "\u0000" + source;
-  const [highlight, setHighlight] = useState<{ key: string; tokens: LineTokens[] | null } | null>(null);
   const [expanded, setExpanded] = useState(false);
-  const tokens = highlight?.key === highlightKey ? highlight.tokens : null;
+  const { tokens } = useCodeHighlight(normalized || null, path, 0, lines.length - 1);
 
   useEffect(() => {
     setExpanded(false);
-    if (!source) return;
-    let active = true;
-    const language = detectLanguage(path);
-    if (!language) return;
-    void highlightLines(source, language)
-      .then((next) => {
-        if (active) setHighlight({ key: highlightKey, tokens: next });
-      })
-      .catch(() => {
-        if (active) setHighlight({ key: highlightKey, tokens: null });
-      });
-    return () => {
-      active = false;
-    };
-  }, [source, path, highlightKey]);
+  }, [normalized, path]);
 
   const lineHeight = 19;
   const long = maxLines !== undefined && lines.length > maxLines;
@@ -107,7 +87,7 @@ export function ConflictCodeBlock({
                     (wrap ? "whitespace-pre-wrap [overflow-wrap:anywhere]" : "whitespace-pre")
                   }
                 >
-                  {tokens?.[index] ? <CodeLine tokens={tokens[index]} fallback={line} /> : line || " "}
+                  <CodeLine tokens={tokens.get(index) ?? null} fallback={line || " "} />
                 </span>
               </div>
             ))}

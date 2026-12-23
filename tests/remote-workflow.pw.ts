@@ -173,25 +173,75 @@ test("failed pull and push requests release the status action", async ({ page })
   await expect(push).toBeEnabled();
 });
 
-test("a sync finishing after a workspace switch still clears the shared loading state", async ({
-  page,
-}) => {
+test("a sync in one workspace neither spins nor disables another workspace", async ({ page }) => {
   await page.goto("/tests/fixtures/app.html?published&scripts&two-workspaces&sync-delay&sync-error");
-  const sync = page.getByRole("button", { name: "同步当前分支", exact: true });
-  await sync.click();
+  const syncA = page.getByRole("button", { name: "同步当前分支", exact: true });
+  await syncA.click();
   await expect.poll(async () => (await calls(page, "repo_sync")).length).toBe(1);
-  await expect(sync).toBeDisabled();
+  await expect(syncA).toBeDisabled();
+  await expect(syncA.locator("svg")).toHaveClass(/animate-spin/);
 
-  // 模拟切换工作区期间旧请求才失败：刷新后的 api.isCurrent() 为 false，
-  // 但共享的 loading 必须在旧请求收尾时恢复，不能影响新工作区。
+  // A 的请求还挂着时切到 B：B 的底栏立即可用且不转圈。
   await page.locator('[data-ws-path="/fixture/other"]').click();
   await expect(page.locator('[data-ws-path="/fixture/other"]')).toHaveClass(/bg-\[#252c34\]/);
+  const syncB = page.getByRole("button", { name: "同步当前分支", exact: true });
+  await expect(syncB).toBeEnabled();
+  await expect(syncB.locator("svg")).not.toHaveClass(/animate-spin/);
+
+  // 在 A 完成前切回 A：A 自己的进行中状态仍在；释放后恢复正常。
+  await page.locator('[data-ws-path="/fixture/repo"]').click();
+  await expect(page.locator('[data-ws-path="/fixture/repo"]')).toHaveClass(/bg-\[#252c34\]/);
+  const backToA = page.getByRole("button", { name: "同步当前分支", exact: true });
+  await expect(backToA).toBeDisabled();
+  await expect(backToA.locator("svg")).toHaveClass(/animate-spin/);
   await page.evaluate(() =>
     (
       window as unknown as { __fixture: { releaseSyncFailure: () => void } }
     ).__fixture.releaseSyncFailure(),
   );
+  await expect(backToA).toBeEnabled();
+  await expect(backToA.locator("svg")).not.toHaveClass(/animate-spin/);
+});
+
+test("a publish in workspace A does not block workspace B and keeps A's own busy state", async ({
+  page,
+}) => {
+  await page.goto("/tests/fixtures/app.html?scripts&two-workspaces&publish-delay");
+  const publishA = page.getByRole("button", { name: "发布当前分支", exact: true });
+  await publishA.click();
+  await expect.poll(async () => (await calls(page, "repo_publish_branch")).length).toBe(1);
+  await expect(publishA).toBeDisabled();
+  await expect(publishA.locator("svg")).toHaveClass(/animate-spin/);
+
+  // B 不仅不被 A 的 loading 禁用，还能独立发起自己的发布。
+  await page.locator('[data-ws-path="/fixture/other"]').click();
+  await expect(page.locator('[data-ws-path="/fixture/other"]')).toHaveClass(/bg-\[#252c34\]/);
+  const publishB = page.getByRole("button", { name: "发布当前分支", exact: true });
+  await expect(publishB).toBeEnabled();
+  await expect(publishB.locator("svg")).not.toHaveClass(/animate-spin/);
+  await publishB.click();
+  await expect.poll(async () => (await calls(page, "repo_publish_branch")).length).toBe(2);
+  expect((await calls(page, "repo_publish_branch")).map((call) => call.args.workspace)).toEqual([
+    "/fixture/repo",
+    "/fixture/other",
+  ]);
+  // B 发布成功后自己的 busy 解除，底栏恢复为普通同步入口。
   await expect(page.getByRole("button", { name: "同步当前分支", exact: true })).toBeEnabled();
+
+  // 切回 A：A 之前挂起的发布仍显示进行中，直到它真正结束。
+  await page.locator('[data-ws-path="/fixture/repo"]').click();
+  await expect(page.locator('[data-ws-path="/fixture/repo"]')).toHaveClass(/bg-\[#252c34\]/);
+  const pendingA = page.getByRole("button", { name: "同步当前分支", exact: true });
+  await expect(pendingA).toBeDisabled();
+  await expect(pendingA.locator("svg")).toHaveClass(/animate-spin/);
+
+  await page.evaluate(() =>
+    (
+      window as unknown as { __fixture: { releasePublish: () => void } }
+    ).__fixture.releasePublish(),
+  );
+  await expect(pendingA).toBeEnabled();
+  await expect(pendingA.locator("svg")).not.toHaveClass(/animate-spin/);
 });
 
 test("several remotes ask which one to publish to and publish nothing on cancel", async ({

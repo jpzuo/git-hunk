@@ -435,8 +435,6 @@ export default function App() {
   const [worktreeDialog, setWorktreeDialog] = useState<{ workspace: string; client: RepositoryApi } | null>(null);
   const [mergeDialog, setMergeDialog] = useState<{ workspace: string; client: RepositoryApi; targetBranch: string; sourceRef?: string } | null>(null);
   const [branchQuickPickMode, setBranchQuickPickMode] = useState<BranchActionMode>("manage");
-  const [syncLoading, setSyncLoading] = useState(false);
-  const syncRequest = useRef(0);
   const [remoteDialog, setRemoteDialog] = useState<{ workspace: string; client: RepositoryApi; action: RemoteAction; targetBranch: string } | null>(null);
   // QuickPick 请求栈：多远端选择、选择文件、选择 Stash、新建标签都复用同一个选择器。
   const [picker, setPicker] = useState<(PickRequest & { resolve: (value: string | null) => void }) | null>(null);
@@ -672,7 +670,7 @@ export default function App() {
       tabPairReqRef.current.set(tabId, request);
       setTabLoadingMap((prev) => ({ ...prev, [tabId]: true }));
       try {
-        const p = await api.commitFilePair(oid, path);
+        const p = await api.stashFilePair(oid, path);
         if (!isCurrent()) return;
         putBoundedTabPair(tabId, p, tabs);
       } catch (e) {
@@ -727,7 +725,7 @@ export default function App() {
       setStashDetail(null);
       setSelectedStashFile(null);
       try {
-        const d = await api.commitDetail(s.oid);
+        const d = await api.stashDetail(s.oid);
         if (!api.isCurrent() || request !== stashDetailRequest.current) return;
         setStashDetail(d);
         const first = d.files[0];
@@ -2617,6 +2615,8 @@ export default function App() {
       confirmGitAction(status?.workdir ?? "", title, [], `${message}${detail ? `\n\n${detail}` : ""}`),
   });
   remoteActionsRef.current = remoteActions;
+  // 底栏/提交表单的 loading 只跟随当前工作区自己的远端动作；其它工作区的请求不会污染这里。
+  const syncLoading = status ? remoteActions.isBusy(status.workdir) : false;
   const onUnstageFile = withStaging(async (path: string) => {
     await api.unstageFile(path);
   });
@@ -2712,27 +2712,10 @@ export default function App() {
     true,
   );
 
-  // 远程同步操作：默认一键执行，只有需要选远端或确认强推时才打断。
-  const runRemoteAction = useCallback(
-    async (task: () => Promise<void>) => {
-      const request = ++syncRequest.current;
-      setSyncLoading(true);
-      try {
-        await task();
-      } finally {
-        // 这个 loading 属于 App 的共享 UI 状态，不随 api 实例失效。切换工作区后
-        // 旧请求仍会以 StaleWorkspaceError 或网络错误结束；若在这里按
-        // api.isCurrent() 跳过收尾，新工作区的同步按钮会被永久禁用。
-        // 用请求序号只会由最后一次操作清除，避免旧请求覆盖新请求的加载态。
-        if (syncRequest.current === request) setSyncLoading(false);
-      }
-    },
-    [],
-  );
-
-  const onPull = () => runRemoteAction(() => remoteActions.pull());
-  const onPush = () => runRemoteAction(() => remoteActions.push());
-  const onSync = () => runRemoteAction(() => remoteActions.sync());
+  // 远端操作在 useRemoteActions 内按工作区登记 busy；这里不再包一层全局 loading。
+  const onPull = () => remoteActions.pull();
+  const onPush = () => remoteActions.push();
+  const onSync = () => remoteActions.sync();
 
   const onStashPop = withStash(async (index: number) => {
     const res = await api.stashPop(index);

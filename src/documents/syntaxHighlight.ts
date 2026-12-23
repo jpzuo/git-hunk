@@ -1,9 +1,8 @@
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { StateEffect, StateField, type Text } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, type DecorationSet, type ViewUpdate } from "@codemirror/view";
-import { detectLanguage, highlightLines } from "../highlighter";
+import { detectLanguage, openSyntaxSession, type LineTokens, type SyntaxSession } from "../highlighter";
 import { rangeSyntaxDecorations } from "../highlight/decorations";
-import { MAX_HIGHLIGHT_CHARS } from "../highlight/languages";
 
 const setSyntax = StateEffect.define<DecorationSet>();
 const syntax = StateField.define<DecorationSet>({
@@ -19,8 +18,9 @@ const syntax = StateField.define<DecorationSet>({
 /** Lines highlighted ahead of the viewport so small scrolls need no new request. */
 const VIEWPORT_MARGIN_LINES = 40;
 
-/** Use the same dual-theme TextMate tokens as the original file and diff previews. */
+/** Use the same incremental dual-theme TextMate tokens as file previews. */
 export function documentSyntaxHighlight(path: string) {
+  const lang = detectLanguage(path);
   return [
     // Suppress minimalSetup's default palette while keeping language parsing/indentation.
     syntaxHighlighting(HighlightStyle.define([])),
@@ -29,26 +29,28 @@ export function documentSyntaxHighlight(path: string) {
       private timer: ReturnType<typeof setTimeout> | undefined;
       private sequence = 0;
       private destroyed = false;
-      private running = false;
-      private ready = false;
-      /** Tokens per line number for the current document version. */
-      private cache = new Map<number, import("../highlighter").LineTokens>();
-      private cachedDoc: Text | null = null;
+      private session: SyntaxSession | null = null;
+      private sessionDoc: Text | null = null;
       constructor(private view: EditorView) { this.schedule(0); }
       update(update: ViewUpdate) {
-        if (update.docChanged) this.schedule(120);
+        if (update.docChanged) {
+          // Parser state belongs to the old text. Reset now so an in-flight
+          // response cannot decorate the edited document after it resolves.
+          this.session?.close();
+          this.session = null;
+          this.sessionDoc = null;
+          this.schedule(120);
+        }
         else if (update.viewportChanged) this.schedule(40);
       }
       private schedule(delay: number) {
         clearTimeout(this.timer);
-        const sequence = ++this.sequence;
-        this.ready = false;
-        this.timer = setTimeout(() => { this.ready = true; if (!this.running) void this.highlight(sequence); }, delay);
+        this.timer = setTimeout(() => void this.highlight(), delay);
       }
-      /** Visible line range plus margin, or null when the document is too large to highlight. */
+      /** Visible line range plus margin, as one-based inclusive CodeMirror line numbers. */
       private target(): [number, number] | null {
         const doc = this.view.state.doc;
-        if (doc.length > MAX_HIGHLIGHT_CHARS || doc.lines === 0) return null;
+        if (doc.lines === 0) return null;
         let from = doc.lines, to = 1;
         for (const range of this.view.visibleRanges) {
           from = Math.min(from, doc.lineAt(range.from).number);
@@ -56,40 +58,53 @@ export function documentSyntaxHighlight(path: string) {
         }
         return [Math.max(1, from - VIEWPORT_MARGIN_LINES), Math.min(doc.lines, to + VIEWPORT_MARGIN_LINES)];
       }
-      private async highlight(sequence: number) {
-        this.running = true; this.ready = false;
+      private async highlight() {
+        if (this.destroyed) return;
         const doc = this.view.state.doc;
+        if (this.sessionDoc !== doc) {
+          this.session?.close();
+          this.session = lang ? openSyntaxSession(lang, doc.toString()) : null;
+          this.sessionDoc = doc;
+        }
+        const session = this.session;
+        const range = this.target();
+        if (!session || !range) {
+          this.view.dispatch({ effects: setSyntax.of(Decoration.none) });
+          return;
+        }
+        const sequence = ++this.sequence;
+        const [from, to] = range;
         try {
-          if (this.cachedDoc !== doc) { this.cachedDoc = doc; this.cache.clear(); }
-          const range = this.target();
-          if (!range) {
+          const tokens = await session.requestRange(from - 1, to - 1);
+          if (
+            this.destroyed
+            || this.session !== session
+            || sequence !== this.sequence
+            || this.view.state.doc !== doc
+          ) return;
+          if (!tokens) {
             this.view.dispatch({ effects: setSyntax.of(Decoration.none) });
             return;
           }
-          const [from, to] = range;
-          const missing: number[] = [];
-          for (let line = from; line <= to; line++) if (!this.cache.has(line)) missing.push(line);
-          if (missing.length) {
-            // One request covers the contiguous span of unknown lines; the
-            // worker returns tokens only for that span instead of the whole file.
-            const start = missing[0], end = missing[missing.length - 1];
-            const text = doc.sliceString(doc.line(start).from, doc.line(end).to);
-            const tokens = await highlightLines(text, detectLanguage(path));
-            if (this.destroyed || sequence !== this.sequence || this.view.state.doc !== doc) return;
-            for (let line = start; line <= end; line++) this.cache.set(line, tokens?.[line - start] ?? []);
+          const byLine = new Map<number, LineTokens>();
+          for (let index = 0; index < tokens.length; index++) {
+            byLine.set(from + index, tokens[index]);
           }
-        } finally {
-          this.running = false;
+          this.view.dispatch({
+            effects: setSyntax.of(rangeSyntaxDecorations(byLine, doc, from, to)),
+          });
+        } catch {
+          if (!this.destroyed && this.session === session && this.view.state.doc === doc) {
+            this.view.dispatch({ effects: setSyntax.of(Decoration.none) });
+          }
         }
-        if (this.destroyed) return;
-        if (sequence !== this.sequence || this.view.state.doc !== doc) {
-          if (this.ready) void this.highlight(this.sequence);
-          return;
-        }
-        const current = this.target() ?? [1, 1];
-        this.view.dispatch({ effects: setSyntax.of(rangeSyntaxDecorations(this.cache, doc, current[0], current[1])) });
       }
-      destroy() { this.destroyed = true; clearTimeout(this.timer); }
+      destroy() {
+        this.destroyed = true;
+        clearTimeout(this.timer);
+        this.session?.close();
+        this.session = null;
+      }
     }),
   ];
 }
