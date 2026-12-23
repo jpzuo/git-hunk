@@ -118,7 +118,6 @@ export function detectLanguage(path: string): string | null {
   return EXT_TO_LANG[ext] ?? null;
 }
 
-export const MAX_HIGHLIGHT_CHARS = 80_000;
 export function isKnownLanguage(lang: string | null): boolean {
   return lang !== null;
 }

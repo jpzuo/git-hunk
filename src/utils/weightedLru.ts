@@ -29,4 +29,9 @@ export class WeightedLru<T> {
       this.entries.delete(oldest);
     }
   }
+
+  clear() {
+    this.entries.clear();
+    this.weight = 0;
+  }
 }

@@ -45,6 +45,9 @@ mod history_tests;
 mod pair_tests;
 
 #[cfg(test)]
+mod stash_tests;
+
+#[cfg(test)]
 mod operation_tests;
 
 #[cfg(test)]
@@ -251,6 +254,8 @@ pub fn run() {
             commands::repo_cancel_operation,
             // Stash
             commands::repo_stashes,
+            commands::repo_stash_detail,
+            commands::repo_stash_file_pair,
             commands::repo_stash_save,
             commands::repo_stash_pop,
             commands::repo_stash_apply,

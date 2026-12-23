@@ -1,6 +1,8 @@
 //! Tauri 命令层：全异步卸载至后台线程池，杜绝阻塞 GUI 主消息循环。
 
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard, TryLockError};
+use std::time::{Duration, Instant};
 use tauri::Manager;
 
 use crate::error::{AppError, AppResult};
@@ -11,6 +13,9 @@ use crate::model::{
 };
 use crate::state::AppState;
 
+const REPO_GATE_WAIT_TIMEOUT: Duration = Duration::from_secs(120);
+const REPO_GATE_POLL_INTERVAL: Duration = Duration::from_millis(20);
+
 async fn run_blocking<F, T>(f: F) -> AppResult<T>
 where
     F: FnOnce() -> AppResult<T> + Send + 'static,
@@ -19,6 +24,109 @@ where
     tauri::async_runtime::spawn_blocking(f)
         .await
         .map_err(|e| AppError::State(format!("后台任务执行异常: {e}")))?
+}
+
+/// 等待仓库写锁时也要有界：排队期间响应取消，避免操作无限期停在后台队列里。
+fn acquire_repo_gate<'a>(
+    gate: &'a Mutex<()>,
+    generation: &AtomicU64,
+    expected: u64,
+) -> AppResult<MutexGuard<'a, ()>> {
+    acquire_repo_gate_with_timeout(gate, generation, expected, REPO_GATE_WAIT_TIMEOUT)
+}
+
+fn acquire_repo_gate_with_timeout<'a>(
+    gate: &'a Mutex<()>,
+    generation: &AtomicU64,
+    expected: u64,
+    timeout: Duration,
+) -> AppResult<MutexGuard<'a, ()>> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        match gate.try_lock() {
+            Ok(guard) => return Ok(guard),
+            Err(TryLockError::Poisoned(_)) => {
+                return Err(AppError::State("repository lock poisoned".into()));
+            }
+            Err(TryLockError::WouldBlock) => {
+                if generation.load(Ordering::SeqCst) != expected {
+                    return Err(AppError::State(
+                        "Git 操作已取消；请检查当前仓库状态，已完成的步骤会保留".into(),
+                    ));
+                }
+                if Instant::now() >= deadline {
+                    return Err(AppError::State(
+                        "等待其他 Git 操作结束超时；请稍后重试或取消当前操作".into(),
+                    ));
+                }
+                std::thread::sleep(REPO_GATE_POLL_INTERVAL);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod gate_wait_tests {
+    use super::*;
+    use std::sync::Arc;
+    use std::thread;
+
+    #[test]
+    fn gate_wait_returns_error_on_timeout() {
+        let gate = Mutex::new(());
+        let held = gate.lock().unwrap();
+        let generation = AtomicU64::new(0);
+        let started = Instant::now();
+        let result = acquire_repo_gate_with_timeout(&gate, &generation, 0, Duration::from_millis(40));
+        let error = match result {
+            Ok(_) => panic!("held gate should time out"),
+            Err(error) => error.to_string(),
+        };
+        assert!(error.contains("等待其他 Git 操作结束超时"), "{error}");
+        assert!(started.elapsed() < Duration::from_secs(2));
+        drop(held);
+    }
+
+    #[test]
+    fn gate_wait_cancelled_while_queued() {
+        let gate = Arc::new(Mutex::new(()));
+        let held = gate.lock().unwrap();
+        let generation = Arc::new(AtomicU64::new(7));
+        let waiter_gate = Arc::clone(&gate);
+        let waiter_generation = Arc::clone(&generation);
+        let waiter = thread::spawn(move || {
+            match acquire_repo_gate_with_timeout(&waiter_gate, &waiter_generation, 7, Duration::from_secs(5)) {
+                Ok(_) => None,
+                Err(error) => Some(error.to_string()),
+            }
+        });
+        thread::sleep(Duration::from_millis(40));
+        generation.fetch_add(1, Ordering::SeqCst);
+        let error = waiter
+            .join()
+            .unwrap()
+            .expect("cancelled waiter must not acquire the gate");
+        assert!(error.contains("Git 操作已取消"), "{error}");
+        drop(held);
+    }
+
+    #[test]
+    fn gate_wait_acquires_after_holder_releases() {
+        let gate = Arc::new(Mutex::new(()));
+        let held = gate.lock().unwrap();
+        let generation = Arc::new(AtomicU64::new(0));
+        let waiter_gate = Arc::clone(&gate);
+        let waiter_generation = Arc::clone(&generation);
+        let waiter = thread::spawn(move || {
+            match acquire_repo_gate_with_timeout(&waiter_gate, &waiter_generation, 0, Duration::from_secs(1)) {
+                Ok(_guard) => None,
+                Err(error) => Some(error.to_string()),
+            }
+        });
+        thread::sleep(Duration::from_millis(30));
+        drop(held);
+        assert_eq!(waiter.join().unwrap(), None);
+    }
 }
 
 /// Resolve the caller's workspace before scheduling; never consult global active state.
@@ -51,9 +159,7 @@ where
         .search_generation(&workspace, "operation")?;
     let expected = generation.load(Ordering::SeqCst);
     run_blocking(move || {
-        let _write = gate
-            .lock()
-            .map_err(|_| AppError::State("repository lock poisoned".into()))?;
+        let _write = acquire_repo_gate(&gate, &generation, expected)?;
         let _operation = crate::process::begin_operation(generation, expected)?;
         app.state::<AppState>().workspace_path(&workspace)?;
         f(&git2::Repository::open(path)?)
@@ -77,9 +183,7 @@ where
         .search_generation(&workspace, "operation")?;
     let expected = generation.load(Ordering::SeqCst);
     run_blocking(move || {
-        let _write = gate
-            .lock()
-            .map_err(|_| AppError::State("repository lock poisoned".into()))?;
+        let _write = acquire_repo_gate(&gate, &generation, expected)?;
         let _operation = crate::process::begin_operation(generation, expected)?;
         app.state::<AppState>().workspace_path(&workspace)?;
         f(&mut git2::Repository::open(path)?)
@@ -770,6 +874,33 @@ pub async fn repo_commit_file_pair(
 ) -> AppResult<crate::model::FilePair> {
     run_with_repo_unlocked(app, workspace, move |repo| {
         crate::history::read_file_pair(repo, &oid, &path)
+    })
+    .await
+}
+
+/// 读取 Stash 详情：已跟踪改动与随储藏保存的未跟踪新增文件。
+#[tauri::command]
+pub async fn repo_stash_detail(
+    workspace: String,
+    app: tauri::AppHandle,
+    oid: String,
+) -> AppResult<crate::model::CommitDetail> {
+    run_with_repo_unlocked(app, workspace, move |repo| {
+        crate::history::read_stash_detail(repo, &oid)
+    })
+    .await
+}
+
+/// 读取 Stash 中单个文件的完整前后内容（包括第三父提交中的未跟踪文件）。
+#[tauri::command]
+pub async fn repo_stash_file_pair(
+    workspace: String,
+    app: tauri::AppHandle,
+    oid: String,
+    path: String,
+) -> AppResult<crate::model::FilePair> {
+    run_with_repo_unlocked(app, workspace, move |repo| {
+        crate::history::read_stash_file_pair(repo, &oid, &path)
     })
     .await
 }

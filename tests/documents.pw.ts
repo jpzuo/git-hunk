@@ -212,3 +212,33 @@ test("recently closed saved files retain undo history and cold files are exclude
   await editor(page).press("Control+z"); await expect(editor(page)).toContainText("const next = 2;");
   await expect(page.locator('[data-tab-id="preview:file.ts"] [aria-label="未保存修改"]')).toBeVisible();
 });
+
+test("a large document highlights the scrolled viewport with continued multiline grammar state", async ({page}) => {
+  await page.goto("/tests/fixtures/app.html?documents");
+  const content = Array.from({length: 500}, (_, index) => {
+    if (index === 60) return "/* block begins before the requested viewport";
+    if (index > 60 && index <= 92) return `hiddenInBlockComment ${index}`;
+    if (index === 93) return "*/";
+    return `const value${index} = ${index};`;
+  }).join("\n");
+  await page.evaluate((text) => {
+    (window as unknown as {__fixture: {changeDocument: (path: string, content: string) => void}})
+      .__fixture.changeDocument("file.ts", text);
+  }, content);
+  await page.locator("aside").getByText("file.ts", {exact: true}).click();
+
+  const input = editor(page);
+  await expect(input.locator(".document-syntax-token").getByText("const", {exact: true}).first())
+    .toHaveCSS("color", "rgb(86, 156, 214)");
+  await page.locator(".cm-scroller:visible").first().evaluate((scroller) => {
+    scroller.scrollTop = 78 * 20;
+    scroller.dispatchEvent(new Event("scroll"));
+  });
+  const comment = input.locator(".cm-line", {hasText: "hiddenInBlockComment 84"})
+    .locator(".document-syntax-token").filter({hasText: "hiddenInBlockComment"});
+  await expect(comment).toHaveCSS("color", "rgb(106, 153, 85)");
+  // The syntax after the range boundary is still tokenized normally.
+  const nextConst = input.locator(".cm-line", {hasText: "const value120 = 120;"})
+    .locator(".document-syntax-token").filter({hasText: "const"});
+  await expect(nextConst).toHaveCSS("color", "rgb(86, 156, 214)");
+});

@@ -1830,8 +1830,13 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
         data-drop-target={dropTarget?.kind === "root" && draggingPaths ? "root" : undefined}
         onMouseDown={(event) => {
           // 行本身不可聚焦：点击树区域时把焦点交给面板，Ctrl+C/Ctrl+V/F2 等按键才能分发到 handleKeyDown。
+          // 空白处没有条目可选，明确表示根目录；清除旧选择后，粘贴才不会继续沿用此前选中的子目录。
           const target = event.target as HTMLElement | null;
           if (!target || target.closest("input, textarea, select, [contenteditable='true'], button")) return;
+          if (!target.closest("[data-file-path], [data-create-row]")) {
+            setSelection(new Set());
+            setFocusedPath(null);
+          }
           panelRef.current?.focus({ preventScroll: true });
         }}
         onContextMenu={(e) => {

@@ -2,7 +2,13 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useRemoteActions, readSyncStrategy, writeSyncStrategy, type RemoteActionApi } from "../useRemoteActions";
+import {
+  useRemoteActions,
+  readSyncStrategy,
+  writeSyncStrategy,
+  REMOTE_SLOW_HINT_MS,
+  type RemoteActionApi,
+} from "../useRemoteActions";
 import type {
   MergeResult,
   PullPlan,
@@ -128,6 +134,7 @@ function makeApi() {
     ),
     publishBranch: vi.fn(async (): Promise<SyncResult> => syncOk),
     abortOperation: vi.fn(async (): Promise<SyncResult> => syncOk),
+    cancelOperationForWorkspace: vi.fn(async () => {}),
     fetch: vi.fn(async (): Promise<SyncResult> => syncOk),
   };
 }
@@ -239,16 +246,22 @@ describe("sync", () => {
     await act(async () => root.render(<Harness />));
     let first!: Promise<void>;
     await act(async () => { first = actions.sync(); });
+    expect(actions.isBusy("/repo")).toBe(true);
+    expect(actions.isBusy("/other")).toBe(false);
     currentStatus = { ...status, workdir: "/other" };
     await act(async () => root.render(<Harness />));
     await act(async () => {
       await actions.sync();
     });
     expect(api.sync).toHaveBeenCalledTimes(2);
+    expect(actions.isBusy("/repo")).toBe(true);
+    expect(actions.isBusy("/other")).toBe(false);
     await act(async () => {
       release(syncOk);
       await first;
     });
+    expect(actions.isBusy("/repo")).toBe(false);
+    expect(actions.isBusy("/other")).toBe(false);
   });
 
   it("stops at a conflict and never offers to push", async () => {
@@ -494,6 +507,233 @@ describe("fetch", () => {
       await actions.fetch();
     });
     expect(api.fetch).toHaveBeenCalledExactlyOnceWith(undefined, { all: true, prune: false });
+  });
+});
+
+describe("workspace busy state", () => {
+  it("keeps concurrent workspaces independent while both are in flight", async () => {
+    const api = makeApi();
+    let releaseFirst!: (result: SyncResult) => void;
+    let releaseSecond!: (result: SyncResult) => void;
+    api.sync
+      .mockImplementationOnce(
+        () => new Promise<SyncResult>((resolve) => { releaseFirst = resolve; }),
+      )
+      .mockImplementationOnce(
+        () => new Promise<SyncResult>((resolve) => { releaseSecond = resolve; }),
+      );
+    const { notify } = makeNotify();
+    let currentStatus = status;
+    let actions!: RemoteActionApi;
+    function Harness() {
+      actions = useRemoteActions({
+        api: api as never,
+        status: currentStatus,
+        notify: notify as never,
+        refresh: vi.fn(async () => {}),
+        reloadHistory: vi.fn(async () => {}),
+      });
+      return null;
+    }
+    await act(async () => root.render(<Harness />));
+    let first!: Promise<void>;
+    await act(async () => { first = actions.sync(); });
+    expect(actions.isBusy("/repo")).toBe(true);
+    expect(actions.isBusy("/other")).toBe(false);
+
+    currentStatus = { ...status, workdir: "/other" };
+    await act(async () => root.render(<Harness />));
+    let second!: Promise<void>;
+    await act(async () => { second = actions.sync(); });
+    expect(actions.isBusy("/repo")).toBe(true);
+    expect(actions.isBusy("/other")).toBe(true);
+
+    await act(async () => {
+      releaseSecond(syncOk);
+      await second;
+    });
+    expect(actions.isBusy("/repo")).toBe(true);
+    expect(actions.isBusy("/other")).toBe(false);
+
+    await act(async () => {
+      releaseFirst(syncOk);
+      await first;
+    });
+    expect(actions.isBusy("/repo")).toBe(false);
+  });
+
+  it("normalizes workspace paths when querying busy state", async () => {
+    const api = makeApi();
+    let release!: (result: SyncResult) => void;
+    api.sync.mockImplementationOnce(
+      () => new Promise<SyncResult>((resolve) => { release = resolve; }),
+    );
+    const { notify } = makeNotify();
+    let actions!: RemoteActionApi;
+    function Harness() {
+      actions = useRemoteActions({
+        api: api as never,
+        status: { ...status, workdir: "C:\\Repo\\" },
+        notify: notify as never,
+        refresh: vi.fn(async () => {}),
+        reloadHistory: vi.fn(async () => {}),
+      });
+      return null;
+    }
+    await act(async () => root.render(<Harness />));
+    let pending!: Promise<void>;
+    await act(async () => { pending = actions.sync(); });
+    expect(actions.isBusy("c:/repo")).toBe(true);
+    expect(actions.isBusy("C:\\Other\\")).toBe(false);
+    await act(async () => {
+      release(syncOk);
+      await pending;
+    });
+    expect(actions.isBusy("c:/repo")).toBe(false);
+  });
+
+  it("releases busy after a failure and leaves it unchanged when a duplicate is rejected", async () => {
+    const api = makeApi();
+    let rejectFirst!: (error: Error) => void;
+    api.sync.mockImplementationOnce(
+      () => new Promise<SyncResult>((_, reject) => { rejectFirst = reject; }),
+    );
+    const { actions, notify } = await mount(api);
+    let first!: Promise<void>;
+    await act(async () => { first = actions.sync(); });
+    await act(async () => {
+      await actions.sync();
+    });
+    expect(api.sync).toHaveBeenCalledTimes(1);
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({
+      kind: "error",
+      text: expect.stringContaining("正在进行"),
+    }));
+    expect(actions.isBusy("/repo")).toBe(true);
+
+    await act(async () => {
+      rejectFirst(new Error("网络不可达"));
+      await first;
+    });
+    expect(actions.isBusy("/repo")).toBe(false);
+    await act(async () => {
+      await actions.sync();
+    });
+    expect(api.sync).toHaveBeenCalledTimes(2);
+    expect(actions.isBusy("/repo")).toBe(false);
+  });
+});
+
+describe("post-action refresh", () => {
+  it("clears busy before status and history refresh finish", async () => {
+    const api = makeApi();
+    let releaseRefresh!: () => void;
+    const refresh = vi.fn(
+      () => new Promise<void>((resolve) => { releaseRefresh = resolve; }),
+    );
+    const reloadHistory = vi.fn(async () => {});
+    const { actions } = await mount(api, { refresh, reloadHistory });
+    await act(async () => {
+      await actions.sync();
+    });
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(reloadHistory).not.toHaveBeenCalled();
+    expect(actions.isBusy("/repo")).toBe(false);
+    await act(async () => {
+      releaseRefresh();
+      await Promise.resolve();
+    });
+    expect(reloadHistory).toHaveBeenCalledOnce();
+  });
+
+  it("reports a refresh failure separately without marking the action as failed", async () => {
+    const api = makeApi();
+    const refresh = vi.fn(async () => {
+      throw new Error("status unavailable");
+    });
+    const { actions, calls, handles } = await mount(api, { refresh });
+    await act(async () => {
+      await actions.sync();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const errors = calls.filter((call) => call.kind === "error");
+    expect(errors).toHaveLength(1);
+    expect(errors[0].text).toContain("刷新仓库状态失败");
+    expect(errors[0].text).not.toContain("同步失败");
+    expect(handles[0].update).toHaveBeenCalledWith(expect.objectContaining({
+      progress: false,
+      text: expect.stringContaining("已同步"),
+    }));
+    expect(actions.isBusy("/repo")).toBe(false);
+  });
+});
+
+describe("slow network feedback", () => {
+  it("offers cancel while waiting and shows a hint after the threshold", async () => {
+    const api = makeApi();
+    let rejectSync!: (error: Error) => void;
+    api.sync.mockImplementationOnce(
+      () => new Promise<SyncResult>((_, reject) => { rejectSync = reject; }),
+    );
+    const { actions, handles } = await mount(api);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      let pending!: Promise<void>;
+      await act(async () => { pending = actions.sync(); });
+      expect(handles).toHaveLength(1);
+      type UpdatePatch = {
+        text?: string;
+        actions?: { label: string; run: () => void | Promise<void> }[];
+      };
+      const updates = () =>
+        handles[0].update.mock.calls.map((call) => (call as unknown[])[0] as UpdatePatch);
+      const cancel = updates()[0]?.actions?.find((action) => action.label === "取消");
+      expect(cancel).toBeDefined();
+      expect(updates().some((patch) => patch.text?.includes("网络较慢"))).toBe(false);
+
+      await act(async () => {
+        vi.advanceTimersByTime(REMOTE_SLOW_HINT_MS);
+      });
+      expect(updates().some((patch) => patch.text?.includes("网络较慢"))).toBe(true);
+
+      await act(async () => {
+        await cancel!.run();
+      });
+      expect(api.cancelOperationForWorkspace).toHaveBeenCalledExactlyOnceWith("/repo");
+
+      await act(async () => {
+        rejectSync(new Error("Git 操作已取消；请检查当前仓库状态，已完成的步骤会保留"));
+        await pending;
+      });
+      expect(actions.isBusy("/repo")).toBe(false);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("clears the cancel action and hint timer on success", async () => {
+    const api = makeApi();
+    const { actions, handles } = await mount(api);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await act(async () => {
+        await actions.sync();
+      });
+      const updates = handles[0].update.mock.calls.map(
+        (call) => (call as unknown[])[0] as { progress?: boolean; actions?: unknown[] },
+      );
+      expect(updates.some((patch) => patch.progress === false && patch.actions?.length === 0)).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
+      await act(async () => {
+        vi.advanceTimersByTime(REMOTE_SLOW_HINT_MS);
+      });
+      expect(handles[0].update.mock.calls.some(
+        (call) => ((call as unknown[])[0] as { text?: string }).text?.includes("网络较慢"),
+      )).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

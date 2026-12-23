@@ -8,7 +8,7 @@
  *   冲突或推被拒时绝不自作主张地继续 push、rebase 或强制覆盖。
  */
 
-import { useCallback, useRef } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { RepositoryApi } from "../api";
 import type { PullStrategy, RemoteAction, RepoStatus } from "../types";
 import { isCancelledAction } from "../utils/actionErrors";
@@ -18,6 +18,8 @@ import type { NotificationApi } from "./useNotifications";
 
 const STRATEGY_KEY = "git-hunk.sync.strategy";
 const STRATEGIES: PullStrategy[] = ["merge", "rebase", "ff_only"];
+/** 网络等待超过该时长后，在进度通知里提示网络较慢。 */
+export const REMOTE_SLOW_HINT_MS = 20_000;
 
 /** 同步/拉取的整合策略偏好，默认普通合并（与后端 `sync()` 一致）。 */
 export function readSyncStrategy(): PullStrategy {
@@ -76,6 +78,8 @@ export interface RemoteActionApi {
   publish: () => Promise<void>;
   pushForce: () => Promise<void>;
   fetch: (scope?: FetchScope) => Promise<void>;
+  /** 该工作区是否有远端动作在运行（路径按 workspaceIdentity 归一）。 */
+  isBusy: (workspace: string | null) => boolean;
 }
 
 function describeError(error: unknown): string {
@@ -93,6 +97,8 @@ export function useRemoteActions(deps: RemoteActionDeps): RemoteActionApi {
   const branch = status?.branch ?? null;
 
   const flight = useRef(new Set<string>());
+  // flight 是唯一事实来源；这个版本号只负责让订阅它的组件重新渲染。
+  const [, setBusyVersion] = useState(0);
   // 自引用回调用 ref：让「重试」永远指向最新的一次实现，避免 useCallback 依赖自引用。
   const retry = useRef<{
     sync?: () => Promise<void>;
@@ -188,9 +194,33 @@ export function useRemoteActions(deps: RemoteActionDeps): RemoteActionApi {
       onRetry?: () => Promise<void>,
     ): Promise<T | undefined> => {
       let settled = false;
+      let hintTimer: ReturnType<typeof setTimeout> | undefined;
+      const cancelAction = {
+        label: "取消",
+        run: async () => {
+          if (!workdir) return;
+          try {
+            await api.cancelOperationForWorkspace(workdir);
+          } catch (error) {
+            notify({
+              kind: "error",
+              text: `取消操作失败：${describeError(error)}`,
+              source: workdir,
+            });
+          }
+        },
+      };
+      // 进度通知从一开始就可取消；点击后通知会被关闭，任务仍走原有的取消错误收尾路径。
+      handle.update({ actions: [cancelAction] });
+      hintTimer = setTimeout(() => {
+        handle.update({
+          text: `${label}仍在等待网络响应（网络较慢，可取消）`,
+          actions: [cancelAction],
+        });
+      }, REMOTE_SLOW_HINT_MS);
       try {
         const value = await task();
-        handle.update({ ...completion(value), progress: false });
+        handle.update({ ...completion(value), progress: false, actions: [] });
         settled = true;
         return value;
       } catch (error) {
@@ -199,10 +229,11 @@ export function useRemoteActions(deps: RemoteActionDeps): RemoteActionApi {
         await reportFailure(handle, label, error, onRetry);
         return undefined;
       } finally {
+        if (hintTimer !== undefined) clearTimeout(hintTimer);
         if (!settled) handle.close();
       }
     },
-    [reportFailure],
+    [api, notify, reportFailure, workdir],
   );
 
   // 公开入口各自负责并发保护；嵌套调用（push → publish、pull → publish）必须走
@@ -219,10 +250,12 @@ export function useRemoteActions(deps: RemoteActionDeps): RemoteActionApi {
         return;
       }
       flight.current.add(key);
+      setBusyVersion((version) => version + 1);
       try {
         await task();
       } finally {
         flight.current.delete(key);
+        setBusyVersion((version) => version + 1);
       }
     },
     [notify, workdir],
@@ -230,9 +263,16 @@ export function useRemoteActions(deps: RemoteActionDeps): RemoteActionApi {
 
   const afterSuccess = useCallback(async () => {
     if (!api.isCurrent()) return;
-    await refresh();
-    await reloadHistory();
-  }, [api, refresh, reloadHistory]);
+    try {
+      await refresh();
+      await reloadHistory();
+    } catch (error) {
+      // 刷新属于成功后的收尾，不能把已经成功的发布/同步改判成失败，也不能占住 loading。
+      if (!isCancelledAction(error)) {
+        note("error", `刷新仓库状态失败：${describeError(error)}`);
+      }
+    }
+  }, [api, note, refresh, reloadHistory]);
 
   // ---------------------------------------------------------------------------
   // 同步：一次调用完成 fetch → 整合 → push；无上游时后端自动退化为发布分支。
@@ -258,7 +298,7 @@ export function useRemoteActions(deps: RemoteActionDeps): RemoteActionApi {
               stderr: result.stderr,
               ok: true,
             });
-            await afterSuccess();
+            void afterSuccess();
             return result;
           },
           (result) => ({
@@ -336,7 +376,7 @@ export function useRemoteActions(deps: RemoteActionDeps): RemoteActionApi {
               stderr: result.error ?? "",
               ok: !result.error,
             });
-            await afterSuccess();
+            void afterSuccess();
             if (PAUSED_OUTCOMES.has(result.outcome)) {
               throw new Error(result.error ?? `整合暂停：${result.outcome}`);
             }
@@ -402,7 +442,7 @@ export function useRemoteActions(deps: RemoteActionDeps): RemoteActionApi {
               stderr: result.error ?? "",
               ok: result.outcome === "pushed",
             });
-            await afterSuccess();
+            void afterSuccess();
             if (result.outcome !== "pushed") {
               throw new Error(result.error ?? `推送未完成：${result.outcome}`);
             }
@@ -475,7 +515,7 @@ export function useRemoteActions(deps: RemoteActionDeps): RemoteActionApi {
               stderr: result.stderr,
               ok: true,
             });
-            await afterSuccess();
+            void afterSuccess();
             return result;
           },
           (result) => ({
@@ -554,7 +594,7 @@ export function useRemoteActions(deps: RemoteActionDeps): RemoteActionApi {
               stderr: result.error ?? "",
               ok: result.outcome === "pushed",
             });
-            await afterSuccess();
+            void afterSuccess();
             if (result.outcome !== "pushed") {
               throw new Error(result.error ?? `推送未完成：${result.outcome}`);
             }
@@ -589,7 +629,7 @@ export function useRemoteActions(deps: RemoteActionDeps): RemoteActionApi {
               stderr: result.stderr,
               ok: true,
             });
-            await afterSuccess();
+            void afterSuccess();
             return result;
           },
           (result) => ({ text: "抓取完成", detail: summarize(result.stdout) }),
@@ -601,7 +641,13 @@ export function useRemoteActions(deps: RemoteActionDeps): RemoteActionApi {
 
   retry.current = { sync, pull, push, publish: runPublish, fetch };
 
-  return { sync, pull, push, publish, pushForce, fetch };
+  const isBusy = useCallback(
+    (workspace: string | null) =>
+      workspace !== null && flight.current.has(workspaceIdentity(workspace)),
+    [],
+  );
+
+  return { sync, pull, push, publish, pushForce, fetch, isBusy };
 }
 
 function summarize(stdout: string): string | undefined {

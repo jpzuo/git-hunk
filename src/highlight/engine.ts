@@ -12,20 +12,16 @@
  *
  * 性能策略：
  * - highlighter 单例，语言按需懒加载（只有真正遇到该语言才加载语法）
- * - 按「文件内容」缓存 token 结果，切换文件时不会重复解析同一份内容
- * - 超过阈值的大文件直接降级为纯文本，避免卡死 UI
+ * - 只把当前视口及必要的语法续算区间交给 Worker，不为文件尾部提前做工
+ * - 会话内按行缓存 token 与 grammar 检查点，滚动时避免重复解析
  */
 
-import { MAX_HIGHLIGHT_CHARS } from "./languages";
 import { WeightedLru } from "../utils/weightedLru";
 import { createHighlighterCore, type HighlighterCore } from "shiki/core";
 import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
 
 /** 全局唯一主题：VS Code Dark+（与 VS Code 的 dark_plus 主题同源）。 */
 const THEME = "dark-plus";
-
-/** 单个文件超过此字符数则不做高亮（降级为纯文本渲染，保护主线程响应度）。
- * 80,000 字符约合 2,000~2,500 行，超过此规模走纯文本极速渲染。 */
 
 /** 一个 token：文本 + 颜色 + 字体样式。 */
 export interface Token {
@@ -34,7 +30,7 @@ export interface Token {
   fontStyle?: number;
 }
 
-/** 按行组织的 token 结果；null 表示该行无需特殊着色。 */
+/** 按行组织的 token 结果；空数组表示该行无需特殊着色。 */
 export type LineTokens = Token[];
 
 /**
@@ -54,7 +50,7 @@ const loadedLangs = new Set<string>();
 /**
  * 懒加载 highlighter。
  *
- * 首次调用会初始化 Shiki 核心并加载主题；语言在 `highlightLines` 里按需加载。
+ * 首次调用会初始化 Shiki 核心并加载主题；语言在 `createHighlightDocument` 里按需加载。
  * 初始化失败时返回 null，调用方降级为纯文本（不影响 diff 基本可用性）。
  */
 async function getHighlighter(): Promise<HighlighterCore | null> {
@@ -192,77 +188,218 @@ async function loadLanguage(
   }
 }
 
-/** 内容 → 行 token 的缓存，避免重复解析同一份文本。 */
-const tokenCache = new WeightedLru<LineTokens[]>(12 * 1024 * 1024, 100);
-const cacheKey = (lang: string, content: string) => JSON.stringify([lang, content]);
-function putCache(key: string, value: LineTokens[]) {
-  const weight =
-    key.length * 2 +
-    value.reduce(
-      (sum, line) =>
-        sum +
-        24 +
-        line.reduce((n, token) => n + token.content.length * 2 + 48, 0),
-      0,
-    );
-  tokenCache.set(key, value, weight);
+type GrammarState = NonNullable<
+  Parameters<HighlighterCore["codeToTokensBase"]>[1]["grammarState"]
+>;
+
+interface Selection {
+  requestId: number;
+  fromLine: number;
+  toLine: number;
+}
+
+interface Checkpoint {
+  /** Zero-based index of the next line that can be tokenized from `state`. */
+  line: number;
+  state: GrammarState | undefined;
+}
+
+/** Keep each worker turn short so newer viewport requests can pre-empt stale work. */
+const CHUNK_LINES = 40;
+const CHUNK_CHARS = 16_000;
+const MAX_CHECKPOINTS = 128;
+
+function toLineTokens(tokens: ReturnType<HighlighterCore["codeToTokensBase"]>[number]): LineTokens {
+  return tokens.map((token) => ({
+    content: token.content,
+    color: token.color,
+    fontStyle: token.fontStyle,
+  }));
+}
+
+function tokensWeight(tokens: LineTokens): number {
+  return 48 + tokens.reduce((sum, token) => sum + token.content.length * 2 + 32, 0);
+}
+
+function yieldToWorkerQueue(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
 /**
- * 把源码按行 token 化。
- *
- * 返回的数组长度与 `splitLines(content)` 一致（末尾换行不产生额外行），
- * 这样调用方可以直接用行号索引，与左右对齐行一一对应。
- *
- * 任何失败（语言不支持、内容过大、初始化失败）都返回 `null`，
- * 调用方应回退到纯文本渲染。
+ * A single document's incremental TextMate session. It lives only inside the
+ * worker because GrammarState is a parser-internal object and must not cross
+ * the structured-clone boundary.
  */
-export async function highlightLines(
-  content: string,
-  lang: string | null,
-): Promise<LineTokens[] | null> {
-  if (!lang) return null;
-  if (content.length > MAX_HIGHLIGHT_CHARS) return null;
+export class HighlightDocument {
+  private readonly lines: string[];
+  private readonly checkpoints: Checkpoint[] = [{ line: 0, state: undefined }];
+  private readonly cache = new WeightedLru<LineTokens>(1024 * 1024, 1024);
+  private desired: Selection | null = null;
+  private active: Selection | null = null;
+  private activeCancelled = false;
+  private runner: Promise<void> | null = null;
+  private disposed = false;
 
-  const key = cacheKey(lang, content);
-  const cached = tokenCache.get(key);
-  if (cached) return cached;
+  constructor(
+    private readonly hl: HighlighterCore,
+    private readonly lang: string,
+    content: string,
+    private readonly onResult: (selection: Selection, tokens: LineTokens[] | null) => void,
+  ) {
+    // Match the frontends: only CRLF is normalized, and a trailing newline
+    // produces a final empty line just like CodeMirror's Text.
+    this.lines = content.replace(/\r\n/g, "\n").split("\n");
+  }
 
-  const hl = await getHighlighter();
-  if (!hl) return null;
+  /** Number of lines already fed through the grammar (diagnostics and tests). */
+  get processedLineCount(): number {
+    return this.checkpoints.reduce((furthest, checkpoint) => Math.max(furthest, checkpoint.line), 0);
+  }
 
-  const ok = await ensureLanguage(hl, lang);
-  if (!ok) return null;
+  request(selection: Selection) {
+    if (this.disposed) return;
+    const from = Math.max(0, Math.min(this.lines.length - 1, selection.fromLine));
+    const to = Math.max(from, Math.min(this.lines.length - 1, selection.toLine));
+    this.desired = { requestId: selection.requestId, fromLine: from, toLine: to };
+    if (!this.runner) {
+      this.runner = this.run();
+    }
+  }
 
-  try {
-    const lines = hl.codeToTokensBase(content, {
-      lang,
-      theme: THEME,
-    });
+  cancel(requestId: number) {
+    if (this.desired?.requestId === requestId) this.desired = null;
+    if (this.active?.requestId === requestId) this.activeCancelled = true;
+  }
 
-    const result: LineTokens[] = lines.map((tokens) =>
-      tokens.map((t) => ({
-        content: t.content,
-        color: t.color,
-        fontStyle: t.fontStyle,
-      })),
-    );
+  dispose() {
+    this.disposed = true;
+    this.desired = null;
+    this.activeCancelled = true;
+    this.cache.clear();
+    this.checkpoints.length = 1;
+  }
 
-    // Shiki 对空内容会返回 [ [] ]，这里统一为 0 行，与 splitLines 语义一致
-    const normalized = content === "" ? [] : result;
+  private async run() {
+    try {
+      while (!this.disposed) {
+        const selection = this.desired;
+        if (!selection) return;
+        this.desired = null;
+        this.active = selection;
+        this.activeCancelled = false;
+        const tokens = await this.compute(selection);
+        this.active = null;
+        if (this.disposed) return;
+        if (!this.activeCancelled && this.desired === null) {
+          this.onResult(selection, tokens);
+        }
+      }
+    } finally {
+      // Clear in the same task that emits a result, before awaiting callers can
+      // enqueue the next viewport range.
+      this.runner = null;
+      this.active = null;
+    }
+  }
 
-    putCache(key, normalized);
-    return normalized;
-  } catch {
-    return null;
+  private superseded(selection: Selection): boolean {
+    return this.disposed || this.activeCancelled || this.desired !== null
+      || this.active?.requestId !== selection.requestId;
+  }
+
+  private cachedRange(from: number, to: number): LineTokens[] | null {
+    const result: LineTokens[] = [];
+    for (let line = from; line <= to; line++) {
+      const tokens = this.cache.get(String(line));
+      if (!tokens) return null;
+      result.push(tokens);
+    }
+    return result;
+  }
+
+  private checkpointAtOrBefore(line: number): Checkpoint {
+    for (let index = this.checkpoints.length - 1; index >= 0; index--) {
+      if (this.checkpoints[index].line <= line) return this.checkpoints[index];
+    }
+    return this.checkpoints[0];
+  }
+
+  private addCheckpoint(line: number, state: GrammarState | undefined) {
+    const existing = this.checkpoints.findIndex((checkpoint) => checkpoint.line === line);
+    if (existing >= 0) {
+      this.checkpoints[existing].state = state;
+      return;
+    }
+    this.checkpoints.push({ line, state });
+    this.checkpoints.sort((left, right) => left.line - right.line);
+    // Keep the initial checkpoint and the most recent recoverable positions.
+    if (this.checkpoints.length > MAX_CHECKPOINTS) {
+      this.checkpoints.splice(1, this.checkpoints.length - MAX_CHECKPOINTS);
+    }
+  }
+
+  private async compute(selection: Selection): Promise<LineTokens[] | null> {
+    const { fromLine: from, toLine: to } = selection;
+    const cached = this.cachedRange(from, to);
+    if (cached) return cached;
+
+    const output: Array<LineTokens | undefined> = new Array(to - from + 1);
+    let checkpoint = this.checkpointAtOrBefore(from);
+    let line = checkpoint.line;
+    let state = checkpoint.state;
+
+    try {
+      while (line <= to) {
+        if (this.superseded(selection)) return null;
+        let end = line;
+        let chars = 0;
+        while (
+          end <= to
+          && end - line < CHUNK_LINES
+          && (end === line || chars + this.lines[end].length + 1 <= CHUNK_CHARS)
+        ) {
+          chars += this.lines[end].length + 1;
+          end++;
+        }
+        // The trailing newline is parser context only. It advances multi-line
+        // grammar state without becoming an extra tokenized source line.
+        const text = `${this.lines.slice(line, end).join("\n")}${end < this.lines.length ? "\n" : ""}`;
+        const raw = this.hl.codeToTokensBase(text, {
+          lang: this.lang,
+          theme: THEME,
+          grammarState: state,
+        });
+        for (let index = 0; line + index < end; index++) {
+          const sourceLine = line + index;
+          const tokens = toLineTokens(raw[index] ?? []);
+          this.cache.set(String(sourceLine), tokens, tokensWeight(tokens));
+          if (sourceLine >= from) output[sourceLine - from] = tokens;
+        }
+        state = this.hl.getLastGrammarState(raw);
+        line = end;
+        this.addCheckpoint(line, state);
+        // Let the worker receive a newer viewport request or a close/cancel.
+        await yieldToWorkerQueue();
+      }
+      return output.map((tokens) => tokens ?? []);
+    } catch {
+      return null;
+    }
   }
 }
 
-/**
- * 判断某个语言是否可用（不实际加载）。
- *
- * 用于 UI 提前决定是否显示「高亮不可用」提示；失败静默返回 false。
- */
-export function isKnownLanguage(lang: string | null): boolean {
-  return lang !== null;
+/** Create a document session after loading its language. Unknown languages return null. */
+export async function createHighlightDocument(
+  content: string,
+  lang: string | null,
+  onResult: (selection: Selection, tokens: LineTokens[] | null) => void,
+): Promise<HighlightDocument | null> {
+  if (!lang) return null;
+  const hl = await getHighlighter();
+  if (!hl || !(await ensureLanguage(hl, lang))) return null;
+  try {
+    return new HighlightDocument(hl, lang, content, onResult);
+  } catch {
+    return null;
+  }
 }

@@ -22,7 +22,7 @@ import {
 } from "lucide-react";
 import { marked } from "marked";
 import { createApi } from "../api";
-import { detectLanguage, highlightLines, type LineTokens } from "../highlighter";
+import { useCodeHighlight } from "../hooks/useCodeHighlight";
 import { CodeLine } from "./CodeLine";
 import { CodeWrapButton, useCodeWrap } from "../hooks/useCodeWrap";
 import { useCodeBlame } from "../hooks/useCodeBlame";
@@ -90,8 +90,6 @@ const ReadOnlyFilePreview = React.memo(function ReadOnlyFilePreview({
   const [commitHighlights, setCommitHighlights] = useState<Set<number>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<"preview" | "source">("preview");
-  const [codeTokens, setCodeTokens] = useState<LineTokens[] | null>(null);
-  const [highlighting, setHighlighting] = useState(false);
   const [copied, setCopied] = useState(false);
   const [imageScale, setImageScale] = useState(1);
   const codeContainerRef = useRef<HTMLDivElement>(null);
@@ -214,6 +212,24 @@ const ReadOnlyFilePreview = React.memo(function ReadOnlyFilePreview({
     return data.text_content.split(/\r?\n/);
   }, [data?.text_content]);
   const rowLayout = useCodeRows(lines.length, codeContainerRef, lines, wrap);
+  const highlightStart = Math.max(0, rowLayout.indexAt(scrollTop - 8) - OVERSCAN);
+  const highlightEnd = Math.min(
+    lines.length,
+    rowLayout.indexAt(scrollTop + viewportHeight) + OVERSCAN + 1,
+  );
+  const highlightContent = data
+    && !data.is_binary
+    && !data.is_image
+    && !data.is_markdown
+    && data.text_content
+    ? data.text_content
+    : null;
+  const { tokens: codeTokens, pending: highlighting } = useCodeHighlight(
+    highlightContent,
+    data?.path ?? path,
+    highlightStart,
+    Math.max(highlightStart, highlightEnd - 1),
+  );
 
   const scrollToLineNumber = useCallback(
     (lineNumber: number) => {
@@ -442,39 +458,6 @@ const ReadOnlyFilePreview = React.memo(function ReadOnlyFilePreview({
     return () => window.removeEventListener("keydown", onKey);
   }, [canSearchText, findOpen, openFind, goNextMatch, goPrevMatch, closeFind]);
 
-  useEffect(() => {
-    let cancelled = false;
-    if (
-      !data ||
-      data.is_binary ||
-      data.is_image ||
-      !data.text_content ||
-      (data.is_markdown && viewMode === "preview")
-    ) {
-      setCodeTokens(null);
-      setHighlighting(false);
-      return;
-    }
-
-    const lang = detectLanguage(data.path);
-    setHighlighting(true);
-    void (async () => {
-      try {
-        const tokens = await highlightLines(data.text_content!, lang);
-        if (!cancelled) setCodeTokens(tokens);
-      } catch (e) {
-        console.error("代码高亮异常:", e);
-        if (!cancelled) setCodeTokens(null);
-      } finally {
-        if (!cancelled) setHighlighting(false);
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [data, viewMode]);
-
   const handleCopy = useCallback(() => {
     if (!data?.text_content) return;
     void navigator.clipboard.writeText(data.text_content);
@@ -675,9 +658,8 @@ const ReadOnlyFilePreview = React.memo(function ReadOnlyFilePreview({
         ) : (
           <div className="flex flex-1 min-h-0 overflow-hidden relative bg-[#1e2226]">
             {(() => {
-              const totalRows = lines.length;
-              const startIndex = Math.max(0, rowLayout.indexAt(scrollTop - 8) - OVERSCAN);
-              const endIndex = Math.min(totalRows, rowLayout.indexAt(scrollTop + viewportHeight) + OVERSCAN + 1);
+              const startIndex = highlightStart;
+              const endIndex = highlightEnd;
               const paddingTop = rowLayout.offsets[startIndex];
               const paddingBottom = Math.max(0, rowLayout.total - rowLayout.offsets[endIndex]);
               const visibleLines = lines.slice(startIndex, endIndex);
@@ -698,7 +680,7 @@ const ReadOnlyFilePreview = React.memo(function ReadOnlyFilePreview({
                     {visibleLines.map((lineText, offset) => {
                       const idx = startIndex + offset;
                       const lineNumber = idx + 1;
-                      const tokens = codeTokens ? codeTokens[idx] : null;
+                      const tokens = codeTokens.get(idx) ?? null;
                       const isTargetRow = findOpen
                         ? activeFindMatch?.lineNumber === lineNumber
                         : !dismissedTabHighlight && targetLine === lineNumber;

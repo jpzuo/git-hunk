@@ -126,3 +126,19 @@ test("workdir, staged, commit and stash diffs all use the shared MergeView", asy
   expect(stash.editable).toEqual(["false", "false"]);
   await expect(page.locator("[data-workdir-hunk] button")).toHaveCount(0);
 });
+
+test("a stash file list includes its added files and opens their full diff", async ({ page }) => {
+  await page.goto("/tests/fixtures/app.html?stashed");
+  await button(page, "Stash").click();
+
+  const files = page.locator('section[aria-label="储藏的文件修改"]');
+  const added = files.locator('[title="added.ts"]');
+  await expect(added).toBeVisible();
+  await expect(added.locator('[title="added"]')).toHaveText("A");
+  await expect(added).toContainText("+2");
+
+  await added.click();
+  await expect(page.locator('[data-diff-scroller="merge"]:visible')).toBeVisible();
+  await expect(page.getByText("const stashedNew = 1;").first()).toBeVisible();
+  await expect(page.getByText("const stashedSecond = 2;").first()).toBeVisible();
+});

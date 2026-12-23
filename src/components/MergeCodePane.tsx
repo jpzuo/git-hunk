@@ -1,9 +1,8 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { minimalSetup, EditorView } from "codemirror";
 import { Compartment, EditorState, Prec, RangeSet, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, GutterMarker, keymap, lineNumbers, gutterLineClass, type DecorationSet } from "@codemirror/view";
-import { detectLanguage, highlightLines } from "../highlighter";
-import { syntaxDecorations } from "../highlight/decorations";
+import { documentSyntaxHighlight } from "../documents/syntaxHighlight";
 import { MERGE_LINE_HEIGHT, buildMergeScrollRegions, mergeScrollTarget, type MergeLayout, type MergeScrollAnchor, type MergeSide } from "../utils/mergeLayout";
 import type { MergeTextEdit } from "../utils/mergeModel";
 import type { MergeFragment } from "../utils/mergeDisplay";
@@ -25,7 +24,7 @@ function decorationField() {
   });
   return { effect, field };
 }
-const syntax = decorationField(), differences = decorationField();
+const differences = decorationField();
 class ChangeGutter extends GutterMarker {
   constructor(readonly elementClass: string) { super(); }
 }
@@ -127,7 +126,7 @@ export function MergeCodePane({ value, path, editable = false, locked = false, o
   useLayoutEffect(() => {
     if (!host.current) return;
     const view = new EditorView({ parent: host.current, state: EditorState.create({ doc: value, extensions: [
-      minimalSetup, lineNumbers(), syntax.field, differences.field, changeGutters,
+      minimalSetup, lineNumbers(), documentSyntaxHighlight(path), differences.field, changeGutters,
       Prec.highest(keymap.of([
         { key: "Mod-z", run: () => { current.current.onUndo(); return true; } },
         { key: "Mod-Shift-z", run: () => { current.current.onRedo(); return true; } },
@@ -238,16 +237,5 @@ export function MergeCodePane({ value, path, editable = false, locked = false, o
     }
     view.dispatch({ effects: [differences.effect.of(Decoration.set(decorations, true)), gutterEffect.of(RangeSet.of([...markers].map(([at, marker]) => marker.range(at)), true))] });
   }, [value, layout, pane, wrap, fragments]);
-  useEffect(() => {
-    let cancelled = false;
-    const view = viewRef.current;
-    if (!view) return;
-    const doc = view.state.doc;
-    void highlightLines(doc.toString(), detectLanguage(path)).then(tokens => {
-      if (cancelled || view.state.doc !== doc) return;
-      view.dispatch({ effects: syntax.effect.of(syntaxDecorations(tokens, doc)) });
-    });
-    return () => { cancelled = true; };
-  }, [value, path]);
   return <div ref={host} data-merge-pane={pane} data-merge-fragments={fragments.filter(fragment => fragment.pending && fragment.painted[pane]).map(fragment => fragment.id).join(" ")} className="h-full min-h-0 min-w-0 overflow-hidden" />;
 }
