@@ -174,6 +174,22 @@ const scriptsFixture = query.has("scripts");
 const scriptRunRecords = new Map<string, Record<string, unknown>>();
 function documentContent(workspace: unknown, file: unknown) {
   const key = `${workspace}/${file}`;
+  if (query.has("imports") && !documentFiles.has(key)) {
+    if (file === "file.ts") {
+      documentFiles.set(key, [
+        'import { helper } from "./lib";',
+        'import missing from "./missing";',
+        'import react from "react";',
+        '// import ghost from "./ghost";',
+        'const text = "import fake from \'./fake\'";',
+        'export { helper as again } from "./lib";',
+        "export const answer = helper;",
+        "",
+      ].join("\n"));
+    } else if (file === "lib.ts") {
+      documentFiles.set(key, "export const helper = 1;\n");
+    }
+  }
 if (!documentFiles.has(key)) documentFiles.set(key, query.has("context-hunk") ? contextNewContent : query.has("hunkrail-untracked") ? untrackedContent : query.has("hunkrail-start-delete") ? startDeleteNewContent : query.has("hunkrail-empty") ? emptyNewContent : query.has("hunkrail-long") ? longHunkNewContent : query.has("hunkrail") ? hunkRailNewContent : query.has("longdiff") ? longNewContent : query.has("mixed-eol") ? "\uFEFFone\r\ntwo\nlast" : query.has("documents") ? String(file).endsWith(".md") ? "# Title\n\nHello Markdown\n" : "const next = 2;\n" : query.has("breadcrumbs") ? `preview: ${file}` : query.has("reveal") ? "preview" : "const next = 2;\n");
   return documentFiles.get(key)!;
 }
@@ -490,7 +506,8 @@ Object.assign(window, {
           path: String(args.path),
           old_path: null,
           status: "modified",
-          old_content: query.has("hunkrail") ? hunkRailOldContent
+          old_content: query.has("imports") && args.path === "file.ts" ? 'import old from "./lib";\nconst old = 1;\n'
+            : query.has("hunkrail") ? hunkRailOldContent
             : query.has("longdiff")
               ? refreshedHunk ? `${longOldLines.map((value, index) => index === 3 ? longNewLines[index] : value).join("\n")}\n` : longOldContent
               : "const old = 1;\n",
@@ -533,7 +550,13 @@ Object.assign(window, {
             },
           ],
         };
-      if (query.has("documents") && command === "repo_read_dir") return [...(query.has("env-document") ? [".env"] : []), "file.ts", "second.txt", "README.md"].map(name => ({name, path: name, is_dir: false, is_markdown: name.endsWith(".md"), is_image: false, size: 20}));
+      if (query.has("documents") && command === "repo_read_dir") return [...(query.has("env-document") ? [".env"] : []), "file.ts", ...(query.has("imports") ? ["lib.ts"] : []), "second.txt", "README.md"].map(name => ({name, path: name, is_dir: false, is_markdown: name.endsWith(".md"), is_image: false, size: 20}));
+      if (query.has("imports") && command === "repo_resolve_import") {
+        const specifier = String(args.specifier);
+        if (specifier === "./lib") return { status: "resolved", path: "lib.ts" };
+        if (specifier === "react") return { status: "external" };
+        return { status: "unresolved", reason: "not_found" };
+      }
       if (query.has("reveal") && command === "repo_read_dir") {
         if (query.has("breadcrumbs")) {
           const entry = (name: string, parent = "", is_dir = false) => ({ name, path: parent ? `${parent}/${name}` : name, is_dir, is_markdown: false, is_image: false, size: 7 });

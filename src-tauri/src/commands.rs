@@ -106,6 +106,20 @@ pub async fn repo_save_text_document(app: tauri::AppHandle, workspace: String, p
     run_with_repo_write(app, workspace, move |repo| crate::documents::save(repo.workdir().ok_or(AppError::NoRepo)?, &path, &content, &expected_version, recreate)).await
 }
 
+/// Resolve a static import specifier to a workspace-relative source path.
+#[tauri::command]
+pub async fn repo_resolve_import(
+    app: tauri::AppHandle,
+    workspace: String,
+    importer: String,
+    specifier: String,
+) -> AppResult<crate::import_paths::ImportResolution> {
+    run_with_workdir(app, workspace, move |workdir| {
+        crate::import_paths::resolve(workdir, &importer, &specifier)
+    })
+    .await
+}
+
 #[tauri::command]
 pub fn app_quit_confirmed(app: tauri::AppHandle) {
     app.state::<AppState>().allow_exit();

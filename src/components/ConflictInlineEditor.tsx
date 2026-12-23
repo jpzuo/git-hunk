@@ -27,6 +27,7 @@ import { minimalSetup } from "codemirror";
 import { historyKeymap, indentWithTab, isolateHistory, redo, undo } from "@codemirror/commands";
 import { editorTheme, loadEditorLanguage } from "./DocumentCodeEditor";
 import { documentSyntaxHighlight } from "../documents/syntaxHighlight";
+import { useResolvedTheme } from "../theme/themeStore";
 import {
   parseConflictDocument,
   resolveConflictBlock,
@@ -93,7 +94,7 @@ const conflictEditorTheme = EditorView.theme(
       alignItems: "center",
       gap: "2px 6px",
       padding: "0 14px",
-      color: "#8fa3b8",
+      color: "var(--color-vsc-fg-muted)",
       fontFamily: "'JetBrains Mono', 'Cascadia Code', Consolas, monospace",
       fontSize: "11px",
       lineHeight: "18px",
@@ -105,42 +106,56 @@ const conflictEditorTheme = EditorView.theme(
       margin: "0",
       padding: "0",
       background: "transparent",
-      color: "#8fa3b8",
+      color: "var(--color-vsc-fg-muted)",
       font: "inherit",
       lineHeight: "18px",
       textAlign: "left",
       whiteSpace: "nowrap",
       cursor: "pointer",
     },
-    ".cm-conflict-lens-action:hover": { color: "#c3d3e3", textDecoration: "underline" },
+    ".cm-conflict-lens-action:hover": {
+      color: "var(--color-vsc-fg-bright)",
+      textDecoration: "underline",
+    },
     ".cm-conflict-lens-action:focus-visible": {
-      color: "#c3d3e3",
-      outline: "1px solid #70a5d9",
+      color: "var(--color-vsc-fg-bright)",
+      outline: "1px solid var(--color-vsc-focus)",
       outlineOffset: "2px",
       borderRadius: "2px",
     },
     ".cm-conflict-lens-action:disabled": {
-      color: "#5f6c79",
+      color: "var(--color-vsc-fg-dim)",
       cursor: "default",
       textDecoration: "none",
     },
     ".cm-conflict-lens-separator": {
-      color: "#55616d",
+      color: "var(--color-vsc-fg-dim)",
       pointerEvents: "none",
       userSelect: "none",
     },
-    ".cm-conflict-marker-line": { backgroundColor: "rgba(255, 255, 255, 0.035)" },
-    ".cm-conflict-ours-line": { backgroundColor: "rgba(112, 165, 217, 0.06)" },
-    ".cm-conflict-theirs-line": { backgroundColor: "rgba(194, 155, 223, 0.06)" },
-    ".cm-conflict-base-line": { backgroundColor: "rgba(141, 152, 164, 0.06)" },
-    ".cm-conflict-changed-ours": { backgroundColor: "rgba(112, 165, 217, 0.18)" },
-    ".cm-conflict-changed-theirs": { backgroundColor: "rgba(194, 155, 223, 0.18)" },
-    ".cm-conflict-marker-open .cm-conflict-marker-text": { color: "#70a5d9" },
-    ".cm-conflict-marker-base .cm-conflict-marker-text": { color: "#8d98a4" },
-    ".cm-conflict-marker-separator .cm-conflict-marker-text": { color: "#c29bdf" },
-    ".cm-conflict-marker-close .cm-conflict-marker-text": { color: "#88ab95" },
+    ".cm-conflict-marker-line": {
+      backgroundColor: "color-mix(in srgb, var(--color-vsc-fg-bright) 4%, transparent)",
+    },
+    ".cm-conflict-ours-line": {
+      backgroundColor: "color-mix(in srgb, var(--color-vsc-info) 7%, transparent)",
+    },
+    ".cm-conflict-theirs-line": {
+      backgroundColor: "color-mix(in srgb, var(--color-vsc-chart-4) 7%, transparent)",
+    },
+    ".cm-conflict-base-line": {
+      backgroundColor: "color-mix(in srgb, var(--color-vsc-fg-muted) 6%, transparent)",
+    },
+    ".cm-conflict-changed-ours": {
+      backgroundColor: "color-mix(in srgb, var(--color-vsc-info) 18%, transparent)",
+    },
+    ".cm-conflict-changed-theirs": {
+      backgroundColor: "color-mix(in srgb, var(--color-vsc-chart-4) 18%, transparent)",
+    },
+    ".cm-conflict-marker-open .cm-conflict-marker-text": { color: "var(--color-vsc-info)" },
+    ".cm-conflict-marker-base .cm-conflict-marker-text": { color: "var(--color-vsc-fg-muted)" },
+    ".cm-conflict-marker-separator .cm-conflict-marker-text": { color: "var(--color-vsc-chart-4)" },
+    ".cm-conflict-marker-close .cm-conflict-marker-text": { color: "var(--color-vsc-accent-fg)" },
   },
-  { dark: true },
 );
 
 class ConflictLensWidget extends WidgetType {
@@ -319,6 +334,7 @@ export const ConflictInlineEditor: ForwardRefExoticComponent<
     },
     ref,
   ) {
+    const resolvedTheme = useResolvedTheme();
     const host = useRef<HTMLDivElement>(null);
     const rootRef = useRef<HTMLDivElement>(null);
     const viewRef = useRef<EditorView | null>(null);
@@ -331,6 +347,7 @@ export const ConflictInlineEditor: ForwardRefExoticComponent<
     const wrapping = useRef(new Compartment()).current;
     const language = useRef(new Compartment()).current;
     const permission = useRef(new Compartment()).current;
+    const themeScheme = useRef(new Compartment()).current;
     const scheduleDecorationsRef = useRef<(() => void) | null>(null);
 
     const publishSummary = (parsed: ParsedDocument, activeIndex: number) => {
@@ -500,6 +517,7 @@ export const ConflictInlineEditor: ForwardRefExoticComponent<
         EditorState.tabSize.of(4),
         editorTheme,
         conflictEditorTheme,
+        themeScheme.of(EditorView.darkTheme.of(resolvedTheme === "dark")),
         documentSyntaxHighlight(path),
         conflictDecorationsField,
         Prec.highest(
@@ -624,6 +642,16 @@ export const ConflictInlineEditor: ForwardRefExoticComponent<
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
+    // Toggle CodeMirror's dark/light base theme in place so the editor keeps
+    // its document, undo history and selection while the app theme changes.
+    useLayoutEffect(() => {
+      const editor = viewRef.current;
+      if (!editor) return;
+      const dark = resolvedTheme === "dark";
+      if (editor.state.facet(EditorView.darkTheme) === dark) return;
+      editor.dispatch({ effects: themeScheme.reconfigure(EditorView.darkTheme.of(dark)) });
+    }, [resolvedTheme, themeScheme]);
+
     useLayoutEffect(() => {
       viewRef.current?.dispatch({
         effects: wrapping.reconfigure(wrap ? EditorView.lineWrapping : []),
@@ -663,7 +691,7 @@ export const ConflictInlineEditor: ForwardRefExoticComponent<
         ref={rootRef}
         data-conflict-root=""
         data-conflict-active="-1"
-        className="flex h-full min-h-0 min-w-0 flex-col bg-[#1e2226]"
+        className="flex h-full min-h-0 min-w-0 flex-col bg-vsc-editor"
       >
         <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
           <div ref={host} data-conflict-editor="" className="h-full w-full min-w-0" />

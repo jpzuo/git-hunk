@@ -17,13 +17,13 @@ const STATUS_LABEL: Record<FileStatus, string> = {
 };
 
 const STATUS_TEXT_COLOR: Record<FileStatus, string> = {
-  added: "text-[#73c991]",
-  untracked: "text-[#73c991]",
-  modified: "text-[#e2c08d]",
-  deleted: "text-[#c74e39]",
-  renamed: "text-[#73c991]",
-  conflicted: "text-[#e46767]",
-  type_change: "text-[#e2c08d]",
+  added: "text-vsc-git-added",
+  untracked: "text-vsc-git-added",
+  modified: "text-vsc-git-modified",
+  deleted: "text-vsc-git-deleted",
+  renamed: "text-vsc-git-added",
+  conflicted: "text-vsc-git-conflict",
+  type_change: "text-vsc-git-modified",
 };
 
 export interface TreeNode {
@@ -148,19 +148,19 @@ function TreeRow({
     return (
       <>
         <div
-          className="mx-1 flex items-center gap-1.5 rounded-lg pr-2.5 py-[3px] text-[12px] text-[#d4d9df] cursor-pointer select-none min-h-[22px] transition-colors hover:bg-[#2d3239]"
+          className="mx-1 flex items-center gap-1.5 rounded-lg pr-2.5 py-[3px] text-[12px] text-vsc-fg cursor-pointer select-none min-h-[22px] transition-colors hover:bg-vsc-hover"
           style={{ paddingLeft: indent }}
           onClick={() => onToggleDir(node.path)}
           title={node.path}
         >
-          <span className="flex items-center justify-center text-[#99a2ad] shrink-0">
+          <span className="flex items-center justify-center text-vsc-fg-muted shrink-0">
             {isCollapsed ? (
               <ChevronRight size={13} strokeWidth={1.75} />
             ) : (
               <ChevronDown size={13} strokeWidth={1.75} />
             )}
           </span>
-          <span className="truncate text-[#d4d9df] font-medium">{node.name}</span>
+          <span className="truncate text-vsc-fg font-medium">{node.name}</span>
         </div>
         {!isCollapsed &&
           node.children.map((child) => (
@@ -185,8 +185,8 @@ function TreeRow({
     <div
       className={`mx-1 flex items-center gap-1.5 rounded-lg pr-2.5 py-[3px] text-[12px] cursor-pointer select-none min-h-[22px] transition-colors ${
         isSelected
-          ? "bg-[#3a424c] text-[#f4f6f8]"
-          : "text-[#d4d9df] hover:bg-[#2d3239]"
+          ? "bg-vsc-selection text-vsc-fg-bright"
+          : "text-vsc-fg hover:bg-vsc-hover"
       }`}
       style={{ paddingLeft: indent + 12 }}
       title={node.path}
@@ -195,21 +195,21 @@ function TreeRow({
       <span
         className={`flex-1 truncate ${
           isSelected
-            ? "text-[#f4f6f8]"
+            ? "text-vsc-fg-bright"
             : file.status === "deleted"
-              ? "line-through text-[#c74e39]"
+              ? "line-through text-vsc-git-deleted"
               : STATUS_TEXT_COLOR[file.status]
         }`}
       >
         {node.name}
       </span>
       <span className="flex items-center gap-1.5 shrink-0 font-mono text-[10.5px]">
-        {file.additions > 0 && <span className="text-[#73c991]">+{file.additions}</span>}
-        {file.deletions > 0 && <span className="text-[#c74e39]">-{file.deletions}</span>}
+        {file.additions > 0 && <span className={isSelected ? "text-vsc-fg-bright" : "text-vsc-git-added"}>+{file.additions}</span>}
+        {file.deletions > 0 && <span className={isSelected ? "text-vsc-fg-bright" : "text-vsc-git-deleted"}>-{file.deletions}</span>}
       </span>
       <span
         className={`w-3.5 text-center font-mono text-[11px] font-semibold shrink-0 ${
-          isSelected ? "text-[#f4f6f8]" : STATUS_TEXT_COLOR[file.status]
+          isSelected ? "text-vsc-fg-bright" : STATUS_TEXT_COLOR[file.status]
         }`}
         title={file.status}
       >
@@ -246,20 +246,20 @@ export function FileTree({ files, selectedPath, onSelectFile, title, headerActio
   const totalDel = files.reduce((s, f) => s + f.deletions, 0);
 
   return (
-    <div className="flex flex-col h-full min-h-0 bg-[#17191d]">
-      <div className="flex items-center gap-2 px-3 pb-1.5 pt-2 shrink-0 text-[11px] text-[#99a2ad] uppercase tracking-wider">
+    <div className="flex flex-col h-full min-h-0 bg-vsc-inset">
+      <div className="flex items-center gap-2 px-3 pb-1.5 pt-2 shrink-0 text-[11px] text-vsc-fg-muted uppercase tracking-wider">
         <span className="min-w-0 flex-1 truncate font-semibold">{title ?? "文件变更"}</span>
-        <span className="shrink-0 bg-[#2b3037] rounded-full px-1.5 py-0.5 text-[10px] leading-none text-[#d4d9df] font-semibold">
+        <span className="shrink-0 bg-vsc-input rounded-full px-1.5 py-0.5 text-[10px] leading-none text-vsc-fg font-semibold">
           {files.length}
         </span>
         {headerActions ?? <span className="flex items-center gap-1.5 font-mono text-[11px] normal-case">
-          {totalAdd > 0 && <span className="text-[#73c991]">+{totalAdd}</span>}
-          {totalDel > 0 && <span className="text-[#c74e39]">-{totalDel}</span>}
+          {totalAdd > 0 && <span className="text-vsc-git-added">+{totalAdd}</span>}
+          {totalDel > 0 && <span className="text-vsc-git-deleted">-{totalDel}</span>}
         </span>}
       </div>
       <div className="flex-1 overflow-auto min-h-0 py-1">
         {tree.length === 0 && (
-          <div className="py-6 text-center text-[#7f8995] text-[12px]">没有文件变更</div>
+          <div className="py-6 text-center text-vsc-fg-dim text-[12px]">没有文件变更</div>
         )}
         {tree.map((node) => (
           <TreeRow

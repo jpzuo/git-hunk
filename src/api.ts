@@ -38,6 +38,7 @@ import type {
   FileEntry,
   FilePreviewResult,
   FileSearchResult,
+  ImportResolution,
   ConflictPolicy,
   TransferMode,
   ImportReport,
@@ -479,6 +480,8 @@ export function createApi(workspace: string | null) {
     cancelHistorySearch: () => call<void>("repo_cancel_history_search"),
     readFile: (path: string) =>
       call<FilePreviewResult>("repo_read_file", { path }),
+    resolveImport: (importer: string, specifier: string) =>
+      call<ImportResolution>("repo_resolve_import", { importer, specifier }),
 
     // ---------------- 工作区文件写操作 ----------------
     createFile: (path: string) => call<string>("repo_fs_create_file", { path }),

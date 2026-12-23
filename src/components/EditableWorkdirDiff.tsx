@@ -4,6 +4,7 @@ import type { SideBySideDiff } from "./SideBySideDiff";
 import { useDocument } from "../documents/useDocument";
 import { checkDocument } from "../documents/store";
 import { CodeWrapButton, useCodeWrap } from "../hooks/useCodeWrap";
+import { useImportNavigation } from "../hooks/useImportNavigation";
 import { DocumentCodeEditor } from "./DocumentCodeEditor";
 import { DocumentStatus } from "./DocumentStatus";
 import { EditorBreadcrumbs } from "./EditorBreadcrumbs";
@@ -13,11 +14,12 @@ import { WorkdirHunkRail } from "./WorkdirHunkRail";
 export function EditableWorkdirDiff(props: ComponentProps<typeof SideBySideDiff>) {
   const { pair, workdir, activeTab, onSelectHunk } = props;
   const { doc, error } = useDocument(workdir ?? null, pair?.path ?? null);
+  const onImportActivate = useImportNavigation(workdir ?? null, doc, props.onOpenImport, props.onShowToast);
   const wrap = useCodeWrap();
   const [pendingHunk, setPendingHunk] = useState<number | null>(null);
   const pendingRef = useRef(false);
-  if (error) return <div className="p-4 text-[13px] text-[#e2c08d]">{error}</div>;
-  if (!doc || !pair) return <div className="p-4 text-[12px] text-[#87919c]">正在打开差异编辑器…</div>;
+  if (error) return <div className="p-4 text-[13px] text-vsc-git-modified">{error}</div>;
+  if (!doc || !pair) return <div className="p-4 text-[12px] text-vsc-gutter">正在打开差异编辑器…</div>;
   // Git hunk operations must use the saved disk version, never an unsaved draft.
   const hunkEnabled = !doc.dirty && !doc.saving && !doc.external && !props.loading
     && pair.new_content.replace(/\r\n/g, "\n").replace(/^\uFEFF/, "") === doc.text;
@@ -48,7 +50,7 @@ export function EditableWorkdirDiff(props: ComponentProps<typeof SideBySideDiff>
       : hunk.old_lines === 0 ? line === Math.max(1, hunk.old_start) : line >= hunk.old_start && line < hunk.old_start + hunk.old_lines);
     if (hunk) onSelectHunk?.(hunk.index, pair.version_token);
   };
-  return <div className="flex min-h-0 flex-1 flex-col bg-[#1e2226]">
+  return <div className="flex min-h-0 flex-1 flex-col bg-vsc-editor">
     <EditorBreadcrumbs activeTab={activeTab ?? null} workdir={workdir ?? null} rightSlot={<>
       <CodeWrapButton />
       <span className="text-[11px]">{status}</span>
@@ -59,8 +61,9 @@ export function EditableWorkdirDiff(props: ComponentProps<typeof SideBySideDiff>
       <IconButton tooltip="刷新文件" icon={<RefreshCw size={13} />} onClick={() => void checkDocument(doc)} />
     </>} />
     <DocumentStatus doc={doc} />
-    {!doc.disk.exists && !doc.dirty ? <div className="p-5 text-[12px] text-[#e2c08d]">工作区文件已被删除</div> : doc.disk.content === null && !doc.dirty ? <div className="p-5 text-[12px] text-[#e2c08d]">{doc.disk.read_only_reason}</div> :
+    {!doc.disk.exists && !doc.dirty ? <div className="p-5 text-[12px] text-vsc-git-modified">工作区文件已被删除</div> : doc.disk.content === null && !doc.dirty ? <div className="p-5 text-[12px] text-vsc-git-modified">{doc.disk.read_only_reason}</div> :
       <DocumentCodeEditor doc={doc} wrap={wrap} original={pair.old_content} originalExists={pair.old_exists} activeTab={activeTab} isActive={props.isActive ?? true} readOnly={Boolean(doc.disk.read_only_reason)}
+        onImportActivate={onImportActivate}
         onSelectLine={line => selectHunkAtLine(line, "new")}
         onSelectBaselineLine={line => selectHunkAtLine(line, "old")}
         renderMergeOverlay={(geometry, restoreFocus) => <WorkdirHunkRail

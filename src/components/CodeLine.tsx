@@ -1,8 +1,8 @@
-/** 单行代码渲染：把 Shiki token 转成带颜色的 span，支持叠加词内查找高亮。 */
+/** 单行代码渲染：把 Shiki 双主题 token 转成带颜色变量的 span，支持叠加词内查找高亮。 */
 
 import React from "react";
 import type { LineTokens } from "../highlighter";
-import { tokenFontStyle } from "../highlight/tokenStyle";
+import { SHIKI_TOKEN_CLASS, tokenHasColor, tokenReactStyle } from "../highlight/tokenStyle";
 
 export interface CodeHighlightRange {
   start: number;
@@ -22,14 +22,13 @@ function renderHighlightedSegment(
   highlights: CodeHighlightRange[] | undefined,
   style: React.CSSProperties | undefined,
   keyPrefix: string | number,
+  tokenClass?: string,
 ): React.ReactNode {
   if (!highlights || highlights.length === 0) {
-    return style ? (
-      <span key={keyPrefix} style={style}>
+    return (
+      <span key={keyPrefix} style={style} className={tokenClass}>
         {text}
       </span>
-    ) : (
-      <span key={keyPrefix}>{text}</span>
     );
   }
 
@@ -47,7 +46,7 @@ function renderHighlightedSegment(
 
     if (ovStart > cursor) {
       parts.push(
-        <span key={`${keyPrefix}-p-${idx}`} style={style}>
+        <span key={`${keyPrefix}-p-${idx}`} style={style} className={tokenClass}>
           {text.slice(cursor - segStart, ovStart - segStart)}
         </span>,
       );
@@ -59,11 +58,12 @@ function renderHighlightedSegment(
           key={`${keyPrefix}-m-${idx}`}
           data-active-match={h.active ? "true" : undefined}
           style={style}
-          className={
+          className={[
+            tokenClass,
             h.active
-              ? "rounded-md bg-[#414a55] ring-1 ring-white/20"
-              : "rounded-md bg-[#3a424c]/70"
-          }
+              ? "rounded-md bg-vsc-code-find-active-bg ring-1 ring-vsc-find-fg/70"
+              : "rounded-md bg-vsc-code-find-bg",
+          ].filter(Boolean).join(" ")}
         >
           {text.slice(ovStart - segStart, ovEnd - segStart)}
         </span>,
@@ -75,7 +75,7 @@ function renderHighlightedSegment(
 
   if (cursor < segEnd) {
     parts.push(
-      <span key={`${keyPrefix}-t`} style={style}>
+      <span key={`${keyPrefix}-t`} style={style} className={tokenClass}>
         {text.slice(cursor - segStart)}
       </span>,
     );
@@ -108,27 +108,19 @@ export const CodeLine = React.memo(function CodeLine({
         const segStart = cursor;
         cursor += t.content.length;
 
-        const { italic, bold, underline } = tokenFontStyle(t.fontStyle);
-        const hasStyle = Boolean(t.color || italic || bold || underline);
-        let style: React.CSSProperties | undefined;
-        if (hasStyle) {
-          style = {};
-          if (t.color) style.color = t.color;
-          if (italic) style.fontStyle = "italic";
-          if (bold) style.fontWeight = "bold";
-          if (underline) style.textDecoration = "underline";
-        }
+        const style = tokenReactStyle(t) ?? undefined;
+        const tokenClass = tokenHasColor(t) ? SHIKI_TOKEN_CLASS : undefined;
 
         if (!highlights || highlights.length === 0) {
-          if (!style) return <span key={i}>{t.content}</span>;
+          if (!style && !tokenClass) return <span key={i}>{t.content}</span>;
           return (
-            <span key={i} style={style}>
+            <span key={i} style={style} className={tokenClass}>
               {t.content}
             </span>
           );
         }
 
-        return renderHighlightedSegment(t.content, segStart, highlights, style, i);
+        return renderHighlightedSegment(t.content, segStart, highlights, style, i, tokenClass);
       })}
     </>
   );

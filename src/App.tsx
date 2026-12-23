@@ -105,6 +105,7 @@ import { UpdateBanner } from "./components/UpdateBanner";
 import { useUpdater } from "./updater/useUpdater";
 import { useZoom } from "./zoom/useZoom";
 import { formatZoom, isDefaultZoom } from "./zoom/zoomUtils";
+import { useResolvedTheme } from "./theme/themeStore";
 import { CommitDetailSidebar } from "./components/CommitDetailSidebar";
 import { FileHistoryPanel } from "./components/FileHistoryPanel";
 import type { SnapshotTreeState } from "./components/CommitSnapshotTree";
@@ -206,6 +207,8 @@ const NAV_ITEMS: NavItem[] = [
 ];
 
 export default function App() {
+  // 主题偏好是应用级外观：启动时读取并同步根节点，同时监听系统外观变化。
+  useResolvedTheme();
   useEffect(() => {
     // 仅阻止 WebView 默认菜单，不拦截事件传播，保留各区域的自定义菜单。
     const preventDefaultContextMenu = (event: MouseEvent) => event.preventDefault();
@@ -2993,10 +2996,10 @@ export default function App() {
   };
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#131518] text-[#d4d9df]">
+    <div className="flex h-screen w-screen flex-col overflow-hidden bg-vsc-canvas text-vsc-fg">
       <DocumentQuestionDialog/>
       <header
-        className="flex h-[38px] shrink-0 select-none items-center bg-[#131518] pl-1.5 pr-1"
+        className="flex h-[38px] shrink-0 select-none items-center bg-vsc-canvas pl-1.5 pr-1"
         data-tauri-drag-region
         onMouseDown={(e) => {
           if (e.target === e.currentTarget) {
@@ -3018,8 +3021,8 @@ export default function App() {
             type="button"
             className={`flex h-[26px] w-[28px] cursor-pointer items-center justify-center rounded-lg border-none transition-colors ${
               reposDropdownOpen
-                ? "bg-[#343a42] text-white"
-                : "bg-transparent text-[#99a2ad] hover:bg-[#2d3239] hover:text-white"
+                ? "bg-vsc-active-inactive text-vsc-fg-bright"
+                : "bg-transparent text-vsc-fg-muted hover:bg-vsc-hover hover:text-vsc-fg-bright"
             }`}
             title="仓库与项目管理中心 (点击展开/收起)"
             onClick={() => {
@@ -3034,7 +3037,7 @@ export default function App() {
           </button>
           {reposDropdownOpen && (
             <div
-              className="fixed left-2 top-[40px] z-50 flex max-h-[calc(100vh-84px)] w-[380px] flex-col overflow-hidden rounded-[16px] border border-[#2a3037] bg-[#15171b] shadow-[0_18px_48px_rgba(0,0,0,0.55)]"
+              className="fixed left-2 top-[40px] z-50 flex max-h-[calc(100vh-84px)] w-[380px] flex-col overflow-hidden rounded-[16px] border border-vsc-border bg-vsc-titlebar shadow-vsc-dialog"
               onClick={(e) => e.stopPropagation()}
             >
               <RepositoriesPanel
@@ -3086,12 +3089,12 @@ export default function App() {
 
         <button
           type="button"
-          className="mr-2 flex h-[26px] cursor-pointer items-center gap-1.5 rounded-[10px] border border-transparent bg-[#1c2025] px-2.5 text-[11.5px] text-[#99a2ad] transition-colors hover:bg-[#262c33] hover:text-[#eef1f4] [-webkit-app-region:no-drag]"
+          className="mr-2 flex h-[26px] cursor-pointer items-center gap-1.5 rounded-[10px] border border-transparent bg-vsc-panel px-2.5 text-[11.5px] text-vsc-fg-muted transition-colors hover:bg-vsc-hover hover:text-vsc-fg-bright [-webkit-app-region:no-drag]"
           onClick={() => setPaletteOpen(true)}
         >
           <CommandIcon size={13} strokeWidth={1.75} className="shrink-0" />
           <span>命令面板</span>
-          <kbd className="ml-0.5 rounded-md border border-[#333a43] bg-[#15171b] px-1 py-[1px] font-mono text-[10px] leading-none text-[#7f8995]">
+          <kbd className="ml-0.5 rounded-md border border-vsc-border bg-vsc-titlebar px-1 py-[1px] font-mono text-[10px] leading-none text-vsc-fg-dim">
             Ctrl+Shift+P
           </kbd>
         </button>
@@ -3112,7 +3115,7 @@ export default function App() {
 
       <div className="flex min-h-0 flex-1 gap-1.5 overflow-hidden px-1.5 pb-1.5">
         {/* 左栏：图标功能导航（悬浮展示文字提示） */}
-        <nav className="z-20 flex w-[50px] shrink-0 select-none flex-col items-center gap-1 overflow-y-auto rounded-[14px] border border-[#232a31] bg-[#15171b] py-2 scrollbar-none">
+        <nav className="z-20 flex w-[50px] shrink-0 select-none flex-col items-center gap-1 overflow-y-auto rounded-[14px] border border-vsc-border bg-vsc-titlebar py-2 scrollbar-none">
           {NAV_ITEMS.map((item) => {
             const isActive = nav === item.id;
             const changesCount = status
@@ -3128,13 +3131,13 @@ export default function App() {
               item.id === "changes" && changesCount > 0
                 ? {
                     text: changesCount > 999 ? "999+" : String(changesCount),
-                    className: "bg-[#3f8f68] text-[#f4f8f5]",
+                    className: "bg-vsc-accent text-vsc-fg-on-accent",
                     hint: `${item.label} (${changesCount} 项变更)`,
                   }
                 : item.id === "scripts" && runningCount > 0
                   ? {
                       text: String(runningCount),
-                      className: "bg-[#73c991] text-[#17191d]",
+                      className: "bg-vsc-git-added text-vsc-fg-on-status",
                       hint: `${item.label} (${runningCount} 个运行中)`,
                     }
                   : null;
@@ -3145,8 +3148,8 @@ export default function App() {
                 type="button"
                 className={`group relative flex h-[40px] w-[38px] shrink-0 cursor-pointer items-center justify-center rounded-[10px] border-0 transition-colors ${
                   isActive
-                    ? "bg-[#303840] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
-                    : "bg-transparent text-[#7f8995] hover:bg-[#22272d] hover:text-[#eef1f4]"
+                    ? "bg-vsc-active-inactive text-vsc-fg-bright shadow-vsc-highlight"
+                    : "bg-transparent text-vsc-fg-dim hover:bg-vsc-hover hover:text-vsc-fg-bright"
                 }`}
                 aria-label={item.label}
                 title={tooltipText}
@@ -3168,13 +3171,13 @@ export default function App() {
                   {item.icon}
                   {badge && (
                     <span
-                      className={`absolute -right-2.5 -top-1.5 flex h-[14px] min-w-[14px] items-center justify-center rounded-full px-1 text-[9px] font-bold leading-none tabular-nums shadow-[0_0_0_1.5px_#17191d] ${badge.className}`}
+                      className={`absolute -right-2.5 -top-1.5 flex h-[14px] min-w-[14px] items-center justify-center rounded-full px-1 text-[9px] font-bold leading-none tabular-nums shadow-[0_0_0_1.5px_var(--color-vsc-sidebar)] ${badge.className}`}
                     >
                       {badge.text}
                     </span>
                   )}
                 </span>
-                <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-2 hidden -translate-y-1/2 whitespace-nowrap rounded-lg border border-[#49525d] bg-[#272b31] px-2 py-1 text-[11px] font-normal text-[#d4d9df] shadow-[0_2px_8px_rgba(0,0,0,0.5)] group-hover:block">
+                <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-2 hidden -translate-y-1/2 whitespace-nowrap rounded-lg border border-vsc-border-menu bg-vsc-elevated px-2 py-1 text-[11px] font-normal text-vsc-fg shadow-vsc-tooltip group-hover:block">
                   {tooltipText}
                 </span>
               </button>
@@ -3183,14 +3186,14 @@ export default function App() {
           <div className="flex-1" />
           <button
             type="button"
-            className="group relative flex h-[40px] w-[38px] shrink-0 cursor-pointer items-center justify-center rounded-[10px] border-0 bg-transparent text-[#7f8995] transition-colors hover:bg-[#22272d] hover:text-[#eef1f4]"
+            className="group relative flex h-[40px] w-[38px] shrink-0 cursor-pointer items-center justify-center rounded-[10px] border-0 bg-transparent text-vsc-fg-dim transition-colors hover:bg-vsc-hover hover:text-vsc-fg-bright"
             title="打开仓库"
             onClick={() => void openFolder()}
           >
             <span className="flex items-center justify-center">
               <FolderOpen size={18} strokeWidth={1.75} />
             </span>
-            <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-2 hidden -translate-y-1/2 whitespace-nowrap rounded-lg border border-[#49525d] bg-[#272b31] px-2 py-1 text-[11px] font-normal text-[#d4d9df] shadow-[0_2px_8px_rgba(0,0,0,0.5)] group-hover:block">
+            <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-2 hidden -translate-y-1/2 whitespace-nowrap rounded-lg border border-vsc-border-menu bg-vsc-elevated px-2 py-1 text-[11px] font-normal text-vsc-fg shadow-vsc-tooltip group-hover:block">
               打开仓库
             </span>
           </button>
@@ -3198,13 +3201,13 @@ export default function App() {
             type="button"
             aria-label="系统设置"
             title="系统设置"
-            className="group relative flex h-[40px] w-[38px] shrink-0 cursor-pointer items-center justify-center rounded-[10px] border-0 bg-transparent text-[#7f8995] transition-colors hover:bg-[#22272d] hover:text-[#eef1f4]"
+            className="group relative flex h-[40px] w-[38px] shrink-0 cursor-pointer items-center justify-center rounded-[10px] border-0 bg-transparent text-vsc-fg-dim transition-colors hover:bg-vsc-hover hover:text-vsc-fg-bright"
             onClick={() => setSystemSettingsOpen(true)}
           >
             <span className="flex items-center justify-center">
               <SettingsIcon size={18} strokeWidth={1.75} />
             </span>
-            <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-2 hidden -translate-y-1/2 whitespace-nowrap rounded-lg border border-[#49525d] bg-[#272b31] px-2 py-1 text-[11px] font-normal text-[#d4d9df] shadow-[0_2px_8px_rgba(0,0,0,0.5)] group-hover:block">
+            <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-2 hidden -translate-y-1/2 whitespace-nowrap rounded-lg border border-vsc-border-menu bg-vsc-elevated px-2 py-1 text-[11px] font-normal text-vsc-fg shadow-vsc-tooltip group-hover:block">
               系统设置
             </span>
           </button>
@@ -3217,7 +3220,7 @@ export default function App() {
           first={<>
         {/* 侧栏面板 */}
         {status && nav === "history" && (
-          <aside className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[14px] border border-[#232a31] bg-[#1a1d22]">
+          <aside className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[14px] border border-vsc-border bg-vsc-sidebar">
             <CommitDetailSidebar
               detail={detail}
               onShowToast={showToast}
@@ -3250,7 +3253,7 @@ export default function App() {
           </aside>
         )}
         {nav === "changes" && (
-          <aside className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[14px] border border-[#232a31] bg-[#1a1d22]">
+          <aside className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[14px] border border-vsc-border bg-vsc-sidebar">
             <SourceControlPanel
               operationRunning={operationRunning}
               noVerify={noVerify}
@@ -3355,7 +3358,7 @@ export default function App() {
           <ResizableSplit id="file-history" orientation="vertical" label="调整文件历史区域高度"
             defaultSize={68} unit="percent" minFirstSize={180} minSecondSize={130}
             firstVisible secondVisible={Boolean(fileHistory)}
-            first={<aside className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[14px] border border-[#232a31] bg-[#1a1d22]"><FileExplorerPanel
+            first={<aside className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[14px] border border-vsc-border bg-vsc-sidebar"><FileExplorerPanel
               workdir={repoPath}
               status={status}
               refreshSignal={explorerRefreshNonce}
@@ -3412,7 +3415,7 @@ export default function App() {
           />
         )}
         {nav === "search" && (
-          <aside className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[14px] border border-[#232a31] bg-[#1a1d22]">
+          <aside className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[14px] border border-vsc-border bg-vsc-sidebar">
             <GlobalSearchPanel
               workdir={repoPath}
               searchState={globalSearchState}
@@ -3441,7 +3444,7 @@ export default function App() {
           </aside>
         )}
         {nav === "stash" && (
-          <aside className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[14px] border border-[#232a31] bg-[#1a1d22]">
+          <aside className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[14px] border border-vsc-border bg-vsc-sidebar">
             <StashPanel
               stashes={stashes}
               selectedStashOid={selectedStash?.oid ?? null}
@@ -3474,7 +3477,7 @@ export default function App() {
           </aside>
         )}
         {nav === "scripts" && (
-          <aside className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[14px] border border-[#232a31] bg-[#1a1d22]">
+          <aside className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[14px] border border-vsc-border bg-vsc-sidebar">
             <ScriptsPanel
               workdir={repoPath}
               groups={scriptGroups}
@@ -3511,37 +3514,37 @@ export default function App() {
 
           </>}
         >
-        <section className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-[14px] border border-[#232a31] bg-[#1e2226]">
+        <section className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-[14px] border border-vsc-border bg-vsc-editor">
           {!status && activeWorkspacePath ? (
-            <div role="status" className="flex flex-1 flex-col items-center justify-center gap-3 text-[#99a2ad]">
-              <strong className="text-[#d4d9df]">{workspaceInfo?.branch ?? workspaceInfo?.summary.name ?? activeWorkspacePath}</strong>
+            <div role="status" className="flex flex-1 flex-col items-center justify-center gap-3 text-vsc-fg-muted">
+              <strong className="text-vsc-fg">{workspaceInfo?.branch ?? workspaceInfo?.summary.name ?? activeWorkspacePath}</strong>
               <span className="break-all">{activeWorkspacePath}</span>
               <span>{loading ? "正在读取 Git 文件状态…" : "Git 状态读取未完成，可点击刷新重试"}</span>
               {!loading && <button type="button" onClick={() => void refresh().catch(handleError)}>重新读取状态</button>}
             </div>
           ) : !status ? (
-            <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto bg-[#1e2226] px-8 py-10 text-center">
+            <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto bg-vsc-editor px-8 py-10 text-center">
               <img src="/app-logo.png" alt={`${APP_NAME} Logo`} className="mb-5 h-24 w-24 rounded-[22px] object-contain" draggable={false} />
-              <h1 className="m-0 text-[28px] font-semibold tracking-tight text-white">
+              <h1 className="m-0 text-[28px] font-semibold tracking-tight text-vsc-fg-bright">
                 {startup.restoring ? "正在恢复工作区…" : APP_NAME}
               </h1>
-              <p className="mt-1.5 mb-5 text-[13px] text-[#99a2ad]">
+              <p className="mt-1.5 mb-5 text-[13px] text-vsc-fg-muted">
                 {startup.restoring ? startup.attempting : APP_TAGLINE}
               </p>
               <button
                 type="button"
-                className="cursor-pointer rounded-lg border border-[#3f8f68] bg-[#3f8f68] px-4 py-1.5 text-[12.5px] font-medium text-white transition-colors hover:border-[#357a59] hover:bg-[#357a59]"
+                className="cursor-pointer rounded-lg border border-vsc-accent bg-vsc-accent px-4 py-1.5 text-[12.5px] font-medium text-vsc-fg-on-accent transition-colors hover:border-vsc-accent-hover hover:bg-vsc-accent-hover"
                 onClick={() => void openFolder()}
               >
                 打开本地仓库…
               </button>
               {catalog.length > 0 && (
                 <div className="mt-8 w-full max-w-[780px] text-left">
-                  <div className="mb-3 flex items-center justify-between text-[12px] font-semibold text-[#99a2ad]">
+                  <div className="mb-3 flex items-center justify-between text-[12px] font-semibold text-vsc-fg-muted">
                     <span>已管理的工作区与项目分组</span>
                     <button
                       type="button"
-                      className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-transparent bg-transparent px-2 py-1 text-[11.5px] font-normal text-[#99a2ad] transition-colors hover:bg-[#2d3239] hover:text-white"
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-transparent bg-transparent px-2 py-1 text-[11.5px] font-normal text-vsc-fg-muted transition-colors hover:bg-vsc-hover hover:text-vsc-fg-bright"
                       onClick={() => {
                         void loadCatalog();
                         setReposDropdownOpen(true);
@@ -3555,11 +3558,11 @@ export default function App() {
                     {catalog.slice(0, 8).map((repo) => (
                       <div
                         key={repo.path}
-                        className="group cursor-pointer rounded-xl border border-white/5 bg-[#1a1d22] p-3.5 transition-colors hover:border-white/10 hover:bg-[#22272d]"
+                        className="group cursor-pointer rounded-xl border border-vsc-fg-bright/5 bg-vsc-sidebar p-3.5 transition-colors hover:border-vsc-fg-bright/10 hover:bg-vsc-hover"
                         onClick={() => void switchWorkspace(repo.path)}
                       >
                         <div className="flex items-center gap-2">
-                          <span className="flex shrink-0 items-center text-[#99a2ad] group-hover:text-[#d4d9df]">
+                          <span className="flex shrink-0 items-center text-vsc-fg-muted group-hover:text-vsc-fg">
                             {repo.worktree_count > 1 ? (
                               <GitFork size={14} strokeWidth={1.75} />
                             ) : (
@@ -3567,23 +3570,23 @@ export default function App() {
                             )}
                           </span>
                           <span
-                            className="min-w-0 flex-1 truncate text-[13px] font-medium text-[#d4d9df] group-hover:text-white"
+                            className="min-w-0 flex-1 truncate text-[13px] font-medium text-vsc-fg group-hover:text-vsc-fg-bright"
                             title={repo.display_name}
                           >
                             {repo.display_name}
                           </span>
-                          <span className="shrink-0 rounded-lg border border-[#39414b] bg-[#272b31] px-1.5 py-[1px] text-[10.5px] text-[#99a2ad]">
+                          <span className="shrink-0 rounded-lg border border-vsc-border-strong bg-vsc-elevated px-1.5 py-[1px] text-[10.5px] text-vsc-fg-muted">
                             {repo.group}
                           </span>
                         </div>
                         <div
-                          className="mt-1.5 truncate font-mono text-[11px] text-[#7f8995]"
+                          className="mt-1.5 truncate font-mono text-[11px] text-vsc-fg-dim"
                           title={repo.path}
                         >
                           {repo.path}
                         </div>
                         {repo.current_branch && (
-                          <div className="mt-1.5 inline-flex items-center gap-1 font-mono text-[11px] text-[#73c991]">
+                          <div className="mt-1.5 inline-flex items-center gap-1 font-mono text-[11px] text-vsc-git-added">
                             <GitBranch size={12} strokeWidth={1.75} />
                             <span>{repo.current_branch}</span>
                           </div>
@@ -3593,7 +3596,7 @@ export default function App() {
                   </div>
                 </div>
               )}
-              <p className="mt-7 text-[12px] text-[#7f8995]">
+              <p className="mt-7 text-[12px] text-vsc-fg-dim">
                 打开后默认显示文件目录；提交历史、工作区变更、diff、分支、脚本都可随时切换
               </p>
             </div>
@@ -3625,7 +3628,7 @@ export default function App() {
               />}
 
               {conflictWorkspaceOpen && <div className={activeTab?.kind === "conflict-workspace" ? "flex min-h-0 min-w-0 flex-1" : "hidden"}>
-                <Suspense fallback={<div className="p-4 text-[13px] text-[#99a2ad]">正在打开冲突工作区…</div>}>
+                <Suspense fallback={<div className="p-4 text-[13px] text-vsc-fg-muted">正在打开冲突工作区…</div>}>
                   <ConflictWorkspace
                     key={repoPath}
                     workspace={status?.workdir ?? ""}
@@ -3656,6 +3659,7 @@ export default function App() {
                     onOpenFileHistory={openFileHistory}
                     onOpenCommit={openBlameCommit}
                     onNavigateFile={activeTab.kind === "preview" && nav === "files" ? openPreviewTab : undefined}
+                    onOpenImport={activeTab.kind === "preview" ? openPreviewTab : undefined}
                     onOpenFileExternal={(p) => {
                       if (!repoPath) return;
                       const full = `${repoPath}/${p}`;
@@ -3731,6 +3735,8 @@ export default function App() {
                         hasPrevFile={hasPrevFile}
                         hasNextFile={hasNextFile}
                         onOpenFile={() => openPreviewTab(tab.path)}
+                        onOpenImport={openPreviewTab}
+                        onShowToast={showToast}
                         onCopyPath={() => {
                           void navigator.clipboard.writeText(tab.path);
                           showToast("info", "已复制路径至剪贴板");
@@ -3797,15 +3803,15 @@ export default function App() {
                     onShowToast={showToast}
                   />
                 ) : nav === "search" ? (
-                  <div className="flex flex-1 select-none flex-col items-center justify-center bg-[#1e2226] px-6 text-center">
+                  <div className="flex flex-1 select-none flex-col items-center justify-center bg-vsc-editor px-6 text-center">
                     <Search
                       size={42}
-                      className="mb-3 text-[#7f8995] opacity-55"
+                      className="mb-3 text-vsc-fg-dim opacity-55"
                     />
-                    <h3 className="m-0 mb-1.5 text-[14px] font-medium text-[#d4d9df]">
+                    <h3 className="m-0 mb-1.5 text-[14px] font-medium text-vsc-fg">
                       全局文件内容搜索
                     </h3>
-                    <p className="m-0 max-w-[360px] text-[12px] leading-relaxed text-[#7f8995]">
+                    <p className="m-0 max-w-[360px] text-[12px] leading-relaxed text-vsc-fg-dim">
                       在左侧输入关键词或正则表达式检索全仓库文件内容（Ctrl+Shift+F），点击命中行即可直接打开预览并定位到目标代码行。
                     </p>
                   </div>
@@ -3844,22 +3850,22 @@ export default function App() {
                     onTerminalCopied={() => showToast("info", "已复制到剪贴板")}
                   />
                 ) : nav === "changes" ? (
-                  <div className="flex flex-1 select-none flex-col items-center justify-center bg-[#1e2226] px-6 text-center">
+                  <div className="flex flex-1 select-none flex-col items-center justify-center bg-vsc-editor px-6 text-center">
                     <FileDiff
                       size={42}
-                      className="mb-3 text-[#7f8995] opacity-55"
+                      className="mb-3 text-vsc-fg-dim opacity-55"
                     />
-                    <h3 className="m-0 mb-1.5 text-[14px] font-medium text-[#d4d9df]">
+                    <h3 className="m-0 mb-1.5 text-[14px] font-medium text-vsc-fg">
                       工作区对比
                     </h3>
-                    <p className="m-0 text-[12px] text-[#7f8995]">
+                    <p className="m-0 text-[12px] text-vsc-fg-dim">
                       请在左侧变更列表中选择文件以开启对比标签页
                     </p>
                   </div>
                 ) : (
-                  <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[#1e2226]">
+                  <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-vsc-editor">
                     {/* 提交图顶部范围筛选与搜索工具栏 */}
-                    <div className="flex h-[42px] shrink-0 items-center justify-between gap-2 bg-[#1a1d22] px-3">
+                    <div className="flex h-[42px] shrink-0 items-center justify-between gap-2 bg-vsc-sidebar px-3">
                       <div className="flex min-w-0 items-center gap-1.5">
                         {/* 分支范围下拉选择器 */}
                         <div className="relative" ref={historyScopeRef}>
@@ -3867,8 +3873,8 @@ export default function App() {
                             type="button"
                             className={`flex h-[24px] cursor-pointer items-center gap-1.5 rounded-lg border px-2 text-[11.5px] transition-colors ${
                               historyScopeOpen
-                                ? "border-[#4c5560] bg-[#2b3037] text-white"
-                                : "border-[#39414b] bg-[#272b31] text-[#d4d9df] hover:border-[#4c5560] hover:bg-[#2d3239] hover:text-white"
+                                ? "border-vsc-border-strong bg-vsc-input text-vsc-fg-bright"
+                                : "border-vsc-border-strong bg-vsc-elevated text-vsc-fg hover:border-vsc-border-strong hover:bg-vsc-hover hover:text-vsc-fg-bright"
                             }`}
                             title="筛选提交历史的分支范围"
                             onClick={() => {
@@ -3876,16 +3882,16 @@ export default function App() {
                             }}
                           >
                             {historyBranchScope === "__ALL__" ? (
-                              <Globe size={13} className="shrink-0 text-[#7f8995]" />
+                              <Globe size={13} className="shrink-0 text-vsc-fg-dim" />
                             ) : (
-                              <GitBranch size={13} className="shrink-0 text-[#7f8995]" />
+                              <GitBranch size={13} className="shrink-0 text-vsc-fg-dim" />
                             )}
                             <span className="max-w-[200px] truncate">{historyScopeLabel}</span>
-                            <ChevronDown size={12} className="shrink-0 text-[#7f8995]" />
+                            <ChevronDown size={12} className="shrink-0 text-vsc-fg-dim" />
                           </button>
 
                           {historyScopeOpen && (
-                            <div className="absolute left-0 top-full z-40 mt-1 flex max-h-[420px] w-[300px] flex-col overflow-hidden rounded-[14px] border border-white/10 bg-[#272b31] text-[#d4d9df] shadow-[0_18px_46px_rgba(0,0,0,0.55)]">
+                            <div className="absolute left-0 top-full z-40 mt-1 flex max-h-[420px] w-[300px] flex-col overflow-hidden rounded-[14px] border border-vsc-fg-bright/10 bg-vsc-elevated text-vsc-fg shadow-vsc-dialog">
                               <div className="p-1.5">
                                 <input
                                   type="text"
@@ -3899,50 +3905,50 @@ export default function App() {
                                     }
                                   }}
                                   placeholder="筛选分支范围…"
-                                  className="w-full rounded-lg border border-[#39414b] bg-[#2b3037] px-2 py-1 text-[11.5px] text-[#d4d9df] placeholder:text-[#7f8995] focus:border-[#3f8f68] focus:outline-none"
+                                  className="w-full rounded-lg border border-vsc-border-strong bg-vsc-input px-2 py-1 text-[11.5px] text-vsc-fg placeholder:text-vsc-fg-dim focus:border-vsc-accent focus:outline-none"
                                 />
                               </div>
                               <div className="min-h-0 flex-1 overflow-y-auto py-1">
                                 <button
                                   type="button"
-                                  className={`mx-1.5 flex w-[calc(100%-12px)] cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] transition-colors hover:bg-[#2d3239] ${
+                                  className={`mx-1.5 flex w-[calc(100%-12px)] cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] transition-colors hover:bg-vsc-hover ${
                                     historyBranchScope === "HEAD"
-                                      ? "bg-[#3a424c] text-[#f4f6f8]"
-                                      : "text-[#d4d9df]"
+                                      ? "bg-vsc-selection text-vsc-fg-bright"
+                                      : "text-vsc-fg"
                                   }`}
                                   onClick={() => void handleSelectHistoryScope("HEAD")}
                                 >
                                   <span className="flex min-w-0 items-center gap-1.5">
-                                    <GitBranch size={12} className="shrink-0 text-[#7f8995]" />
+                                    <GitBranch size={12} className="shrink-0 text-vsc-fg-dim" />
                                     <span className="truncate">
                                       当前分支{status?.branch ? ` (${status.branch})` : " (HEAD)"}
                                     </span>
                                   </span>
                                   {historyBranchScope === "HEAD" && (
-                                    <Check size={12} className="shrink-0 text-[#4ec9b0]" />
+                                    <Check size={12} className="shrink-0 text-vsc-accent-fg" />
                                   )}
                                 </button>
                                 <button
                                   type="button"
-                                  className={`mx-1.5 flex w-[calc(100%-12px)] cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] transition-colors hover:bg-[#2d3239] ${
+                                  className={`mx-1.5 flex w-[calc(100%-12px)] cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] transition-colors hover:bg-vsc-hover ${
                                     historyBranchScope === "__ALL__"
-                                      ? "bg-[#3a424c] text-[#f4f6f8]"
-                                      : "text-[#d4d9df]"
+                                      ? "bg-vsc-selection text-vsc-fg-bright"
+                                      : "text-vsc-fg"
                                   }`}
                                   onClick={() => void handleSelectHistoryScope("__ALL__")}
                                 >
                                   <span className="flex min-w-0 items-center gap-1.5">
-                                    <Globe size={12} className="shrink-0 text-[#7f8995]" />
+                                    <Globe size={12} className="shrink-0 text-vsc-fg-dim" />
                                     <span className="truncate">全部分支 (本地 + 远程)</span>
                                   </span>
                                   {historyBranchScope === "__ALL__" && (
-                                    <Check size={12} className="shrink-0 text-[#4ec9b0]" />
+                                    <Check size={12} className="shrink-0 text-vsc-accent-fg" />
                                   )}
                                 </button>
 
                                 {scopeBranches.local.length > 0 && (
                                   <>
-                                    <div className="mt-1 px-2.5 py-1 text-[10.5px] font-medium text-[#7f8995]">
+                                    <div className="mt-1 px-2.5 py-1 text-[10.5px] font-medium text-vsc-fg-dim">
                                       本地分支 ({scopeBranches.local.length})
                                     </div>
                                     {scopeBranches.local.map((b) => {
@@ -3951,17 +3957,17 @@ export default function App() {
                                         <button
                                           key={`local-${b.name}`}
                                           type="button"
-                                          className={`flex w-full cursor-pointer items-center justify-between gap-2 px-2.5 py-1 text-left text-[12px] transition-colors hover:bg-[#2d3239] ${
-                                            active ? "bg-[#3a424c] text-[#f4f6f8]" : "text-[#d4d9df]"
+                                          className={`flex w-full cursor-pointer items-center justify-between gap-2 px-2.5 py-1 text-left text-[12px] transition-colors hover:bg-vsc-hover ${
+                                            active ? "bg-vsc-selection text-vsc-fg-bright" : "text-vsc-fg"
                                           }`}
                                           onClick={() => void handleSelectHistoryScope(b.name)}
                                         >
                                           <span className="flex min-w-0 items-center gap-1.5">
-                                            <GitBranch size={12} className="shrink-0 text-[#7f8995]" />
+                                            <GitBranch size={12} className="shrink-0 text-vsc-fg-dim" />
                                             <span className="truncate font-mono text-[11.5px]">{b.name}</span>
                                           </span>
                                           {active && (
-                                            <Check size={12} className="shrink-0 text-[#4ec9b0]" />
+                                            <Check size={12} className="shrink-0 text-vsc-accent-fg" />
                                           )}
                                         </button>
                                       );
@@ -3971,7 +3977,7 @@ export default function App() {
 
                                 {scopeBranches.remote.length > 0 && (
                                   <>
-                                    <div className="mt-1 px-2.5 py-1 text-[10.5px] font-medium text-[#7f8995]">
+                                    <div className="mt-1 px-2.5 py-1 text-[10.5px] font-medium text-vsc-fg-dim">
                                       远程分支 ({scopeBranches.remote.length})
                                     </div>
                                     {scopeBranches.remote.map((b) => {
@@ -3980,17 +3986,17 @@ export default function App() {
                                         <button
                                           key={`remote-${b.name}`}
                                           type="button"
-                                          className={`flex w-full cursor-pointer items-center justify-between gap-2 px-2.5 py-1 text-left text-[12px] transition-colors hover:bg-[#2d3239] ${
-                                            active ? "bg-[#3a424c] text-[#f4f6f8]" : "text-[#d4d9df]"
+                                          className={`flex w-full cursor-pointer items-center justify-between gap-2 px-2.5 py-1 text-left text-[12px] transition-colors hover:bg-vsc-hover ${
+                                            active ? "bg-vsc-selection text-vsc-fg-bright" : "text-vsc-fg"
                                           }`}
                                           onClick={() => void handleSelectHistoryScope(b.name)}
                                         >
                                           <span className="flex min-w-0 items-center gap-1.5">
-                                            <Globe size={12} className="shrink-0 text-[#7f8995]" />
+                                            <Globe size={12} className="shrink-0 text-vsc-fg-dim" />
                                             <span className="truncate font-mono text-[11.5px]">{b.name}</span>
                                           </span>
                                           {active && (
-                                            <Check size={12} className="shrink-0 text-[#4ec9b0]" />
+                                            <Check size={12} className="shrink-0 text-vsc-accent-fg" />
                                           )}
                                         </button>
                                       );
@@ -4009,7 +4015,7 @@ export default function App() {
                         <div className="relative flex w-[225px] items-center">
                           <Search
                             size={12}
-                            className="pointer-events-none absolute left-2 text-[#7f8995]"
+                            className="pointer-events-none absolute left-2 text-vsc-fg-dim"
                           />
                           <input
                             type="text"
@@ -4033,13 +4039,13 @@ export default function App() {
                               }
                             }}
                             placeholder="搜索提交、作者或哈希（Enter 立即）…"
-                            className="h-[24px] w-full rounded-lg border border-[#39414b] bg-[#2b3037] pl-6 pr-10 text-[11.5px] text-[#d4d9df] placeholder:text-[#7f8995] focus:border-[#3f8f68] focus:outline-none"
+                            className="h-[24px] w-full rounded-lg border border-vsc-border-strong bg-vsc-input pl-6 pr-10 text-[11.5px] text-vsc-fg placeholder:text-vsc-fg-dim focus:border-vsc-accent focus:outline-none"
                           />
                           {(isHistoryDebouncePending ||
                             (historyLoading && Boolean(appliedHistoryQuery))) && (
                             <RefreshCw
                               size={11}
-                              className="pointer-events-none absolute right-6 animate-spin text-[#7f8995]"
+                              className="pointer-events-none absolute right-6 animate-spin text-vsc-fg-dim"
                             />
                           )}
                           {(historyFilterQuery || appliedHistoryQuery) && (
@@ -4047,7 +4053,7 @@ export default function App() {
                               type="button"
                               aria-label="清空筛选"
                               title="清空筛选"
-                              className="absolute right-1.5 flex h-[16px] w-[16px] cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-[#7f8995] hover:bg-[#39414b] hover:text-white"
+                              className="absolute right-1.5 flex h-[16px] w-[16px] cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-vsc-fg-dim hover:bg-vsc-active-inactive hover:text-vsc-fg-bright"
                               onClick={() => {
                                 setHistoryFilterQuery("");
                                 void runHistorySearch("");
@@ -4058,7 +4064,7 @@ export default function App() {
                           )}
                         </div>
                         {appliedHistoryQuery && (
-                          <span className="text-[11px] tabular-nums text-[#7f8995]">
+                          <span className="text-[11px] tabular-nums text-vsc-fg-dim">
                             命中 {commits.length}
                             {hasMore ? "+" : ""} 条
                           </span>
@@ -4226,38 +4232,38 @@ export default function App() {
       {/* Tab 右键重命名别名弹窗 */}
       {tabRenameModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-[1px]"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-vsc-backdrop-strong backdrop-blur-[1px]"
           onClick={() => setTabRenameModal(null)}
         >
           <div
-            className="w-[440px] max-w-[92vw] rounded-2xl border border-white/10 bg-[#272b31] p-6 text-[#d4d9df] shadow-[0_24px_64px_rgba(0,0,0,0.55)]"
+            className="w-[440px] max-w-[92vw] rounded-2xl border border-vsc-fg-bright/10 bg-vsc-elevated p-6 text-vsc-fg shadow-vsc-dialog"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="mb-2 text-[14px] font-semibold text-white">
+            <div className="mb-2 text-[14px] font-semibold text-vsc-fg-bright">
               重命名工作区别名
             </div>
-            <p className="mb-3 text-[12.5px] leading-relaxed text-[#99a2ad]">
+            <p className="mb-3 text-[12.5px] leading-relaxed text-vsc-fg-muted">
               自定义在顶栏 Tab 和仓库列表中显示的名称。
             </p>
             <div className="mb-3 flex flex-col gap-1.5">
-              <label className="text-[12px] font-medium text-[#99a2ad]">
+              <label className="text-[12px] font-medium text-vsc-fg-muted">
                 原始目录名
               </label>
               <input
                 type="text"
                 disabled
-                className="h-[28px] rounded-lg border border-[#39414b] bg-[#1e2226] px-2.5 text-[12.5px] text-[#7f8995] outline-none disabled:cursor-not-allowed"
+                className="h-[28px] rounded-lg border border-vsc-border-strong bg-vsc-editor px-2.5 text-[12.5px] text-vsc-fg-dim outline-none disabled:cursor-not-allowed"
                 value={tabRenameModal.originalName}
               />
             </div>
             <div className="mb-3 flex flex-col gap-1.5">
-              <label className="text-[12px] font-medium text-[#99a2ad]">
+              <label className="text-[12px] font-medium text-vsc-fg-muted">
                 显示别名 (留空恢复为原始目录名)
               </label>
               <input
                 type="text"
                 autoFocus
-                className="h-[30px] rounded-lg border border-white/10 bg-[#2b3037] px-2.5 text-[12.5px] text-[#d4d9df] placeholder-[#7f8995] outline-none transition-colors focus:border-[#3f8f68]"
+                className="h-[30px] rounded-lg border border-vsc-fg-bright/10 bg-vsc-input px-2.5 text-[12.5px] text-vsc-fg placeholder-vsc-fg-dim outline-none transition-colors focus:border-vsc-accent"
                 placeholder={tabRenameModal.originalName}
                 value={tabRenameModal.alias}
                 onChange={(e) =>
@@ -4281,14 +4287,14 @@ export default function App() {
             <div className="mt-4 flex items-center justify-end gap-2">
               <button
                 type="button"
-                className="cursor-pointer rounded-lg border border-transparent bg-white/[0.04] px-3 py-1.5 text-[12px] text-[#d4d9df] transition-colors hover:bg-[#313841] hover:text-white"
+                className="cursor-pointer rounded-lg border border-transparent bg-vsc-fg-bright/[0.04] px-3 py-1.5 text-[12px] text-vsc-fg transition-colors hover:bg-vsc-hover hover:text-vsc-fg-bright"
                 onClick={() => setTabRenameModal(null)}
               >
                 取消
               </button>
               <button
                 type="button"
-                className="cursor-pointer rounded-lg border border-transparent bg-[#3f8f68] px-3.5 py-1.5 text-[12px] font-medium text-white transition-colors hover:bg-[#357a59]"
+                className="cursor-pointer rounded-lg border border-transparent bg-vsc-accent px-3.5 py-1.5 text-[12px] font-medium text-vsc-fg-on-accent transition-colors hover:bg-vsc-accent-hover"
                 onClick={() => {
                   void onRenameCatalogRepo(
                     tabRenameModal.path,
@@ -4307,27 +4313,27 @@ export default function App() {
       {/* 基于 Stash 检出新分支弹窗 */}
       {branchingStash && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-[1px]"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-vsc-backdrop-strong backdrop-blur-[1px]"
           onClick={() => setBranchingStash(null)}
         >
           <div
-            className="w-[440px] max-w-[92vw] rounded-2xl border border-white/10 bg-[#272b31] p-6 text-[#d4d9df] shadow-[0_24px_64px_rgba(0,0,0,0.55)]"
+            className="w-[440px] max-w-[92vw] rounded-2xl border border-vsc-fg-bright/10 bg-vsc-elevated p-6 text-vsc-fg shadow-vsc-dialog"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="mb-2 text-[14px] font-semibold text-white">
+            <div className="mb-2 text-[14px] font-semibold text-vsc-fg-bright">
               基于储藏检出新分支
             </div>
-            <p className="mb-3 text-[12.5px] leading-relaxed text-[#99a2ad]">
-              将以 <strong className="text-white">stash@{`{${branchingStash.index}}`}</strong> 所保存的基底提交创建并切换到新分支，自动应用该储藏并将其安全移出储藏栈：
+            <p className="mb-3 text-[12.5px] leading-relaxed text-vsc-fg-muted">
+              将以 <strong className="text-vsc-fg-bright">stash@{`{${branchingStash.index}}`}</strong> 所保存的基底提交创建并切换到新分支，自动应用该储藏并将其安全移出储藏栈：
             </p>
             <div className="mb-3 flex flex-col gap-1.5">
-              <label className="text-[12px] font-medium text-[#99a2ad]">
+              <label className="text-[12px] font-medium text-vsc-fg-muted">
                 新分支名称
               </label>
               <input
                 autoFocus
                 type="text"
-                className="h-[30px] rounded-lg border border-white/10 bg-[#2b3037] px-2.5 text-[12.5px] text-[#d4d9df] placeholder-[#7f8995] outline-none transition-colors focus:border-[#3f8f68]"
+                className="h-[30px] rounded-lg border border-vsc-fg-bright/10 bg-vsc-input px-2.5 text-[12.5px] text-vsc-fg placeholder-vsc-fg-dim outline-none transition-colors focus:border-vsc-accent"
                 placeholder="例如 feature/restore-wip"
                 value={stashBranchInput}
                 onChange={(e) => setStashBranchInput(e.target.value)}
@@ -4346,14 +4352,14 @@ export default function App() {
             <div className="mt-4 flex items-center justify-end gap-2">
               <button
                 type="button"
-                className="cursor-pointer rounded-lg border border-transparent bg-white/[0.04] px-3 py-1.5 text-[12px] text-[#d4d9df] transition-colors hover:bg-[#313841] hover:text-white"
+                className="cursor-pointer rounded-lg border border-transparent bg-vsc-fg-bright/[0.04] px-3 py-1.5 text-[12px] text-vsc-fg transition-colors hover:bg-vsc-hover hover:text-vsc-fg-bright"
                 onClick={() => setBranchingStash(null)}
               >
                 取消
               </button>
               <button
                 type="button"
-                className="cursor-pointer rounded-lg border border-transparent bg-[#3f8f68] px-3.5 py-1.5 text-[12px] font-medium text-white transition-colors hover:bg-[#357a59] disabled:cursor-not-allowed disabled:opacity-45"
+                className="cursor-pointer rounded-lg border border-transparent bg-vsc-accent px-3.5 py-1.5 text-[12px] font-medium text-vsc-fg-on-accent transition-colors hover:bg-vsc-accent-hover disabled:cursor-not-allowed disabled:opacity-45"
                 disabled={!stashBranchInput.trim()}
                 onClick={() => {
                   const b = stashBranchInput.trim();
@@ -4374,35 +4380,35 @@ export default function App() {
       {/* 丢弃单个 Stash 确认弹窗 */}
       {deletingStashModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-[1px]"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-vsc-backdrop-strong backdrop-blur-[1px]"
           onClick={() => setDeletingStashModal(null)}
         >
           <div
-            className="w-[440px] max-w-[92vw] rounded-2xl border border-white/10 bg-[#272b31] p-6 text-[#d4d9df] shadow-[0_24px_64px_rgba(0,0,0,0.55)]"
+            className="w-[440px] max-w-[92vw] rounded-2xl border border-vsc-fg-bright/10 bg-vsc-elevated p-6 text-vsc-fg shadow-vsc-dialog"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="mb-2 text-[14px] font-semibold text-white">
+            <div className="mb-2 text-[14px] font-semibold text-vsc-fg-bright">
               丢弃储藏记录
             </div>
-            <p className="mb-2 text-[12.5px] leading-relaxed text-[#d4d9df]">
-              确定要永久丢弃 <strong className="text-white">stash@{`{${deletingStashModal.index}}`}</strong> 吗？
+            <p className="mb-2 text-[12.5px] leading-relaxed text-vsc-fg">
+              确定要永久丢弃 <strong className="text-vsc-fg-bright">stash@{`{${deletingStashModal.index}}`}</strong> 吗？
             </p>
-            <p className="mb-3 text-[12px] leading-relaxed text-[#99a2ad]">
+            <p className="mb-3 text-[12px] leading-relaxed text-vsc-fg-muted">
               说明：{deletingStashModal.message || "（无说明）"}
               <br />
-              此操作将直接从储藏栈中清除该快照且<strong className="text-[#f48771]">不可撤销</strong>。
+              此操作将直接从储藏栈中清除该快照且<strong className="text-vsc-danger-fg">不可撤销</strong>。
             </p>
             <div className="mt-4 flex items-center justify-end gap-2">
               <button
                 type="button"
-                className="cursor-pointer rounded-lg border border-transparent bg-white/[0.04] px-3 py-1.5 text-[12px] text-[#d4d9df] transition-colors hover:bg-[#313841] hover:text-white"
+                className="cursor-pointer rounded-lg border border-transparent bg-vsc-fg-bright/[0.04] px-3 py-1.5 text-[12px] text-vsc-fg transition-colors hover:bg-vsc-hover hover:text-vsc-fg-bright"
                 onClick={() => setDeletingStashModal(null)}
               >
                 取消
               </button>
               <button
                 type="button"
-                className="cursor-pointer rounded-lg border border-[#c74e39] bg-[#c74e39] px-3.5 py-1.5 text-[12px] font-medium text-white transition-colors hover:border-[#f14c4c] hover:bg-[#f14c4c]"
+                className="cursor-pointer rounded-lg border border-vsc-git-deleted bg-vsc-git-deleted px-3.5 py-1.5 text-[12px] font-medium text-vsc-fg-on-danger transition-colors hover:border-vsc-danger hover:bg-vsc-danger"
                 onClick={async () => {
                   const idx = deletingStashModal.index;
                   setDeletingStashModal(null);
@@ -4419,27 +4425,27 @@ export default function App() {
       {/* 新建标签弹窗 */}
       {creatingTagModal.open && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-[1px]"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-vsc-backdrop-strong backdrop-blur-[1px]"
           onClick={() => setCreatingTagModal({ open: false })}
         >
           <div
-            className="w-[440px] max-w-[92vw] rounded-2xl border border-white/10 bg-[#272b31] p-6 text-[#d4d9df] shadow-[0_24px_64px_rgba(0,0,0,0.55)]"
+            className="w-[440px] max-w-[92vw] rounded-2xl border border-vsc-fg-bright/10 bg-vsc-elevated p-6 text-vsc-fg shadow-vsc-dialog"
             onClick={(e) => e.stopPropagation()}
             onKeyDown={(e) => {
               if (e.key === "Escape") setCreatingTagModal({ open: false });
             }}
           >
-            <div className="mb-3 text-[14px] font-semibold text-white">
+            <div className="mb-3 text-[14px] font-semibold text-vsc-fg-bright">
               新建标签 (Tag)
             </div>
             <div className="mb-3 flex flex-col gap-1.5">
-              <label className="text-[12px] font-medium text-[#99a2ad]">
+              <label className="text-[12px] font-medium text-vsc-fg-muted">
                 标签名称 *
               </label>
               <input
                 autoFocus
                 type="text"
-                className="h-[30px] rounded-lg border border-white/10 bg-[#2b3037] px-2.5 text-[12.5px] text-[#d4d9df] placeholder-[#7f8995] outline-none transition-colors focus:border-[#3f8f68]"
+                className="h-[30px] rounded-lg border border-vsc-fg-bright/10 bg-vsc-input px-2.5 text-[12.5px] text-vsc-fg placeholder-vsc-fg-dim outline-none transition-colors focus:border-vsc-accent"
                 placeholder="例如: v1.0.0 或 release/v2.1"
                 value={newTagName}
                 onChange={(e) => setNewTagName(e.target.value)}
@@ -4451,31 +4457,31 @@ export default function App() {
               />
             </div>
             <div className="mb-3 flex flex-col gap-1.5">
-              <label className="text-[12px] font-medium text-[#99a2ad]">
+              <label className="text-[12px] font-medium text-vsc-fg-muted">
                 目标提交 (可选，留空默认当前 HEAD)
               </label>
               <input
                 type="text"
-                className="h-[30px] rounded-lg border border-white/10 bg-[#2b3037] px-2.5 text-[12.5px] text-[#d4d9df] placeholder-[#7f8995] outline-none transition-colors focus:border-[#3f8f68]"
+                className="h-[30px] rounded-lg border border-vsc-fg-bright/10 bg-vsc-input px-2.5 text-[12.5px] text-vsc-fg placeholder-vsc-fg-dim outline-none transition-colors focus:border-vsc-accent"
                 placeholder="Commit SHA 或留空"
                 value={newTagTargetOid}
                 onChange={(e) => setNewTagTargetOid(e.target.value)}
               />
             </div>
             <div className="mb-3 flex flex-col gap-1.5">
-              <label className="text-[12px] font-medium text-[#99a2ad]">
+              <label className="text-[12px] font-medium text-vsc-fg-muted">
                 附注说明 (可选，填写即创建附注标签，留空创建轻量标签)
               </label>
               <textarea
                 rows={3}
-                className="resize-y rounded-lg border border-[#39414b] bg-[#2b3037] px-2.5 py-1.5 text-[12px] text-[#d4d9df] placeholder-[#7f8995] outline-none transition-colors focus:border-[#3f8f68]"
+                className="resize-y rounded-lg border border-vsc-border-strong bg-vsc-input px-2.5 py-1.5 text-[12px] text-vsc-fg placeholder-vsc-fg-dim outline-none transition-colors focus:border-vsc-accent"
                 placeholder="输入标签附注信息..."
                 value={newTagMessage}
                 onChange={(e) => setNewTagMessage(e.target.value)}
               />
             </div>
             <div className="flex flex-col gap-1.5">
-              <label className="flex cursor-pointer select-none items-center gap-2 text-[12px] text-[#d4d9df] [&_input]:accent-[#3f8f68]">
+              <label className="flex cursor-pointer select-none items-center gap-2 text-[12px] text-vsc-fg [&_input]:accent-vsc-accent">
                 <input
                   type="checkbox"
                   checked={newTagPushRemote}
@@ -4483,7 +4489,7 @@ export default function App() {
                 />
                 <span>创建后立即推送至远端 (git push origin &lt;tag&gt;)</span>
               </label>
-              <label className="flex cursor-pointer select-none items-center gap-2 text-[12px] text-[#d4d9df] [&_input]:accent-[#3f8f68]">
+              <label className="flex cursor-pointer select-none items-center gap-2 text-[12px] text-vsc-fg [&_input]:accent-vsc-accent">
                 <input
                   type="checkbox"
                   checked={newTagForce}
@@ -4495,14 +4501,14 @@ export default function App() {
             <div className="mt-4 flex items-center justify-end gap-2">
               <button
                 type="button"
-                className="cursor-pointer rounded-lg border border-transparent bg-white/[0.04] px-3 py-1.5 text-[12px] text-[#d4d9df] transition-colors hover:bg-[#313841] hover:text-white"
+                className="cursor-pointer rounded-lg border border-transparent bg-vsc-fg-bright/[0.04] px-3 py-1.5 text-[12px] text-vsc-fg transition-colors hover:bg-vsc-hover hover:text-vsc-fg-bright"
                 onClick={() => setCreatingTagModal({ open: false })}
               >
                 取消
               </button>
               <button
                 type="button"
-                className="cursor-pointer rounded-lg border border-transparent bg-[#3f8f68] px-3.5 py-1.5 text-[12px] font-medium text-white transition-colors hover:bg-[#357a59] disabled:cursor-not-allowed disabled:opacity-45"
+                className="cursor-pointer rounded-lg border border-transparent bg-vsc-accent px-3.5 py-1.5 text-[12px] font-medium text-vsc-fg-on-accent transition-colors hover:bg-vsc-accent-hover disabled:cursor-not-allowed disabled:opacity-45"
                 disabled={!newTagName.trim()}
                 onClick={() => void onCreateTagSubmit()}
               >
@@ -4516,26 +4522,26 @@ export default function App() {
       {/* 删除标签二次确认弹窗 */}
       {deletingTagModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-[1px]"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-vsc-backdrop-strong backdrop-blur-[1px]"
           onClick={() => setDeletingTagModal(null)}
         >
           <div
-            className="w-[440px] max-w-[92vw] rounded-2xl border border-white/10 bg-[#272b31] p-6 text-[#d4d9df] shadow-[0_24px_64px_rgba(0,0,0,0.55)]"
+            className="w-[440px] max-w-[92vw] rounded-2xl border border-vsc-fg-bright/10 bg-vsc-elevated p-6 text-vsc-fg shadow-vsc-dialog"
             onClick={(e) => e.stopPropagation()}
             onKeyDown={(e) => {
               if (e.key === "Escape") setDeletingTagModal(null);
             }}
           >
-            <div className="mb-2 text-[14px] font-semibold text-white">
+            <div className="mb-2 text-[14px] font-semibold text-vsc-fg-bright">
               删除标签
             </div>
-            <p className="mb-2 text-[12.5px] leading-relaxed text-[#d4d9df]">
-              确定要删除标签 <strong className="text-white">"{deletingTagModal.name}"</strong> 吗？
+            <p className="mb-2 text-[12.5px] leading-relaxed text-vsc-fg">
+              确定要删除标签 <strong className="text-vsc-fg-bright">"{deletingTagModal.name}"</strong> 吗？
             </p>
-            <p className="mb-3 text-[12px] leading-relaxed text-[#99a2ad]">
+            <p className="mb-3 text-[12px] leading-relaxed text-vsc-fg-muted">
               关联提交: {deletingTagModal.target_summary || deletingTagModal.target_oid.slice(0, 7)}
             </p>
-            <label className="flex cursor-pointer select-none items-center gap-2 text-[12px] text-[#d4d9df] [&_input]:accent-[#3f8f68]">
+            <label className="flex cursor-pointer select-none items-center gap-2 text-[12px] text-vsc-fg [&_input]:accent-vsc-accent">
               <input
                 type="checkbox"
                 checked={deleteTagRemote}
@@ -4546,14 +4552,14 @@ export default function App() {
             <div className="mt-4 flex items-center justify-end gap-2">
               <button
                 type="button"
-                className="cursor-pointer rounded-lg border border-transparent bg-white/[0.04] px-3 py-1.5 text-[12px] text-[#d4d9df] transition-colors hover:bg-[#313841] hover:text-white"
+                className="cursor-pointer rounded-lg border border-transparent bg-vsc-fg-bright/[0.04] px-3 py-1.5 text-[12px] text-vsc-fg transition-colors hover:bg-vsc-hover hover:text-vsc-fg-bright"
                 onClick={() => setDeletingTagModal(null)}
               >
                 取消
               </button>
               <button
                 type="button"
-                className="cursor-pointer rounded-lg border border-[#c74e39] bg-[#c74e39] px-3.5 py-1.5 text-[12px] font-medium text-white transition-colors hover:border-[#f14c4c] hover:bg-[#f14c4c]"
+                className="cursor-pointer rounded-lg border border-vsc-git-deleted bg-vsc-git-deleted px-3.5 py-1.5 text-[12px] font-medium text-vsc-fg-on-danger transition-colors hover:border-vsc-danger hover:bg-vsc-danger"
                 onClick={() => void onDeleteTagSubmit()}
               >
                 确定删除
@@ -4566,30 +4572,30 @@ export default function App() {
       {/* 基于标签检出新分支弹窗 */}
       {branchingTagModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-[1px]"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-vsc-backdrop-strong backdrop-blur-[1px]"
           onClick={() => setBranchingTagModal(null)}
         >
           <div
-            className="w-[440px] max-w-[92vw] rounded-2xl border border-white/10 bg-[#272b31] p-6 text-[#d4d9df] shadow-[0_24px_64px_rgba(0,0,0,0.55)]"
+            className="w-[440px] max-w-[92vw] rounded-2xl border border-vsc-fg-bright/10 bg-vsc-elevated p-6 text-vsc-fg shadow-vsc-dialog"
             onClick={(e) => e.stopPropagation()}
             onKeyDown={(e) => {
               if (e.key === "Escape") setBranchingTagModal(null);
             }}
           >
-            <div className="mb-2 text-[14px] font-semibold text-white">
+            <div className="mb-2 text-[14px] font-semibold text-vsc-fg-bright">
               基于标签新建分支
             </div>
-            <p className="mb-3 text-[12.5px] leading-relaxed text-[#99a2ad]">
-              源标签: <strong className="text-white">"{branchingTagModal.name}"</strong> ({branchingTagModal.target_oid.slice(0, 7)})
+            <p className="mb-3 text-[12.5px] leading-relaxed text-vsc-fg-muted">
+              源标签: <strong className="text-vsc-fg-bright">"{branchingTagModal.name}"</strong> ({branchingTagModal.target_oid.slice(0, 7)})
             </p>
             <div className="mb-3 flex flex-col gap-1.5">
-              <label className="text-[12px] font-medium text-[#99a2ad]">
+              <label className="text-[12px] font-medium text-vsc-fg-muted">
                 新分支名称
               </label>
               <input
                 autoFocus
                 type="text"
-                className="h-[30px] rounded-lg border border-white/10 bg-[#2b3037] px-2.5 text-[12.5px] text-[#d4d9df] placeholder-[#7f8995] outline-none transition-colors focus:border-[#3f8f68]"
+                className="h-[30px] rounded-lg border border-vsc-fg-bright/10 bg-vsc-input px-2.5 text-[12.5px] text-vsc-fg placeholder-vsc-fg-dim outline-none transition-colors focus:border-vsc-accent"
                 placeholder="例如: feature/fix-v1.0"
                 value={branchFromTagInput}
                 onChange={(e) => setBranchFromTagInput(e.target.value)}
@@ -4603,14 +4609,14 @@ export default function App() {
             <div className="mt-4 flex items-center justify-end gap-2">
               <button
                 type="button"
-                className="cursor-pointer rounded-lg border border-transparent bg-white/[0.04] px-3 py-1.5 text-[12px] text-[#d4d9df] transition-colors hover:bg-[#313841] hover:text-white"
+                className="cursor-pointer rounded-lg border border-transparent bg-vsc-fg-bright/[0.04] px-3 py-1.5 text-[12px] text-vsc-fg transition-colors hover:bg-vsc-hover hover:text-vsc-fg-bright"
                 onClick={() => setBranchingTagModal(null)}
               >
                 取消
               </button>
               <button
                 type="button"
-                className="cursor-pointer rounded-lg border border-transparent bg-[#3f8f68] px-3.5 py-1.5 text-[12px] font-medium text-white transition-colors hover:bg-[#357a59] disabled:cursor-not-allowed disabled:opacity-45"
+                className="cursor-pointer rounded-lg border border-transparent bg-vsc-accent px-3.5 py-1.5 text-[12px] font-medium text-vsc-fg-on-accent transition-colors hover:bg-vsc-accent-hover disabled:cursor-not-allowed disabled:opacity-45"
                 disabled={!branchFromTagInput.trim()}
                 onClick={() => void onBranchFromTagSubmit()}
               >
@@ -4653,12 +4659,12 @@ export default function App() {
         onClose={() => finishPick(null)}
       />
 
-      <footer className="flex h-[26px] shrink-0 select-none items-center gap-1 bg-[#131518] px-2.5 text-[11px] text-[#a6aeb9]">
+      <footer className="flex h-[26px] shrink-0 select-none items-center gap-1 bg-vsc-canvas px-2.5 text-[11px] text-vsc-fg-muted">
         <span
           className={`inline-flex h-[20px] items-center gap-1 rounded-md px-1.5 transition-colors ${
             status
-              ? "cursor-pointer hover:bg-[#2d3239] hover:text-white"
-              : "text-[#7f8995]"
+              ? "cursor-pointer hover:bg-vsc-hover hover:text-vsc-fg-bright"
+              : "text-vsc-fg-dim"
           }`}
           title={status ? "点击切换或新建分支" : undefined}
           onClick={() => {
@@ -4677,7 +4683,7 @@ export default function App() {
         {status && syncAction && (
           <button
             type="button"
-            className="inline-flex h-[20px] cursor-pointer items-center gap-1 rounded-md border-none bg-transparent px-1.5 text-[11px] text-[#d4d9df] transition-colors hover:bg-[#20252b] hover:text-white disabled:cursor-wait disabled:opacity-70"
+            className="inline-flex h-[20px] cursor-pointer items-center gap-1 rounded-md border-none bg-transparent px-1.5 text-[11px] text-vsc-fg transition-colors hover:bg-vsc-hover hover:text-vsc-fg-bright disabled:cursor-wait disabled:opacity-70"
             aria-label={syncAction.aria}
             title={
               status.detached
@@ -4692,27 +4698,27 @@ export default function App() {
             <RefreshCw
               size={12}
               strokeWidth={1.75}
-              className={syncLoading ? "animate-spin text-[#d4d9df]" : ""}
+              className={syncLoading ? "animate-spin text-vsc-fg" : ""}
             />
             <span>{syncAction.label}</span>
           </button>
         )}
         {status && (
-          <span className="text-[#99a2ad]">
+          <span className="text-vsc-fg-muted">
             {status.staged.length} 已暂存 · {status.unstaged.length} 变更 ·{" "}
             {status.untracked.length} 未跟踪
           </span>
         )}
         <span className="flex-1" />
         {status && (
-          <span className="text-[#99a2ad]">
+          <span className="text-vsc-fg-muted">
             {commits.length} 个提交已加载
           </span>
         )}
         <button
           type="button"
-          className={`inline-flex h-[20px] cursor-pointer items-center rounded-md border-none bg-transparent px-1.5 text-[11px] transition-colors hover:bg-[#20252b] hover:text-white ${
-            isDefaultZoom(zoomLevel) ? "text-[#99a2ad]" : "text-[#8fd0ad]"
+          className={`inline-flex h-[20px] cursor-pointer items-center rounded-md border-none bg-transparent px-1.5 text-[11px] transition-colors hover:bg-vsc-hover hover:text-vsc-fg-bright ${
+            isDefaultZoom(zoomLevel) ? "text-vsc-fg-muted" : "text-vsc-accent-fg"
           }`}
           title="重置界面缩放 (Ctrl+0)"
           onClick={resetZoom}
@@ -4721,14 +4727,14 @@ export default function App() {
         </button>
         <button
           type="button"
-          className={`inline-flex h-[20px] cursor-pointer items-center gap-1 rounded-md border-none bg-transparent px-1.5 text-[11px] transition-colors hover:bg-[#20252b] hover:text-white ${
-            updater.status === "available" ? "text-[#8fd0ad]" : "text-[#99a2ad]"
+          className={`inline-flex h-[20px] cursor-pointer items-center gap-1 rounded-md border-none bg-transparent px-1.5 text-[11px] transition-colors hover:bg-vsc-hover hover:text-vsc-fg-bright ${
+            updater.status === "available" ? "text-vsc-accent-fg" : "text-vsc-fg-muted"
           }`}
           title="关于 / 检查更新"
           onClick={() => setUpdaterOpen(true)}
         >
           {updater.status === "available" && (
-            <span className="inline-block h-1.5 w-1.5 rounded-full bg-[#8fd0ad]" />
+            <span className="inline-block h-1.5 w-1.5 rounded-full bg-vsc-accent-fg" />
           )}
           v{updater.currentVersion ?? "—"}
         </button>

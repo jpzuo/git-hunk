@@ -1,4 +1,6 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { resolveThemeColor } from "../theme/cssVars";
+import { useResolvedTheme } from "../theme/themeStore";
 
 export interface MinimapMarker { from: number; to: number; color: string }
 export interface MinimapLayer {
@@ -16,6 +18,7 @@ export const DiffMinimap = memo(function DiffMinimap({ layers, viewport, onNavig
   const drag = useRef<{ pointer: number; offset: number } | null>(null);
   const [size, setSize] = useState({ width: 14, height: 0 });
   const [dragging, setDragging] = useState(false);
+  const resolvedTheme = useResolvedTheme();
   useLayoutEffect(() => {
     const element = host.current; if (!element) return;
     const observer = new ResizeObserver(() => {
@@ -27,6 +30,8 @@ export const DiffMinimap = memo(function DiffMinimap({ layers, viewport, onNavig
   }, []);
   useEffect(() => {
     const element = canvas.current; if (!element || !size.height) return;
+    // 主题切换后以最新 CSS 变量解析 marker.color 并重绘已有 canvas。
+    void resolvedTheme;
     const ratio = Math.min(2, window.devicePixelRatio || 1);
     element.width = Math.ceil(size.width * ratio); element.height = Math.ceil(size.height * ratio);
     const context = element.getContext("2d"); if (!context) return;
@@ -36,13 +41,13 @@ export const DiffMinimap = memo(function DiffMinimap({ layers, viewport, onNavig
       for (const marker of layer.markers) {
         const y = clamp(marker.from) * Math.max(0, size.height - 2);
         const height = Math.max(2, (clamp(marker.to) - clamp(marker.from)) * size.height);
-        context.fillStyle = marker.color; context.globalAlpha = 0.9;
+        context.fillStyle = resolveThemeColor(marker.color); context.globalAlpha = 0.9;
         const trackWidth = (size.width - 4) / Math.max(1, layers.length);
         context.fillRect(2 + layerIndex * trackWidth, y, trackWidth, height);
       }
     });
     context.globalAlpha = 1;
-  }, [layers, size]);
+  }, [layers, resolvedTheme, size]);
   const span = clamp(viewport.to - viewport.from);
   const thumbHeight = Math.min(1, Math.max(span, 18 / Math.max(18, size.height)));
   const thumbTop = Math.min(1 - thumbHeight, clamp(viewport.from));
@@ -52,7 +57,7 @@ export const DiffMinimap = memo(function DiffMinimap({ layers, viewport, onNavig
   };
   return <div ref={host} role="scrollbar" tabIndex={0} aria-label={label} aria-orientation="vertical"
     aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(clamp(viewport.from) * 100)}
-    className="relative w-[14px] shrink-0 touch-none select-none overflow-hidden border-l border-[#2a3037] bg-[#17191d] outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[#3f8f68]"
+    className="relative w-[14px] shrink-0 touch-none select-none overflow-hidden border-l border-vsc-border bg-vsc-inset outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-vsc-accent"
     title="点击定位，拖动浏览代码"
     onPointerDown={event => {
       if (event.button !== 0) return;
@@ -82,7 +87,7 @@ export const DiffMinimap = memo(function DiffMinimap({ layers, viewport, onNavig
       if (next !== null) { event.preventDefault(); onNavigate(clamp(next)); }
     }}>
     <canvas ref={canvas} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" />
-    <div aria-hidden="true" className={`pointer-events-none absolute inset-x-0 border-y border-white/25 ${dragging ? "bg-white/20" : "bg-white/10"}`}
+    <div aria-hidden="true" className={`pointer-events-none absolute inset-x-0 border-y border-vsc-fg-bright/25 ${dragging ? "bg-vsc-fg-bright/20" : "bg-vsc-fg-bright/10"}`}
       style={{ top: `${thumbTop * 100}%`, height: `${thumbHeight * 100}%` }} />
   </div>;
 });

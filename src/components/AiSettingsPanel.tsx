@@ -8,10 +8,10 @@ interface Props {
 }
 
 const fieldCls =
-  "w-full rounded-lg border border-[#39414b] bg-[#24292f] px-2.5 py-1.5 text-[12px] text-[#e3e8ee] placeholder-[#6f7a86] outline-none transition-colors focus:border-[#5ba47d] disabled:cursor-default disabled:opacity-55";
-const labelCls = "mb-1 block text-[11px] font-medium text-[#aab3be]";
-const btnGhost = "inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-[12px] text-[#d4d9df] transition-colors hover:bg-white/10 disabled:cursor-default disabled:opacity-45";
-const btnPrimary = "inline-flex items-center justify-center gap-1.5 rounded-lg border-0 bg-[#3f8f68] px-3 py-1.5 text-[12px] font-medium text-white transition-colors hover:bg-[#357a59] disabled:cursor-default disabled:opacity-45";
+  "w-full rounded-lg border border-vsc-border-strong bg-vsc-input px-2.5 py-1.5 text-[12px] text-vsc-fg placeholder-vsc-fg-dim outline-none transition-colors focus:border-vsc-focus disabled:cursor-default disabled:opacity-55";
+const labelCls = "mb-1 block text-[11px] font-medium text-vsc-fg-muted";
+const btnGhost = "inline-flex items-center justify-center gap-1.5 rounded-lg border border-vsc-fg-bright/10 bg-vsc-fg-bright/5 px-3 py-1.5 text-[12px] text-vsc-fg transition-colors hover:bg-vsc-fg-bright/10 disabled:cursor-default disabled:opacity-45";
+const btnPrimary = "inline-flex items-center justify-center gap-1.5 rounded-lg border-0 bg-vsc-accent px-3 py-1.5 text-[12px] font-medium text-vsc-fg-on-accent transition-colors hover:bg-vsc-accent-hover disabled:cursor-default disabled:opacity-45";
 
 function keyStorageLabel(profile: AiProfileView): string {
   if (!profile.hasApiKey) return "未保存 API Key";
@@ -113,7 +113,7 @@ function ProfileEditor({
       <label>
         <span className={labelCls}>服务地址（OpenAI 兼容 Chat Completions）</span>
         <input className={fieldCls} value={baseUrl} disabled={saving} onChange={(e) => setBaseUrl(e.target.value)} placeholder="https://api.openai.com/v1" spellCheck={false} />
-        <span className="mt-1 block text-[10.5px] leading-relaxed text-[#7f8995]">可填基础地址，后端会补 /chat/completions；也可直接填写完整地址。仅支持 OpenAI 兼容接口。</span>
+        <span className="mt-1 block text-[10.5px] leading-relaxed text-vsc-fg-dim">可填基础地址，后端会补 /chat/completions；也可直接填写完整地址。仅支持 OpenAI 兼容接口。</span>
       </label>
       <div className="grid grid-cols-2 gap-2.5">
         <label>
@@ -125,10 +125,10 @@ function ProfileEditor({
           <input className={fieldCls} type="number" min={1} step={1} disabled={saving} value={maxOutputTokens} onChange={(e) => setMaxOutputTokens(e.target.value)} />
         </label>
       </div>
-      <p className="-mt-1 mb-0 text-[10.5px] leading-relaxed text-[#7f8995]">
+      <p className="-mt-1 mb-0 text-[10.5px] leading-relaxed text-vsc-fg-dim">
         两个 token 参数只控制发给模型的上下文预算与单次回答上限，不是字符限制，也不限制生成次数或总长度。实际可用量取决于所选模型的窗口。
       </p>
-      <div className="rounded-xl border border-white/10 bg-white/[0.03] p-2.5">
+      <div className="rounded-xl border border-vsc-fg-bright/10 bg-vsc-fg-bright/[0.03] p-2.5">
         <label>
           <span className={labelCls}>API Key（可选，本地无鉴权服务可留空）</span>
           <input
@@ -142,17 +142,17 @@ function ProfileEditor({
           />
         </label>
         {profile?.hasApiKey && (
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#9ba4af]">
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-vsc-fg-muted">
             <span>{keyStorageLabel(profile)}</span>
-            <label className="flex items-center gap-1.5 text-[#d4d9df]">
-              <input type="checkbox" className="accent-[#3f8f68]" checked={clearApiKey} disabled={saving} onChange={(e) => { setClearApiKey(e.target.checked); if (e.target.checked) setApiKey(""); }} />
+            <label className="flex items-center gap-1.5 text-vsc-fg">
+              <input type="checkbox" className="accent-vsc-accent" checked={clearApiKey} disabled={saving} onChange={(e) => { setClearApiKey(e.target.checked); if (e.target.checked) setApiKey(""); }} />
               保存时清除已保存密钥
             </label>
           </div>
         )}
-        {!profile?.hasApiKey && <p className="mb-0 mt-1.5 text-[10.5px] text-[#7f8995]">密钥不会写入普通配置文件，保存后也不会再回显。</p>}
+        {!profile?.hasApiKey && <p className="mb-0 mt-1.5 text-[10.5px] text-vsc-fg-dim">密钥不会写入普通配置文件，保存后也不会再回显。</p>}
       </div>
-      {error && <div role="alert" className="rounded-lg border border-[#c74e39]/30 bg-[#c74e39]/10 px-2.5 py-2 text-[11.5px] text-[#f4a595]">{error}</div>}
+      {error && <div role="alert" className="rounded-lg border border-vsc-git-deleted/30 bg-vsc-git-deleted/10 px-2.5 py-2 text-[11.5px] text-vsc-danger-fg">{error}</div>}
       <div className="flex items-center justify-end gap-2">
         {!profile && onCancelNew && <button type="button" className={btnGhost} onClick={onCancelNew} disabled={saving}>取消新增</button>}
         <button type="button" className={btnPrimary} onClick={() => void save()} disabled={saving}>
@@ -282,11 +282,11 @@ export function AiSettingsPanel({ onBusyChange }: Props) {
   };
 
   if (loading) {
-    return <div role="status" className="flex items-center gap-2 py-12 text-[12px] text-[#aeb9c5]"><Loader2 size={14} className="animate-spin" /> 正在读取 AI 设置…</div>;
+    return <div role="status" className="flex items-center gap-2 py-12 text-[12px] text-vsc-fg-muted"><Loader2 size={14} className="animate-spin" /> 正在读取 AI 设置…</div>;
   }
   if (loadError || !view) {
     return (
-      <div role="alert" className="rounded-xl border border-[#c74e39]/30 bg-[#c74e39]/10 p-4 text-[12px] leading-relaxed text-[#f4aa9d]">
+      <div role="alert" className="rounded-xl border border-vsc-git-deleted/30 bg-vsc-git-deleted/10 p-4 text-[12px] leading-relaxed text-vsc-danger-fg">
         <div>无法读取 AI 设置：{loadError || "未知错误"}</div>
         <button type="button" className={btnGhost + " mt-3"} onClick={() => void load()}>重试</button>
       </div>
@@ -298,9 +298,9 @@ export function AiSettingsPanel({ onBusyChange }: Props) {
       <section>
         <div className="mb-2.5 flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h3 className="m-0 text-[13px] font-semibold text-[#f0f4f7]">AI 服务</h3>
-            <p className="mb-0 mt-1 max-w-[560px] text-[11px] leading-relaxed text-[#8e99a5]">
-              提交区的 AI 图标只根据当前暂存区生成并回填<strong className="font-medium text-[#b7c2cd]">一条</strong>提交信息，不会自动暂存或提交，也不会改写 ISSUE 字段。点击生成时，暂存区的改动差异会发送给“当前使用”的服务。
+            <h3 className="m-0 text-[13px] font-semibold text-vsc-fg-bright">AI 服务</h3>
+            <p className="mb-0 mt-1 max-w-[560px] text-[11px] leading-relaxed text-vsc-fg-dim">
+              提交区的 AI 图标只根据当前暂存区生成并回填<strong className="font-medium text-vsc-fg-muted">一条</strong>提交信息，不会自动暂存或提交，也不会改写 ISSUE 字段。点击生成时，暂存区的改动差异会发送给“当前使用”的服务。
             </p>
           </div>
           <button type="button" className={btnGhost + " shrink-0"} disabled={busy} onClick={() => { setSelectedId("new"); setConfirmDelete(null); setActionError(null); setNotice(null); }}>
@@ -308,12 +308,12 @@ export function AiSettingsPanel({ onBusyChange }: Props) {
           </button>
         </div>
 
-        {notice && <div role="status" className="mb-2 flex items-center gap-1.5 rounded-lg border border-[#3f8f68]/25 bg-[#3f8f68]/10 px-2.5 py-1.5 text-[11.5px] text-[#a9d8bd]"><Check size={12} className="shrink-0" /> {notice}</div>}
-        {actionError && <div role="alert" className="mb-2 rounded-lg border border-[#c74e39]/30 bg-[#c74e39]/10 px-2.5 py-1.5 text-[11.5px] text-[#f4aa9d]">{actionError}</div>}
+        {notice && <div role="status" className="mb-2 flex items-center gap-1.5 rounded-lg border border-vsc-accent/25 bg-vsc-accent/10 px-2.5 py-1.5 text-[11.5px] text-vsc-accent-fg"><Check size={12} className="shrink-0" /> {notice}</div>}
+        {actionError && <div role="alert" className="mb-2 rounded-lg border border-vsc-git-deleted/30 bg-vsc-git-deleted/10 px-2.5 py-1.5 text-[11.5px] text-vsc-danger-fg">{actionError}</div>}
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-[210px_minmax(0,1fr)]">
-          <div className="flex max-h-[340px] flex-col gap-1 overflow-y-auto rounded-xl border border-white/[0.07] bg-black/10 p-1.5">
-            {view.profiles.length === 0 && <div className="px-2 py-4 text-center text-[11px] leading-relaxed text-[#7f8995]">尚未添加服务</div>}
+          <div className="flex max-h-[340px] flex-col gap-1 overflow-y-auto rounded-xl border border-vsc-fg-bright/[0.07] bg-vsc-inset p-1.5">
+            {view.profiles.length === 0 && <div className="px-2 py-4 text-center text-[11px] leading-relaxed text-vsc-fg-dim">尚未添加服务</div>}
             {view.profiles.map((profile) => {
               const active = profile.id === view.activeProfileId;
               const selected = selectedId === profile.id;
@@ -323,41 +323,41 @@ export function AiSettingsPanel({ onBusyChange }: Props) {
                   type="button"
                   aria-current={active ? "true" : undefined}
                   disabled={busy}
-                  className={`w-full rounded-lg px-2 py-1.5 text-left text-[11.5px] transition-colors disabled:cursor-default disabled:opacity-70 ${selected ? "bg-[#343c45] text-white" : "text-[#b8c1cb] hover:bg-white/5"}`}
+                  className={`w-full rounded-lg px-2 py-1.5 text-left text-[11.5px] transition-colors disabled:cursor-default disabled:opacity-70 ${selected ? "bg-vsc-active-inactive text-vsc-fg-bright" : "text-vsc-fg hover:bg-vsc-fg-bright/5"}`}
                   onClick={() => { setSelectedId(profile.id); setConfirmDelete(null); setActionError(null); setNotice(null); }}
                 >
                   <span className="flex items-center gap-1.5">
                     <span className="min-w-0 flex-1 truncate font-medium">{profile.name}</span>
-                    {active && <span className="shrink-0 rounded-md bg-[#3f8f68]/20 px-1.5 py-0.5 text-[9.5px] font-medium text-[#99d3b2]">当前</span>}
+                    {active && <span className="shrink-0 rounded-md bg-vsc-accent/20 px-1.5 py-0.5 text-[9.5px] font-medium text-vsc-accent-fg">当前</span>}
                   </span>
-                  <span className="mt-0.5 block truncate text-[10.5px] text-[#8e99a5]">{profile.model || profile.baseUrl}</span>
+                  <span className="mt-0.5 block truncate text-[10.5px] text-vsc-fg-dim">{profile.model || profile.baseUrl}</span>
                 </button>
               );
             })}
           </div>
 
-          <div className="min-w-0 rounded-xl border border-white/[0.07] bg-white/[0.02] p-3.5">
+          <div className="min-w-0 rounded-xl border border-vsc-fg-bright/[0.07] bg-vsc-fg-bright/[0.02] p-3.5">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[11.5px] font-medium text-[#cdd5de]">{selectedProfile ? `编辑：${selectedProfile.name}` : "新增服务"}</span>
+              <span className="text-[11.5px] font-medium text-vsc-fg">{selectedProfile ? `编辑：${selectedProfile.name}` : "新增服务"}</span>
               {selectedProfile && (
                 <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                   {selectedProfile.id === view.activeProfileId ? (
-                    <span className="inline-flex items-center gap-1 rounded-md bg-[#3f8f68]/15 px-2 py-1 text-[#99d3b2]"><Check size={12} /> 当前使用</span>
+                    <span className="inline-flex items-center gap-1 rounded-md bg-vsc-accent/15 px-2 py-1 text-vsc-accent-fg"><Check size={12} /> 当前使用</span>
                   ) : (
-                    <button type="button" className="inline-flex items-center gap-1 rounded-md border border-[#4a7f64]/45 bg-[#233a2f] px-2 py-1 text-[#b5dfc5] transition-colors hover:bg-[#2a4939] hover:text-white disabled:cursor-default disabled:opacity-45" disabled={busy} onClick={() => void makeCurrent(selectedProfile.id)} title="设为当前 AI 服务，下一次生成使用它">
+                    <button type="button" className="inline-flex items-center gap-1 rounded-md border border-vsc-accent/45 bg-vsc-accent-soft px-2 py-1 text-vsc-accent-fg transition-colors hover:bg-vsc-accent-soft-hover hover:text-vsc-fg-bright disabled:cursor-default disabled:opacity-45" disabled={busy} onClick={() => void makeCurrent(selectedProfile.id)} title="设为当前 AI 服务，下一次生成使用它">
                       {action === "select" ? <Loader2 size={11} className="animate-spin" /> : <Check size={11} />} 设为当前
                     </button>
                   )}
                   {confirmDelete === selectedProfile.id ? (
                     <span className="flex items-center gap-1">
-                      <span className="text-[#f0a08f]">确定删除？</span>
-                      <button type="button" className="rounded-md bg-[#8f3f33] px-2 py-1 text-white hover:bg-[#a64b3c] disabled:opacity-50" disabled={busy} onClick={() => void deleteProfile(selectedProfile.id)}>
+                      <span className="text-vsc-danger-fg">确定删除？</span>
+                      <button type="button" className="rounded-md bg-vsc-danger-solid px-2 py-1 text-vsc-fg-on-danger hover:bg-vsc-danger-solid-hover disabled:opacity-50" disabled={busy} onClick={() => void deleteProfile(selectedProfile.id)}>
                         {action === "delete" ? "删除中…" : "确认删除"}
                       </button>
-                      <button type="button" className="rounded-md px-1.5 py-1 text-[#b8c1cb] hover:bg-white/10" disabled={busy} onClick={() => setConfirmDelete(null)}>取消</button>
+                      <button type="button" className="rounded-md px-1.5 py-1 text-vsc-fg hover:bg-vsc-fg-bright/10" disabled={busy} onClick={() => setConfirmDelete(null)}>取消</button>
                     </span>
                   ) : (
-                    <button type="button" className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[#d99b8f] transition-colors hover:bg-[#c74e39]/10 hover:text-[#f3ad9e] disabled:opacity-45" disabled={busy} onClick={() => { setConfirmDelete(selectedProfile.id); setActionError(null); }}>
+                    <button type="button" className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-vsc-danger-fg transition-colors hover:bg-vsc-git-deleted/10 hover:text-vsc-danger-fg disabled:opacity-45" disabled={busy} onClick={() => { setConfirmDelete(selectedProfile.id); setActionError(null); }}>
                       <Trash2 size={12} /> 删除
                     </button>
                   )}
@@ -375,17 +375,17 @@ export function AiSettingsPanel({ onBusyChange }: Props) {
         </div>
       </section>
 
-      <section className="border-t border-white/[0.07] pt-5">
+      <section className="border-t border-vsc-fg-bright/[0.07] pt-5">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
-            <h3 className="m-0 text-[13px] font-semibold text-[#f0f4f7]">单条提交信息生成规则（全局）</h3>
-            <p className="mb-0 mt-1 max-w-[600px] text-[11px] leading-relaxed text-[#8e99a5]">
+            <h3 className="m-0 text-[13px] font-semibold text-vsc-fg-bright">单条提交信息生成规则（全局）</h3>
+            <p className="mb-0 mt-1 max-w-[600px] text-[11px] leading-relaxed text-vsc-fg-dim">
               自由描述语言、语气、标题长度、正文组织方式、类型/模块选择倾向，以及何时标记破坏性更新。AI 每次只生成一条提交消息，内容仅基于当前暂存区；规则不能改变固定提交格式和“不虚构改动”的约束。拆分成多个提交不在本功能范围内。
             </p>
           </div>
           <button
             type="button"
-            className="shrink-0 rounded-lg px-2 py-1 text-[11px] text-[#9fd1b4] transition-colors hover:bg-white/5 hover:text-white disabled:cursor-default disabled:opacity-40"
+            className="shrink-0 rounded-lg px-2 py-1 text-[11px] text-vsc-accent-fg transition-colors hover:bg-vsc-fg-bright/5 hover:text-vsc-fg-bright disabled:cursor-default disabled:opacity-40"
             disabled={rules === view.defaultRules || rulesSaving}
             onClick={() => {
               setRules(view.defaultRules);
@@ -408,13 +408,13 @@ export function AiSettingsPanel({ onBusyChange }: Props) {
           spellCheck={false}
         />
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-          <span className="text-[10.5px] leading-relaxed text-[#7f8995]">规则对所有服务生效；保存后下一次点击提交区 AI 图标时使用。恢复默认只替换上方文本，仍需点击保存。</span>
+          <span className="text-[10.5px] leading-relaxed text-vsc-fg-dim">规则对所有服务生效；保存后下一次点击提交区 AI 图标时使用。恢复默认只替换上方文本，仍需点击保存。</span>
           <button type="button" className={btnPrimary + " shrink-0"} disabled={rulesSaving || !rulesDirty} onClick={() => void saveRules()}>
             {rulesSaving ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />} 保存规则
           </button>
         </div>
-        {rulesNotice && <div role="status" className="mt-2 flex items-center gap-1.5 text-[11px] text-[#8fc8a8]"><Check size={12} /> {rulesNotice}</div>}
-        {rulesError && <div role="alert" className="mt-2 flex items-start gap-1.5 text-[11.5px] leading-relaxed text-[#f4a595]"><AlertTriangle size={12} className="mt-0.5 shrink-0" /> {rulesError}</div>}
+        {rulesNotice && <div role="status" className="mt-2 flex items-center gap-1.5 text-[11px] text-vsc-accent-fg"><Check size={12} /> {rulesNotice}</div>}
+        {rulesError && <div role="alert" className="mt-2 flex items-start gap-1.5 text-[11.5px] leading-relaxed text-vsc-danger-fg"><AlertTriangle size={12} className="mt-0.5 shrink-0" /> {rulesError}</div>}
       </section>
     </div>
   );

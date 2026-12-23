@@ -123,6 +123,27 @@ describe("workspace-bound IPC", () => {
       expectedVersion: "shown-version",
     });
   });
+
+  it.each([
+    ["src/app.ts", "./target", { status: "resolved", path: "/repo/A/src/target.ts" }],
+    ["src/app.ts", "react", { status: "external" }],
+    ["src/app.ts", "./missing", { status: "unresolved", reason: "not_found" }],
+    ["src/app.ts", "../outside", { status: "unresolved", reason: "outside_workspace" }],
+    ["src/app.ts", "/etc/passwd", { status: "unresolved", reason: "blocked" }],
+  ] as const)(
+    "resolves import %s -> %s with workspace-scoped IPC and passes through the result",
+    async (importer, specifier, result) => {
+      const client = createApi("/repo/A");
+      invoke.mockResolvedValueOnce(result);
+      await expect(client.resolveImport(importer, specifier)).resolves.toEqual(result);
+      expect(invoke).toHaveBeenCalledExactlyOnceWith("repo_resolve_import", {
+        workspace: "/repo/A",
+        importer,
+        specifier,
+      });
+      expect(isGitOperationRunning("/repo/A")).toBe(false);
+    },
+  );
 });
 
 

@@ -75,7 +75,7 @@ export function ConflictCodeBlock({
   return (
     <div className={"overflow-hidden " + className} data-conflict-code-block>
       {empty && emptyLabel ? (
-        <div className="px-3 py-2.5 font-sans text-[11.5px] italic text-[#7f8995]">{emptyLabel}</div>
+        <div className="px-3 py-2.5 font-sans text-[11.5px] italic text-vsc-fg-dim">{emptyLabel}</div>
       ) : (
         <div
           className={"overflow-auto " + (wrap ? "overflow-x-hidden" : "")}
@@ -86,7 +86,7 @@ export function ConflictCodeBlock({
             className={
               "min-w-full py-1.5 font-mono text-[12px] leading-[19px] " +
               (wrap ? "w-full" : "w-max") +
-              (muted ? " text-[#8f9aa5] opacity-85" : "")
+              (muted ? " text-vsc-fg-dim opacity-85" : "")
             }
             style={{ tabSize: 4 }}
           >
@@ -95,7 +95,7 @@ export function ConflictCodeBlock({
                 {startLine !== undefined && (
                   <span
                     aria-hidden="true"
-                    className="w-10 shrink-0 select-none pr-3 text-right text-[10.5px] text-[#5d6874]"
+                    className="w-10 shrink-0 select-none pr-3 text-right text-[10.5px] text-vsc-fg-dim"
                   >
                     {startLine + index}
                   </span>
@@ -118,7 +118,7 @@ export function ConflictCodeBlock({
         <button
           type="button"
           aria-expanded={expanded}
-          className="block w-full border-t border-white/[0.06] bg-[#171a1e]/70 px-3 py-1 text-left text-[10.5px] text-[#8f9aa5] transition-colors hover:bg-[#23282e] hover:text-[#d4d9df]"
+          className="block w-full border-t border-vsc-fg-bright/[0.06] bg-vsc-inset/70 px-3 py-1 text-left text-[10.5px] text-vsc-fg-dim transition-colors hover:bg-vsc-hover hover:text-vsc-fg"
           onClick={() => setExpanded((value) => !value)}
         >
           {expanded ? "收起" : "展开全部（" + lines.length + " 行）"}

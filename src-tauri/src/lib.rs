@@ -15,6 +15,7 @@ mod content_search;
 mod search_session;
 mod error;
 mod files;
+mod import_paths;
 mod git;
 mod history;
 mod model;
@@ -314,6 +315,7 @@ pub fn run() {
             commands::repo_fs_delete,
             commands::repo_read_text_document,
             commands::repo_save_text_document,
+            commands::repo_resolve_import,
             commands::app_quit_confirmed,
             commands::repo_search_content_start,
             commands::repo_search_content_files,

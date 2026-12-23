@@ -89,13 +89,13 @@ const STATUS_LABEL: Record<FileStatus, string> = {
 };
 
 const STATUS_COLOR: Record<FileStatus, string> = {
-  added: "text-[#73c991]",
-  untracked: "text-[#73c991]",
-  modified: "text-[#e2c08d]",
-  deleted: "text-[#c74e39]",
-  renamed: "text-[#73c991]",
-  conflicted: "text-[#d7ba7d]",
-  type_change: "text-[#e2c08d]",
+  added: "text-vsc-git-added",
+  untracked: "text-vsc-git-added",
+  modified: "text-vsc-git-modified",
+  deleted: "text-vsc-git-deleted",
+  renamed: "text-vsc-git-added",
+  conflicted: "text-vsc-git-modified",
+  type_change: "text-vsc-git-modified",
 };
 
 const FileRow = React.memo(function FileRow({
@@ -119,7 +119,7 @@ const FileRow = React.memo(function FileRow({
   return (
     <div
       className={`group mx-1.5 flex items-center gap-1.5 rounded-lg pl-3.5 pr-2 py-1 min-h-[26px] text-[12px] cursor-pointer select-none transition-colors ${
-        selected ? "bg-[#3a424c] text-[#f4f6f8]" : "text-[#d4d9df] hover:bg-[#2d3239]"
+        selected ? "bg-vsc-selection text-vsc-fg-bright" : "text-vsc-fg hover:bg-vsc-hover"
       }`}
       onClick={onSelect}
       onContextMenu={(e) => {
@@ -138,16 +138,16 @@ const FileRow = React.memo(function FileRow({
       <span
         className={`truncate shrink-0 max-w-[55%] ${
           selected
-            ? "text-[#f4f6f8]"
+            ? "text-vsc-fg-bright"
             : file.status === "deleted"
-              ? "line-through text-[#c74e39]"
+              ? "line-through text-vsc-git-deleted"
               : STATUS_COLOR[file.status]
         }`}
       >
         {name}
       </span>
       {dir && (
-        <span className={`text-[11px] truncate flex-1 ${selected ? "text-[#f4f6f8]/70" : "text-[#7f8995]"}`}>
+        <span className={`text-[11px] truncate flex-1 ${selected ? "text-vsc-fg-bright/70" : "text-vsc-fg-dim"}`}>
           {dir}
         </span>
       )}
@@ -160,7 +160,7 @@ const FileRow = React.memo(function FileRow({
       </span>
       <span
         className={`w-3.5 text-center font-mono text-[11px] font-semibold shrink-0 ${
-          selected ? "text-[#f4f6f8]" : STATUS_COLOR[file.status]
+          selected ? "text-vsc-fg-bright" : STATUS_COLOR[file.status]
         }`}
       >
         {STATUS_LABEL[file.status]}
@@ -213,7 +213,7 @@ const FileTreeSection = React.memo(function FileTreeSection({
       return (
         <React.Fragment key={node.path}>
           <div
-            className="group mx-1.5 flex items-center gap-1 rounded-lg pr-2 py-1 min-h-[26px] text-[12px] text-[#d4d9df] transition-colors hover:bg-[#2d3239] cursor-pointer select-none"
+            className="group mx-1.5 flex items-center gap-1 rounded-lg pr-2 py-1 min-h-[26px] text-[12px] text-vsc-fg transition-colors hover:bg-vsc-hover cursor-pointer select-none"
             style={{ paddingLeft: Math.max(indent - 6, 2) }}
             onClick={() => toggleDir(node.path)}
             onContextMenu={(e) => {
@@ -229,7 +229,7 @@ const FileTreeSection = React.memo(function FileTreeSection({
             }}
             title={node.path}
           >
-            <span className="flex items-center justify-center text-[#99a2ad] shrink-0">
+            <span className="flex items-center justify-center text-vsc-fg-muted shrink-0">
               {isCollapsed ? (
                 <ChevronRight size={13} strokeWidth={1.75} />
               ) : (
@@ -237,8 +237,8 @@ const FileTreeSection = React.memo(function FileTreeSection({
               )}
             </span>
             <span className="flex-1 truncate">
-              {prefix && <span className="text-[#7f8995]">{prefix}</span>}
-              <span className="text-[#d4d9df] font-medium">{base}</span>
+              {prefix && <span className="text-vsc-fg-dim">{prefix}</span>}
+              <span className="text-vsc-fg font-medium">{base}</span>
             </span>
             {renderDirActions && (
               <span
@@ -263,7 +263,7 @@ const FileTreeSection = React.memo(function FileTreeSection({
       <div
         key={node.path}
         className={`group mx-1.5 flex items-center gap-1.5 rounded-lg pr-2 py-1 min-h-[26px] text-[12px] cursor-pointer select-none transition-colors ${
-          isSelected ? "bg-[#3a424c] text-[#f4f6f8]" : "text-[#d4d9df] hover:bg-[#2d3239]"
+          isSelected ? "bg-vsc-selection text-vsc-fg-bright" : "text-vsc-fg hover:bg-vsc-hover"
         }`}
         style={{ paddingLeft: indent + 8 }}
         onClick={() => onSelect(node.path, fileArea)}
@@ -283,9 +283,9 @@ const FileTreeSection = React.memo(function FileTreeSection({
         <span
           className={`flex-1 truncate ${
             isSelected
-              ? "text-[#f4f6f8]"
+              ? "text-vsc-fg-bright"
               : file.status === "deleted"
-                ? "line-through text-[#c74e39]"
+                ? "line-through text-vsc-git-deleted"
                 : STATUS_COLOR[file.status]
           }`}
         >
@@ -299,7 +299,7 @@ const FileTreeSection = React.memo(function FileTreeSection({
         </span>
         <span
           className={`w-3.5 text-center font-mono text-[11px] font-semibold shrink-0 ${
-            isSelected ? "text-[#f4f6f8]" : STATUS_COLOR[file.status]
+            isSelected ? "text-vsc-fg-bright" : STATUS_COLOR[file.status]
           }`}
         >
           {STATUS_LABEL[file.status]}
@@ -309,7 +309,7 @@ const FileTreeSection = React.memo(function FileTreeSection({
   };
 
   if (files.length === 0) {
-    return <div className="px-4 py-2 text-[12px] text-[#7f8995]">无</div>;
+    return <div className="px-4 py-2 text-[12px] text-vsc-fg-dim">无</div>;
   }
 
   return <div className="py-0.5">{tree.map((node) => renderNode(node, 0))}</div>;
@@ -330,10 +330,10 @@ function Group({
   return (
     <section className="flex flex-col">
       <header
-        className="group mx-1.5 flex items-center gap-1.5 px-2 h-[26px] rounded-lg text-[11px] font-semibold uppercase tracking-wide text-[#99a2ad] cursor-pointer select-none transition-colors hover:bg-[#2d3239] hover:text-[#d4d9df]"
+        className="group mx-1.5 flex items-center gap-1.5 px-2 h-[26px] rounded-lg text-[11px] font-semibold uppercase tracking-wide text-vsc-fg-muted cursor-pointer select-none transition-colors hover:bg-vsc-hover hover:text-vsc-fg"
         onClick={() => setOpen((o) => !o)}
       >
-        <span className="text-[#99a2ad] shrink-0">
+        <span className="text-vsc-fg-muted shrink-0">
           {open ? (
             <ChevronDown size={13} strokeWidth={1.75} />
           ) : (
@@ -349,7 +349,7 @@ function Group({
             {action}
           </span>
         )}
-        <span className="px-1.5 py-0.5 rounded-full bg-white/5 text-[#99a2ad] text-[10px] leading-none font-semibold">
+        <span className="px-1.5 py-0.5 rounded-full bg-vsc-fg-bright/5 text-vsc-fg-muted text-[10px] leading-none font-semibold">
           {count}
         </span>
       </header>
@@ -397,10 +397,10 @@ export const SourceControlPanel = React.memo(function SourceControlPanel(props: 
 
   if (!status) {
     return (
-      <div className="flex flex-col items-center justify-center h-full gap-3 p-4 bg-[#17191d] text-[#7f8995]">
+      <div className="flex flex-col items-center justify-center h-full gap-3 p-4 bg-vsc-inset text-vsc-fg-dim">
         <p className="m-0 text-[13px]">尚未打开仓库</p>
         <button
-          className="px-3 py-1.5 text-[12px] rounded-lg bg-[#3f8f68] hover:bg-[#357a59] text-white border-none cursor-pointer transition-colors"
+          className="px-3 py-1.5 text-[12px] rounded-lg bg-vsc-accent hover:bg-vsc-accent-hover text-vsc-fg-on-accent border-none cursor-pointer transition-colors"
           onClick={props.onOpenFolder}
         >
           打开仓库…
@@ -539,15 +539,15 @@ export const SourceControlPanel = React.memo(function SourceControlPanel(props: 
   };
 
   return (
-    <div className="flex flex-col h-full min-h-0 bg-[#17191d] relative">
+    <div className="flex flex-col h-full min-h-0 bg-vsc-inset relative">
       {/* 顶栏 */}
       <div className="flex items-center justify-between px-3 h-[35px] shrink-0">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-[#d4d9df]">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-vsc-fg">
             源代码管理
           </span>
           {totalChanges > 0 && (
-            <span className="px-1.5 py-0.5 rounded-full bg-white/10 text-[#f4f6f8] text-[10px] leading-none font-semibold">
+            <span className="px-1.5 py-0.5 rounded-full bg-vsc-fg-bright/10 text-vsc-fg-bright text-[10px] leading-none font-semibold">
               {totalChanges}
             </span>
           )}
@@ -619,16 +619,16 @@ export const SourceControlPanel = React.memo(function SourceControlPanel(props: 
         menuEntries={props.commitMenuEntries}
         onMenuCommand={props.onMenuCommand}
       />
-      {props.syncLoading && <div className="mx-3 mb-2 flex items-center justify-between text-xs text-[#99a2ad]"><span>正在执行 Git 操作…</span><button type="button" className="rounded-lg text-[#93d2ae] hover:text-white" onClick={props.onCancelOperation}>取消操作</button></div>}
-      {status.operation && <div className="mx-3 mb-2 rounded-xl border border-[#d7ba7d]/20 bg-[#d7ba7d]/10 p-2.5 text-xs text-[#e2c08d]">
+      {props.syncLoading && <div className="mx-3 mb-2 flex items-center justify-between text-xs text-vsc-fg-muted"><span>正在执行 Git 操作…</span><button type="button" className="rounded-lg text-vsc-accent-fg hover:text-vsc-fg-bright" onClick={props.onCancelOperation}>取消操作</button></div>}
+      {status.operation && <div className="mx-3 mb-2 rounded-xl border border-vsc-git-modified/20 bg-vsc-warning/10 p-2.5 text-xs text-vsc-git-modified">
         <div>正在进行 {status.operation}，解决冲突并暂存后继续。</div>
         <div className="mt-2 flex gap-2">
-          <button type="button" disabled={loading || conflictedFiles.length > 0} onClick={props.onContinueOperation} className="rounded-lg bg-[#3f8f68] px-2.5 py-1 text-white transition-colors hover:bg-[#357a59] disabled:opacity-40">继续操作</button>
-          <button type="button" disabled={loading} onClick={props.onAbortOperation} className="rounded-lg bg-[#313840] px-2.5 py-1 transition-colors hover:bg-[#3a424c]">中止操作</button>
+          <button type="button" disabled={loading || conflictedFiles.length > 0} onClick={props.onContinueOperation} className="rounded-lg bg-vsc-accent px-2.5 py-1 text-vsc-fg-on-accent transition-colors hover:bg-vsc-accent-hover disabled:opacity-40">继续操作</button>
+          <button type="button" disabled={loading} onClick={props.onAbortOperation} className="rounded-lg bg-vsc-active-inactive px-2.5 py-1 transition-colors hover:bg-vsc-selection">中止操作</button>
         </div>
       </div>}
       {conflictedFiles.length > 0 && (
-        <div className="px-3 py-1.5 text-[11px] text-[#99a2ad]">
+        <div className="px-3 py-1.5 text-[11px] text-vsc-fg-muted">
           {conflictedFiles.length} 个冲突文件{status.details_loaded !== false && `，${conflictedFiles.reduce((total, file) => total + file.conflict_count, 0)} 个冲突`}
         </div>
       )}
@@ -641,7 +641,7 @@ export const SourceControlPanel = React.memo(function SourceControlPanel(props: 
             action={
               <button
                 type="button"
-                className="mr-1 rounded-lg px-1.5 py-0.5 text-[10px] text-[#93d2ae] opacity-100 transition-colors hover:bg-[#2d3239]"
+                className="mr-1 rounded-lg px-1.5 py-0.5 text-[10px] text-vsc-accent-fg opacity-100 transition-colors hover:bg-vsc-hover"
                 onClick={() => props.onResolveConflicts()}
               >
                 解决冲突…
@@ -830,14 +830,14 @@ export const SourceControlPanel = React.memo(function SourceControlPanel(props: 
         )}
 
         {totalChanges === 0 && (
-          <div className="text-center py-10 px-4 text-[#7f8995] text-[12px]">
+          <div className="text-center py-10 px-4 text-vsc-fg-dim text-[12px]">
             没有检测到更改
           </div>
         )}
       </div>
 
       {loading && (
-        <div className="px-3 py-1 bg-[#17191d] text-[11px] text-[#99a2ad] shrink-0">
+        <div className="px-3 py-1 bg-vsc-inset text-[11px] text-vsc-fg-muted shrink-0">
           刷新中…
         </div>
       )}
@@ -879,21 +879,21 @@ export const SourceControlPanel = React.memo(function SourceControlPanel(props: 
 
       {confirmDialog && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-vsc-backdrop"
           onClick={() => setConfirmDialog(null)}
         >
           <div
             role="dialog"
             aria-modal="true"
             aria-labelledby="source-control-confirm-title"
-            className="w-[420px] max-w-[90vw] bg-[#272b31] rounded-2xl p-5 shadow-[0_16px_48px_rgba(0,0,0,0.6)] ring-1 ring-inset ring-white/5"
+            className="w-[420px] max-w-[90vw] bg-vsc-elevated rounded-2xl p-5 shadow-vsc-dialog ring-1 ring-inset ring-vsc-fg-bright/5"
             onClick={(e) => e.stopPropagation()}
             onKeyDown={(e) => {
               if (e.key === "Escape") setConfirmDialog(null);
             }}
           >
-            <div id="source-control-confirm-title" className="text-[14px] font-semibold text-white mb-2">{confirmDialog.title}</div>
-            <p className="text-[12.5px] text-[#d4d9df] leading-relaxed mb-4 mt-0">
+            <div id="source-control-confirm-title" className="text-[14px] font-semibold text-vsc-fg-bright mb-2">{confirmDialog.title}</div>
+            <p className="text-[12.5px] text-vsc-fg leading-relaxed mb-4 mt-0">
               {confirmDialog.description}
             </p>
             {confirmDialog.choices ? (
@@ -904,10 +904,10 @@ export const SourceControlPanel = React.memo(function SourceControlPanel(props: 
                       key={choice.label}
                       type="button"
                       disabled={choice.disabled}
-                      className={`flex w-full flex-col gap-0.5 rounded-xl border px-3.5 py-2.5 text-left transition-colors disabled:cursor-not-allowed disabled:border-[#39414b] disabled:bg-[#2b3037] disabled:text-[#7f8995] ${
+                      className={`flex w-full flex-col gap-0.5 rounded-xl border px-3.5 py-2.5 text-left transition-colors disabled:cursor-not-allowed disabled:border-vsc-border-strong disabled:bg-vsc-input disabled:text-vsc-fg-dim ${
                         index === choices.length - 1
-                          ? "border-[#c74e39] bg-[#c74e39] text-white hover:bg-[#e45b43]"
-                          : "border-[#c74e39]/40 bg-[#c74e39]/10 text-[#f1d7d2] hover:bg-[#c74e39]/20"
+                          ? "border-vsc-git-deleted bg-vsc-git-deleted text-vsc-fg-on-danger hover:bg-vsc-danger-hover"
+                          : "border-vsc-git-deleted/40 bg-vsc-git-deleted/10 text-vsc-danger-fg hover:bg-vsc-git-deleted/20"
                       }`}
                       onClick={async () => {
                         const fn = choice.onConfirm;
@@ -923,7 +923,7 @@ export const SourceControlPanel = React.memo(function SourceControlPanel(props: 
                 <div className="mt-3 flex justify-end">
                   <button
                     type="button"
-                    className="px-3 py-1.5 text-[12px] rounded-lg bg-[#2b3037] hover:bg-[#39414b] text-[#d4d9df] border-none cursor-pointer transition-colors"
+                    className="px-3 py-1.5 text-[12px] rounded-lg bg-vsc-input hover:bg-vsc-active-inactive text-vsc-fg border-none cursor-pointer transition-colors"
                     onClick={() => setConfirmDialog(null)}
                   >
                     取消
@@ -934,14 +934,14 @@ export const SourceControlPanel = React.memo(function SourceControlPanel(props: 
               <div className="flex justify-end gap-2">
                 <button
                   type="button"
-                  className="px-3 py-1.5 text-[12px] rounded-lg bg-[#2b3037] hover:bg-[#39414b] text-[#d4d9df] border-none cursor-pointer transition-colors"
+                  className="px-3 py-1.5 text-[12px] rounded-lg bg-vsc-input hover:bg-vsc-active-inactive text-vsc-fg border-none cursor-pointer transition-colors"
                   onClick={() => setConfirmDialog(null)}
                 >
                   取消
                 </button>
                 <button
                   type="button"
-                  className="px-3 py-1.5 text-[12px] rounded-lg bg-[#c74e39] hover:bg-[#e45b43] text-white border-none cursor-pointer font-medium transition-colors"
+                  className="px-3 py-1.5 text-[12px] rounded-lg bg-vsc-git-deleted hover:bg-vsc-danger-hover text-vsc-fg-on-danger border-none cursor-pointer font-medium transition-colors"
                   onClick={async () => {
                     const fn = confirmDialog.onConfirm;
                     setConfirmDialog(null);

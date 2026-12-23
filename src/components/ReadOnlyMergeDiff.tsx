@@ -35,6 +35,7 @@ import { IconButton } from "./IconButton";
 import { editorTheme, loadEditorLanguage } from "./DocumentCodeEditor";
 import { WorkdirHunkRail } from "./WorkdirHunkRail";
 import type { SideBySideDiffProps } from "./SideBySideDiff";
+import { useResolvedTheme } from "../theme/themeStore";
 
 const setSearchMarks = StateEffect.define<DecorationSet>();
 const searchMarks = StateField.define<DecorationSet>({
@@ -110,6 +111,8 @@ export function ReadOnlyMergeDiff({
   const hostRef = useRef<HTMLDivElement>(null);
   const mergeRef = useRef<MergeView | null>(null);
   const configRef = useRef<{ a: Compartment; b: Compartment } | null>(null);
+  const themeScheme = useRef(new Compartment()).current;
+  const resolvedTheme = useResolvedTheme();
   const [mergeView, setMergeView] = useState<MergeView | null>(null);
   const [geometry, setGeometry] = useState<DiffGeometry | null>(null);
   const wrap = useCodeWrap();
@@ -149,6 +152,7 @@ export function ReadOnlyMergeDiff({
       minimalSetup,
       ...(exists ? [lineNumbers()] : []),
       editorTheme,
+      themeScheme.of(EditorView.darkTheme.of(resolvedTheme === "dark")),
       searchMarks,
       documentSyntaxHighlight(path),
       EditorState.readOnly.of(true),
@@ -194,6 +198,16 @@ export function ReadOnlyMergeDiff({
     // `wrap` changes are applied to the live editors by the effect below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [displayPair?.path, canRenderText]);
+
+  // Switch CodeMirror's base light/dark theme in both panes without rebuilding
+  // the MergeView, so scroll, selection and read-only content stay untouched.
+  useLayoutEffect(() => {
+    const merge = mergeView;
+    if (!merge) return;
+    const extension = themeScheme.reconfigure(EditorView.darkTheme.of(resolvedTheme === "dark"));
+    merge.a.dispatch({ effects: extension });
+    merge.b.dispatch({ effects: extension });
+  }, [resolvedTheme, mergeView, themeScheme]);
 
   useLayoutEffect(() => {
     const merge = mergeView;
@@ -325,7 +339,7 @@ export function ReadOnlyMergeDiff({
   const actionsSlot = displayPair ? (
     <>
       {loading && (
-        <span className="mr-1 inline-flex items-center text-[#99a2ad]" aria-label="刷新中">
+        <span className="mr-1 inline-flex items-center text-vsc-fg-muted" aria-label="刷新中">
           <RefreshCw size={11} className="animate-spin" />
         </span>
       )}
@@ -346,7 +360,7 @@ export function ReadOnlyMergeDiff({
       )}
       {onCopyPath && (
         <IconButton tooltip={copiedPath ? "已复制路径" : "复制相对路径"}
-          icon={copiedPath ? <Check size={12.5} className="text-[#73c991]" /> : <Copy size={12.5} strokeWidth={1.75} />}
+          icon={copiedPath ? <Check size={12.5} className="text-vsc-git-added" /> : <Copy size={12.5} strokeWidth={1.75} />}
           onClick={handleCopyPath} />
       )}
       {area === "unstaged" && onStageFile && (
@@ -361,7 +375,7 @@ export function ReadOnlyMergeDiff({
       )}
     </>
   ) : loading ? (
-    <span className="inline-flex items-center text-[#99a2ad]" aria-label="加载中">
+    <span className="inline-flex items-center text-vsc-fg-muted" aria-label="加载中">
       <RefreshCw size={11} className="animate-spin" />
     </span>
   ) : null;
@@ -369,53 +383,53 @@ export function ReadOnlyMergeDiff({
   const topBar: ReactNode = activeTab ? (
     <EditorBreadcrumbs activeTab={activeTab} workdir={workdir} rightSlot={<><CodeWrapButton />{actionsSlot}</>} />
   ) : actionsSlot ? (
-    <div className="flex min-h-[26px] shrink-0 items-center justify-end gap-1 bg-[#1e2226] px-3.5 py-0.5">
+    <div className="flex min-h-[26px] shrink-0 items-center justify-end gap-1 bg-vsc-editor px-3.5 py-0.5">
       <CodeWrapButton />{actionsSlot}
     </div>
   ) : null;
 
   if (loading && !displayPair) {
-    return <div className="flex min-h-0 flex-1 flex-col bg-[#1e2226]">{topBar}
-      <div className="flex flex-1 flex-col items-center justify-center text-[13px] text-[#7f8995]">加载中…</div>
+    return <div className="flex min-h-0 flex-1 flex-col bg-vsc-editor">{topBar}
+      <div className="flex flex-1 flex-col items-center justify-center text-[13px] text-vsc-fg-dim">加载中…</div>
     </div>;
   }
   if (!displayPair) {
-    return <div className="flex min-h-0 flex-1 flex-col bg-[#1e2226]">{topBar}
-      <div className="flex flex-1 flex-col items-center justify-center gap-1 text-[13px] text-[#7f8995]">
-        <p className="m-0 text-[#d4d9df]">在左侧选择一个变更文件</p>
-        <p className="m-0 text-[12px] text-[#7f8995]">右侧会显示该文件的修改前后对比</p>
+    return <div className="flex min-h-0 flex-1 flex-col bg-vsc-editor">{topBar}
+      <div className="flex flex-1 flex-col items-center justify-center gap-1 text-[13px] text-vsc-fg-dim">
+        <p className="m-0 text-vsc-fg">在左侧选择一个变更文件</p>
+        <p className="m-0 text-[12px] text-vsc-fg-dim">右侧会显示该文件的修改前后对比</p>
       </div>
     </div>;
   }
   if (isConflict) {
-    return <div className="flex min-h-0 flex-1 flex-col bg-[#1e2226]">{topBar}
-      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 text-[#99a2ad]">
+    return <div className="flex min-h-0 flex-1 flex-col bg-vsc-editor">{topBar}
+      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 text-vsc-fg-muted">
         <span className="font-mono text-[12px]">{displayPair.path}</span>
         <span className="text-[12px]">此文件需要在三方合并工作区中解决</span>
         <button type="button"
-          className="rounded-lg bg-[#272b31] px-3 py-1.5 font-sans text-[12px] text-[#d4d9df] hover:bg-[#2d3239] hover:text-[#f4f6f8]"
+          className="rounded-lg bg-vsc-elevated px-3 py-1.5 font-sans text-[12px] text-vsc-fg hover:bg-vsc-hover hover:text-vsc-fg-bright"
           onClick={onOpenConflictWorkspace}>打开合并工作区…</button>
       </div>
     </div>;
   }
   if (displayPair.binary) {
-    return <div className="flex min-h-0 flex-1 flex-col bg-[#1e2226]">{topBar}
-      <div className="flex flex-1 flex-col items-center justify-center gap-1 text-[13px] text-[#7f8995]">
-        <p className="m-0 text-[#d4d9df]">二进制文件，无法以文本方式对比</p>
-        <p className="m-0 font-mono text-[12px] text-[#7f8995]">{displayPair.path}</p>
+    return <div className="flex min-h-0 flex-1 flex-col bg-vsc-editor">{topBar}
+      <div className="flex flex-1 flex-col items-center justify-center gap-1 text-[13px] text-vsc-fg-dim">
+        <p className="m-0 text-vsc-fg">二进制文件，无法以文本方式对比</p>
+        <p className="m-0 font-mono text-[12px] text-vsc-fg-dim">{displayPair.path}</p>
       </div>
     </div>;
   }
   if (displayPair.truncated) {
-    return <div className="flex min-h-0 flex-1 flex-col bg-[#1e2226]">{topBar}
-      <div className="flex flex-1 flex-col items-center justify-center gap-1 text-[13px] text-[#7f8995]">
-        <p className="m-0 text-[#d4d9df]">文件过大，已跳过全文预览</p>
-        <p className="m-0 text-[12px] text-[#7f8995]">{displayPair.path} · 共 {displayPair.additions} 行新增、{displayPair.deletions} 行删除</p>
+    return <div className="flex min-h-0 flex-1 flex-col bg-vsc-editor">{topBar}
+      <div className="flex flex-1 flex-col items-center justify-center gap-1 text-[13px] text-vsc-fg-dim">
+        <p className="m-0 text-vsc-fg">文件过大，已跳过全文预览</p>
+        <p className="m-0 text-[12px] text-vsc-fg-dim">{displayPair.path} · 共 {displayPair.additions} 行新增、{displayPair.deletions} 行删除</p>
       </div>
     </div>;
   }
 
-  return <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-[#1e2226]">
+  return <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-vsc-editor">
     {topBar}
     <FindWidget open={findOpen} options={findOptions} onOptionsChange={setFindOptions}
       totalMatches={matches.length} activeIndex={activeMatch} regexError={findRegexError} focusNonce={findFocusNonce}

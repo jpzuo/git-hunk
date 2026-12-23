@@ -1,10 +1,40 @@
 import { useCallback, useEffect, useRef } from "react";
-import { Terminal } from "@xterm/xterm";
+import { Terminal, type ITheme } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import type { TerminalRecord } from "../hooks/useTerminals";
 import type { RepositoryApi } from "../api";
 import { consumeTerminalOutput, type ConsumedOutput } from "../utils/terminalOutput";
+import { readThemeColor } from "../theme/cssVars";
+import { useResolvedTheme } from "../theme/themeStore";
+
+/** xterm 只接受具体颜色：从当前主题的 CSS token 读取，缺省跟随编辑器与 ANSI 16 色。 */
+function buildTerminalTheme(): ITheme {
+  return {
+    background: readThemeColor("editor"),
+    foreground: readThemeColor("fg"),
+    cursor: readThemeColor("fg"),
+    cursorAccent: readThemeColor("editor"),
+    selectionBackground: readThemeColor("selection-strong"),
+    selectionInactiveBackground: readThemeColor("active-inactive"),
+    black: readThemeColor("ansi-black"),
+    red: readThemeColor("ansi-red"),
+    green: readThemeColor("ansi-green"),
+    yellow: readThemeColor("ansi-yellow"),
+    blue: readThemeColor("ansi-blue"),
+    magenta: readThemeColor("ansi-magenta"),
+    cyan: readThemeColor("ansi-cyan"),
+    white: readThemeColor("ansi-white"),
+    brightBlack: readThemeColor("ansi-bright-black"),
+    brightRed: readThemeColor("ansi-bright-red"),
+    brightGreen: readThemeColor("ansi-bright-green"),
+    brightYellow: readThemeColor("ansi-bright-yellow"),
+    brightBlue: readThemeColor("ansi-bright-blue"),
+    brightMagenta: readThemeColor("ansi-bright-magenta"),
+    brightCyan: readThemeColor("ansi-bright-cyan"),
+    brightWhite: readThemeColor("ansi-bright-white"),
+  };
+}
 
 interface Props {
   terminal: TerminalRecord;
@@ -19,6 +49,7 @@ export function TerminalView({ terminal, active, api, onCopied }: Props) {
   const xtermRef = useRef<Terminal | null>(null);
   const consumedRef = useRef<ConsumedOutput | null>(null);
   const writeQueue = useRef(Promise.resolve());
+  const resolvedTheme = useResolvedTheme();
 
   useEffect(() => {
     const host = hostRef.current;
@@ -29,14 +60,7 @@ export function TerminalView({ terminal, active, api, onCopied }: Props) {
       fontFamily: "Consolas, 'Cascadia Mono', 'Courier New', monospace",
       fontSize: 13,
       scrollback: 5000,
-      theme: {
-        background: "#1e2226",
-        foreground: "#d4d9df",
-        cursor: "#d4d9df",
-        cursorAccent: "#1e2226",
-        selectionBackground: "#414a55",
-        selectionInactiveBackground: "#343a42",
-      },
+      theme: buildTerminalTheme(),
     });
     const fit = new FitAddon();
     term.loadAddon(fit);
@@ -79,6 +103,14 @@ export function TerminalView({ terminal, active, api, onCopied }: Props) {
 
   useEffect(() => {
     const term = xtermRef.current;
+    if (!term) return;
+    // 只替换调色板并触发 xterm 重绘；保留已有 scrollback、PTY 与事件订阅。
+    void resolvedTheme;
+    term.options.theme = buildTerminalTheme();
+  }, [resolvedTheme]);
+
+  useEffect(() => {
+    const term = xtermRef.current;
     const consumed = consumedRef.current;
     if (!term || !consumed) return;
     consumedRef.current = consumeTerminalOutput(terminal, consumed, text => term.write(text), () => term.reset());
@@ -113,7 +145,7 @@ export function TerminalView({ terminal, active, api, onCopied }: Props) {
     <div className={active ? "relative h-full min-h-0 w-full" : "hidden"} onContextMenu={handleContextMenu}>
       <div ref={hostRef} className="h-full w-full px-1 py-1" />
       {terminal.status === "exited" && (
-        <div className="absolute bottom-2 right-3 rounded-full bg-[#272b31] px-2.5 py-1 text-[11px] text-[#99a2ad]">
+        <div className="absolute bottom-2 right-3 rounded-full bg-vsc-elevated px-2.5 py-1 text-[11px] text-vsc-fg-muted">
           Shell 已退出（状态码: {terminal.exit_code ?? "未知"}）
         </div>
       )}

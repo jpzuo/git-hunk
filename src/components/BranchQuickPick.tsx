@@ -29,10 +29,10 @@ type ScopeTab = "all" | "local" | "remote";
 const titles: Record<BranchActionMode, string> = {
   manage: "分支管理", checkout: "切换分支", create: "创建分支", rename: "重命名分支", delete: "删除分支",
 };
-const inputClass = "w-full bg-[#2b3037] text-[#d4d9df] border border-white/10 focus:border-[#3f8f68] outline-none rounded-lg px-2.5 py-1.5 text-[12.5px]";
+const inputClass = "w-full bg-vsc-input text-vsc-fg border border-vsc-fg-bright/10 focus:border-vsc-accent outline-none rounded-lg px-2.5 py-1.5 text-[12.5px]";
 const buttonBase = "px-3 py-1 text-[12px] rounded-lg cursor-pointer disabled:opacity-45 disabled:cursor-default";
-const buttonClass = `${buttonBase} text-[#d4d9df] hover:bg-white/10`;
-const primaryClass = `${buttonBase} bg-[#3f8f68] text-white hover:bg-[#357a59] font-medium`;
+const buttonClass = `${buttonBase} text-vsc-fg hover:bg-vsc-fg-bright/10`;
+const primaryClass = `${buttonBase} bg-vsc-accent text-vsc-fg-on-accent hover:bg-vsc-accent-hover font-medium`;
 
 export function BranchQuickPick({
   open, mode = "manage", embedded = false, branches, currentBranch, loading = false,
@@ -178,12 +178,12 @@ export function BranchQuickPick({
   if (!open) return null;
 
   return (
-    <div className={embedded ? "contents" : "fixed inset-0 z-50 flex items-start justify-center pt-[48px] bg-black/50"}
+    <div className={embedded ? "contents" : "fixed inset-0 z-50 flex items-start justify-center pt-[48px] bg-vsc-backdrop"}
       onMouseDown={() => { if (!busy && !embedded) onClose(); }}>
       <div role={embedded ? "group" : "dialog"} aria-modal={embedded ? undefined : true} aria-label={titles[mode]} aria-busy={busy}
         className={embedded
-          ? "flex min-h-0 w-full flex-1 flex-col overflow-hidden text-[#d4d9df]"
-          : "w-[620px] max-w-[92vw] bg-[#272b31] border border-white/10 rounded-2xl shadow-[0_24px_64px_rgba(0,0,0,0.5)] overflow-hidden flex flex-col text-[#d4d9df]"}
+          ? "flex min-h-0 w-full flex-1 flex-col overflow-hidden text-vsc-fg"
+          : "w-[620px] max-w-[92vw] bg-vsc-elevated border border-vsc-fg-bright/10 rounded-2xl shadow-vsc-dialog overflow-hidden flex flex-col text-vsc-fg"}
         onMouseDown={e => e.stopPropagation()}
         onKeyDown={e => {
           if (e.nativeEvent.isComposing || e.keyCode === 229) {
@@ -207,7 +207,7 @@ export function BranchQuickPick({
             <IconButton tooltip="关闭 (Esc)" disabled={busy} icon={<X size={13} />} onClick={onClose} />
           </div>
         </div>
-        {error && <div role="alert" className="px-4 py-2 text-[12px] text-[#f48771] whitespace-pre-wrap">{error}</div>}
+        {error && <div role="alert" className="px-4 py-2 text-[12px] text-vsc-danger-fg whitespace-pre-wrap">{error}</div>}
         {formOpen ? (
           <form className="px-4 pb-4 pt-2 flex flex-col gap-3 text-[12px]" onSubmit={e => { e.preventDefault(); submit(); }}>
             {creating ? <>
@@ -215,7 +215,7 @@ export function BranchQuickPick({
                 <input ref={nameRef} className={inputClass} value={newName} placeholder="例如 feature/login"
                   disabled={busy} onChange={e => { setNewName(e.target.value); setError(null); }} />
               </label>
-              <p className="m-0 text-[#99a2ad]">基于当前 {currentBranch ? `分支 ${currentBranch}` : "HEAD"} 创建</p>
+              <p className="m-0 text-vsc-fg-muted">基于当前 {currentBranch ? `分支 ${currentBranch}` : "HEAD"} 创建</p>
               {onCreateBranch && <label className="flex items-center gap-2">
                 <input type="checkbox" checked={checkoutImmediately} disabled={busy}
                   onChange={e => setCheckoutImmediately(e.target.checked)} />创建后切换到新分支
@@ -243,7 +243,7 @@ export function BranchQuickPick({
                 {creating && mode === "create" ? "取消" : "返回分支列表"}
               </button>
               <button ref={confirmRef} type="submit" disabled={blocked || nameIncomplete}
-                className={deletingBranch ? `${buttonBase} bg-[#c74e39] text-white` : primaryClass}>
+                className={deletingBranch ? `${buttonBase} bg-vsc-git-deleted text-vsc-fg-on-danger` : primaryClass}>
                 {busy ? "正在执行…" : creating ? (checkoutImmediately ? "创建并切换" : "创建分支")
                   : renamingBranch ? "确认重命名" : "确认删除"}
               </button>
@@ -268,10 +268,10 @@ export function BranchQuickPick({
                 }
               }} />
           </div>
-          <div className="flex items-center justify-between px-4 py-1.5 text-[11px] text-[#99a2ad]">
+          <div className="flex items-center justify-between px-4 py-1.5 text-[11px] text-vsc-fg-muted">
             {mode === "rename" || mode === "delete" ? <span>{mode === "rename" ? "选择要重命名的本地分支" : "选择要删除的本地分支（不含当前分支）"}</span>
               : <div className="flex gap-1">{(["all", "local", "remote"] as const).map(tab => (
-                <button key={tab} type="button" className={`${buttonBase} ${scope === tab ? "bg-[#3a424c] text-[#f4f6f8]" : "text-[#99a2ad] hover:bg-[#2d3239] hover:text-[#d4d9df]"}`}
+                <button key={tab} type="button" className={`${buttonBase} ${scope === tab ? "bg-vsc-selection text-vsc-fg-bright" : "text-vsc-fg-muted hover:bg-vsc-hover hover:text-vsc-fg"}`}
                   onClick={() => { setScope(tab); setSelectedIndex(0); }}>
                   {{ all: "全部", local: "本地", remote: "远程" }[tab]}
                 </button>
@@ -282,14 +282,14 @@ export function BranchQuickPick({
             {filtered.map((branch, index) => (
               <div key={`${branch.is_remote}:${branch.name}`} id={`${listId}-${index}`} role="option"
                 aria-selected={index === activeIndex} aria-disabled={blocked} data-index={index}
-                className={`group flex items-center gap-2 mx-1.5 rounded-lg px-2.5 py-1.5 text-[12px] cursor-pointer ${index === activeIndex ? "bg-[#3a424c] text-[#f4f6f8]" : "hover:bg-[#2d3239]"}`}
+                className={`group flex items-center gap-2 mx-1.5 rounded-lg px-2.5 py-1.5 text-[12px] cursor-pointer ${index === activeIndex ? "bg-vsc-selection text-vsc-fg-bright" : "hover:bg-vsc-hover"}`}
                 onClick={() => selectBranch(branch)}>
                 {branch.is_remote ? <Cloud size={13} /> : <GitBranch size={13} />}
                 <span className="font-medium truncate">{branch.name}</span>
-                {isCurrent(branch) && <span className="rounded-full bg-white/10 px-1.5 text-[10px] text-[#d4d9df]">当前</span>}
-                {branch.ahead > 0 && <span className="text-[#73c991]">↑{branch.ahead}</span>}
-                {branch.behind > 0 && <span className="text-[#e2c08d]">↓{branch.behind}</span>}
-                <span className="ml-auto text-[11px] text-[#7f8995] truncate max-w-[180px]">{branch.target_summary}</span>
+                {isCurrent(branch) && <span className="rounded-full bg-vsc-fg-bright/10 px-1.5 text-[10px] text-vsc-fg">当前</span>}
+                {branch.ahead > 0 && <span className="text-vsc-git-added">↑{branch.ahead}</span>}
+                {branch.behind > 0 && <span className="text-vsc-git-modified">↓{branch.behind}</span>}
+                <span className="ml-auto text-[11px] text-vsc-fg-dim truncate max-w-[180px]">{branch.target_summary}</span>
                 {mode === "manage" && !isCurrent(branch) && onMergeBranch && <span onClick={e => e.stopPropagation()}>
                   <IconButton size="xs" tooltip={mergeDisabledReason ?? `将 ${branch.name} 合并到当前分支`} disabled={blocked || !!mergeDisabledReason}
                     icon={<GitMerge size={12} />} onClick={() => onMergeBranch(`${branch.is_remote ? "refs/remotes/" : "refs/heads/"}${branch.name}`)} />
@@ -302,7 +302,7 @@ export function BranchQuickPick({
                 </span>}
               </div>
             ))}
-            {!filtered.length && <div role="status" className="py-8 text-center text-[#7f8995] text-[12px]">
+            {!filtered.length && <div role="status" className="py-8 text-center text-vsc-fg-dim text-[12px]">
               {loading ? "正在读取分支…" : mode === "delete" ? "没有匹配的可删除本地分支" : "未找到匹配的分支"}
             </div>}
           </div>

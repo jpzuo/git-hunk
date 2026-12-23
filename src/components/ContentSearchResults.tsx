@@ -153,22 +153,22 @@ export const ContentSearchResults = memo(function ContentSearchResults(props: Pr
     }
   };
   return <div ref={viewport} data-testid="content-search-results" className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden outline-none" tabIndex={0} onScroll={event => setScrollTop(event.currentTarget.scrollTop)} onKeyDown={navigate}>
-    {error && <div className="px-3 text-xs text-[#f48771]">结果读取失败：{error}</div>}
+    {error && <div className="px-3 text-xs text-vsc-danger-fg">结果读取失败：{error}</div>}
     <div style={{ height: canvasHeight, position: "relative" }}>
       {rows.map(({ row, span, offset }) => {
         const file = span.file;
         const style = { position: "absolute" as const, top: row * ROW_HEIGHT - logicalTop + scrollTop, height: ROW_HEIGHT, left: 0, right: 0 };
-        if (offset < 0) return <div key={`${file.id}:header`} data-search-row="file" style={style} className="group flex cursor-pointer items-center gap-1 px-2 text-xs text-[#d4d9df] hover:bg-[#2d3239]" title={file.path} onClick={() => props.onCollapse(file.path)}>
+        if (offset < 0) return <div key={`${file.id}:header`} data-search-row="file" style={style} className="group flex cursor-pointer items-center gap-1 px-2 text-xs text-vsc-fg hover:bg-vsc-hover" title={file.path} onClick={() => props.onCollapse(file.path)}>
           {collapsed(file.path) ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
           <FileTypeIcon name={file.name} isMarkdown={file.is_markdown} isImage={file.is_image} />
-          <span className="shrink-0 font-medium">{file.name}</span><span className="min-w-0 flex-1 truncate text-[11px] text-[#7f8995]">{file.path.includes("/") ? file.path.slice(0, file.path.lastIndexOf("/")) : ""}</span>
-          {props.onCopyPath && <button title="复制相对路径" className="hidden group-hover:block text-[#99a2ad] hover:text-white" onClick={event => { event.stopPropagation(); props.onCopyPath?.(file.path); }}><Copy size={11} /></button>}
-          <button title="从结果中移除" className="hidden group-hover:block text-[#99a2ad] hover:text-white" onClick={event => { event.stopPropagation(); props.onDismiss(file.path); }}><X size={11} /></button><span className="rounded-full bg-[#272b31] px-1.5 text-[10px] text-[#99a2ad]">{file.match_count}</span>
+          <span className="shrink-0 font-medium">{file.name}</span><span className="min-w-0 flex-1 truncate text-[11px] text-vsc-fg-dim">{file.path.includes("/") ? file.path.slice(0, file.path.lastIndexOf("/")) : ""}</span>
+          {props.onCopyPath && <button title="复制相对路径" className="hidden group-hover:block text-vsc-fg-muted hover:text-vsc-fg-bright" onClick={event => { event.stopPropagation(); props.onCopyPath?.(file.path); }}><Copy size={11} /></button>}
+          <button title="从结果中移除" className="hidden group-hover:block text-vsc-fg-muted hover:text-vsc-fg-bright" onClick={event => { event.stopPropagation(); props.onDismiss(file.path); }}><X size={11} /></button><span className="rounded-full bg-vsc-elevated px-1.5 text-[10px] text-vsc-fg-muted">{file.match_count}</span>
         </div>;
         const match = cache.current.get(`${file.id}:${Math.floor(offset / PAGE_SIZE)}`)?.[offset % PAGE_SIZE];
         const active = (selected?.fileId === file.id && selected.offset === offset) || (props.activePath === file.path && props.activeLine === match?.line_number);
-        return <div key={`${file.id}:${offset}`} data-search-row="match" style={style} className={`flex cursor-pointer items-center gap-1.5 pl-5 pr-2 font-mono text-[11.5px] ${active ? "bg-[#3a424c] text-[#f4f6f8]" : "text-[#d4d9df] hover:bg-[#2d3239]"}`} title={match ? `${file.path}:${match.line_number}:${match.column}` : "加载结果…"} onClick={() => { viewport.current?.focus(); void select(span, offset); }}>
-          <span className="w-8 shrink-0 text-right text-[10.5px] text-[#7f8995]">{match?.line_number}</span><span className="min-w-0 flex-1 truncate whitespace-pre">{match ? props.renderSnippet(match, active) : "加载结果…"}</span>
+        return <div key={`${file.id}:${offset}`} data-search-row="match" style={style} className={`flex cursor-pointer items-center gap-1.5 pl-5 pr-2 font-mono text-[11.5px] ${active ? "bg-vsc-selection text-vsc-fg-bright" : "text-vsc-fg hover:bg-vsc-hover"}`} title={match ? `${file.path}:${match.line_number}:${match.column}` : "加载结果…"} onClick={() => { viewport.current?.focus(); void select(span, offset); }}>
+          <span className="w-8 shrink-0 text-right text-[10.5px] text-vsc-fg-dim">{match?.line_number}</span><span className="min-w-0 flex-1 truncate whitespace-pre">{match ? props.renderSnippet(match, active) : "加载结果…"}</span>
         </div>;
       })}
     </div>

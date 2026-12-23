@@ -63,13 +63,13 @@ interface InitialState {
 const normalizeText = (text: string) => text.replace(/\r\n/g, "\n");
 
 const iconButton =
-  "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#aeb8c2] transition-colors hover:bg-[#323941] hover:text-[#f4f6f8] disabled:cursor-default disabled:opacity-35 focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#3f8f68]";
+  "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-vsc-fg-muted transition-colors hover:bg-vsc-hover hover:text-vsc-fg-bright disabled:cursor-default disabled:opacity-35 focus-visible:outline focus-visible:outline-1 focus-visible:outline-vsc-accent";
 const menuButton =
-  "flex w-full items-center rounded-lg px-2.5 py-1.5 text-left text-[12px] text-[#dfe4e9] transition-colors hover:bg-[#2d3239] disabled:cursor-default disabled:opacity-35";
+  "flex w-full items-center rounded-lg px-2.5 py-1.5 text-left text-[12px] text-vsc-fg transition-colors hover:bg-vsc-hover disabled:cursor-default disabled:opacity-35";
 const secondaryButton =
-  "inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-white/10 bg-[#252a30] px-3 py-1.5 text-[11.5px] text-[#d1d7de] transition-colors hover:border-white/20 hover:bg-[#2e353d] hover:text-white disabled:cursor-default disabled:opacity-40";
+  "inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-vsc-fg-bright/10 bg-vsc-input px-3 py-1.5 text-[11.5px] text-vsc-fg transition-colors hover:border-vsc-fg-bright/20 hover:bg-vsc-hover hover:text-vsc-fg-bright disabled:cursor-default disabled:opacity-40";
 const primaryButton =
-  "inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#3f8f68] px-3 py-1.5 text-[12px] text-white transition-colors hover:bg-[#357a59] disabled:cursor-default disabled:opacity-40";
+  "inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-vsc-accent px-3 py-1.5 text-[12px] text-vsc-fg-on-accent transition-colors hover:bg-vsc-accent-hover disabled:cursor-default disabled:opacity-40";
 /** File selection belongs to Source Control. This area resolves the selected file's conflict text. */
 export function ConflictWorkspace(props: Props) {
   const selected = props.files.find((file) => file.path === props.initialPath) ?? props.files[0] ?? null;
@@ -99,18 +99,18 @@ export function ConflictWorkspace(props: Props) {
     <section
       role="region"
       aria-label="解决合并冲突"
-      className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-[#1e2226]"
+      className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-vsc-editor"
     >
       {props.loading ? (
-        <div className="flex flex-1 items-center justify-center text-[13px] text-[#99a2ad]">
+        <div className="flex flex-1 items-center justify-center text-[13px] text-vsc-fg-muted">
           正在读取冲突文件…
         </div>
       ) : props.error ? (
-        <div role="alert" className="p-4 text-[13px] text-[#f48771]">
+        <div role="alert" className="p-4 text-[13px] text-vsc-danger-fg">
           {props.error}
           <button
             type="button"
-            className="ml-3 rounded-lg px-2 py-1 text-[11px] text-[#d1d7de] hover:bg-white/10"
+            className="ml-3 rounded-lg px-2 py-1 text-[11px] text-vsc-fg hover:bg-vsc-fg-bright/10"
             onClick={() => void props.onReload()}
           >
             重新加载
@@ -133,10 +133,10 @@ export function ConflictWorkspace(props: Props) {
           }}
         />
       ) : (
-        <div className="flex flex-1 flex-col items-center justify-center gap-3 text-[13px] text-[#99a2ad]">
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 text-[13px] text-vsc-fg-muted">
           <span>没有未解决的冲突文件</span>
           {continueError && (
-            <span role="alert" className="text-[#f48771]">
+            <span role="alert" className="text-vsc-danger-fg">
               {continueError}
             </span>
           )}
@@ -400,17 +400,17 @@ function MergeFile({
         <header
           role="toolbar"
           aria-label="合并工具栏"
-          className="relative z-20 flex h-11 shrink-0 items-center gap-1 border-b border-white/[0.06] bg-[#22262b] px-2.5"
+          className="relative z-20 flex h-11 shrink-0 items-center gap-1 border-b border-vsc-fg-bright/[0.06] bg-vsc-hover px-2.5"
         >
           <span
             aria-hidden="true"
-            className="ml-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#2a3037] text-[#e2c08d]"
+            className="ml-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-vsc-input text-vsc-git-modified"
           >
             <GitMerge size={14} />
           </span>
           <span
             title={file.path}
-            className="min-w-0 flex-1 truncate px-1 font-mono text-[12px] text-[#e5e9ee]"
+            className="min-w-0 flex-1 truncate px-1 font-mono text-[12px] text-vsc-fg"
           >
             {file.path}
           </span>
@@ -465,7 +465,7 @@ function MergeFile({
             <div
               role="menu"
               aria-label="更多合并操作"
-              className="absolute right-0 top-full z-50 mt-1 w-56 rounded-xl border border-white/10 bg-[#272b31] p-1 text-[12px] text-[#e5e9ee] shadow-[0_12px_32px_rgba(0,0,0,0.55)]"
+              className="absolute right-0 top-full z-50 mt-1 w-56 rounded-xl border border-vsc-fg-bright/10 bg-vsc-elevated p-1 text-[12px] text-vsc-fg shadow-vsc-menu"
               onClick={(event) => {
                 const target = (event.target as HTMLElement).closest("button");
                 if (target && !target.disabled && moreMenu.current) moreMenu.current.open = false;
@@ -489,7 +489,7 @@ function MergeFile({
               >
                 使用整个传入版本
               </button>
-              <div className="my-1 border-t border-white/5" />
+              <div className="my-1 border-t border-vsc-fg-bright/5" />
               <button
                 type="button"
                 role="menuitem"
@@ -499,7 +499,7 @@ function MergeFile({
               >
                 查看共同基准版本
               </button>
-              <div className="my-1 border-t border-white/5" />
+              <div className="my-1 border-t border-vsc-fg-bright/5" />
               <button
                 type="button"
                 role="menuitem"
@@ -529,12 +529,12 @@ function MergeFile({
         {legacyNotice && (
           <div
             role="status"
-            className="flex shrink-0 flex-wrap items-center gap-2 border-b border-white/[0.06] bg-[#1c1915] px-3 py-2 text-[11px] text-[#d7ba7d]"
+            className="flex shrink-0 flex-wrap items-center gap-2 border-b border-vsc-fg-bright/[0.06] bg-vsc-warning-soft px-3 py-2 text-[11px] text-vsc-fg"
           >
             <span>已忽略不兼容的旧版合并草稿，已重新读取磁盘内容。</span>
             <button
               type="button"
-              className="ml-auto rounded-lg px-2 py-0.5 text-[11px] text-[#b9bdc5] hover:bg-white/[0.06]"
+              className="ml-auto rounded-lg px-2 py-0.5 text-[11px] text-vsc-fg hover:bg-vsc-fg-bright/[0.06]"
               aria-label="关闭旧版草稿提示"
               onClick={() => setLegacyNotice(false)}
             >
@@ -546,21 +546,21 @@ function MergeFile({
         {summary.incomplete && (
           <div
             role="alert"
-            className="flex shrink-0 items-center gap-2 border-b border-[#6b5630]/40 bg-[#2a2217] px-3 py-1.5 text-[11px] text-[#e2c08d]"
+            className="flex shrink-0 items-center gap-2 border-b border-vsc-warning-border/40 bg-vsc-warning-soft px-3 py-1.5 text-[11px] text-vsc-fg"
           >
-            <CircleAlert size={13} aria-hidden="true" className="shrink-0" />
+            <CircleAlert size={13} aria-hidden="true" className="shrink-0 text-vsc-warning" />
             <span>存在无法识别或不完整的冲突标记，应用前请先修正。</span>
           </div>
         )}
 
         {file.binary ? (
           <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-6">
-            <div className="w-full max-w-lg rounded-2xl border border-white/[0.08] bg-[#1a1d21] p-6 text-center">
-              <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-2xl border border-[#6b5630]/70 bg-[#332b1d] text-[#e2c08d]">
+            <div className="w-full max-w-lg rounded-2xl border border-vsc-fg-bright/[0.08] bg-vsc-sidebar p-6 text-center">
+          <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-2xl border border-vsc-warning-border/70 bg-vsc-warning-soft text-vsc-warning-fg">
                 <GitMerge size={20} />
               </div>
-              <div className="text-[13px] font-medium text-[#eef1f4]">二进制文件无法逐行合并</div>
-              <p className="mx-auto mb-4 mt-1 max-w-sm text-[11.5px] leading-relaxed text-[#8b95a0]">
+              <div className="text-[13px] font-medium text-vsc-fg-bright">二进制文件无法逐行合并</div>
+              <p className="mx-auto mb-4 mt-1 max-w-sm text-[11.5px] leading-relaxed text-vsc-fg-dim">
                 请选择要完整保留的版本，应用后会按当前选项写入该文件。
               </p>
               <div className="flex flex-wrap items-center justify-center gap-2">
@@ -585,7 +585,7 @@ function MergeFile({
           </div>
         ) : (
           <div className="flex min-h-0 min-w-0 flex-1 flex-col p-2.5">
-            <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-white/[0.07] bg-[#171a1e]">
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-vsc-fg-bright/[0.07] bg-vsc-inset">
               <ConflictInlineEditor
                 ref={editorRef}
                 initialText={initial.text}
@@ -604,36 +604,36 @@ function MergeFile({
         {error && (
           <div
             role="alert"
-            className="shrink-0 whitespace-pre-wrap border-t border-white/[0.06] bg-[#17191d] px-3 py-2 text-[12px] text-[#f48771]"
+            className="shrink-0 whitespace-pre-wrap border-t border-vsc-fg-bright/[0.06] bg-vsc-inset px-3 py-2 text-[12px] text-vsc-danger-fg"
           >
             {error}
           </div>
         )}
 
-        <footer className="flex h-12 min-w-0 shrink-0 items-center gap-2 border-t border-white/[0.06] bg-[#17191d] px-3 text-[11px] text-[#99a2ad]">
+        <footer className="flex h-12 min-w-0 shrink-0 items-center gap-2 border-t border-vsc-fg-bright/[0.06] bg-vsc-inset px-3 text-[11px] text-vsc-fg-muted">
           <div className="mr-auto flex min-w-0 items-center gap-2 overflow-hidden">
             {file.binary ? (
               <span className="truncate">二进制文件：请选择要保留的版本</span>
             ) : summary.count > 0 ? (
-              <span className="flex shrink-0 items-center gap-1.5 text-[#e2c08d]">
+              <span className="flex shrink-0 items-center gap-1.5 text-vsc-git-conflict">
                 <GitMerge size={13} aria-hidden="true" />
                 <span>{summary.count} 个冲突未解决</span>
               </span>
             ) : summary.hasMarkers || summary.incomplete ? (
-              <span className="flex shrink-0 items-center gap-1.5 text-[#f48771]">
+              <span className="flex shrink-0 items-center gap-1.5 text-vsc-danger-fg">
                 <CircleAlert size={13} aria-hidden="true" />
                 <span>仍有冲突标记</span>
               </span>
             ) : (
-              <span className="flex shrink-0 items-center gap-1.5 text-[#93d2ae]">
+              <span className="flex shrink-0 items-center gap-1.5 text-vsc-accent-fg">
                 <CheckCircle2 size={13} aria-hidden="true" />
                 <span>所有冲突已解决</span>
               </span>
             )}
             {!file.binary && !exists && (
-              <span className="hidden truncate text-[#e2c08d] sm:inline">应用后将删除该文件</span>
+          <span className="hidden truncate text-vsc-warning-fg sm:inline">应用后将删除该文件</span>
             )}
-            {!persistent && <span className="shrink-0 text-[#f0b66b]">草稿仅保存在内存</span>}
+          {!persistent && <span className="shrink-0 text-vsc-warning-fg">草稿仅保存在内存</span>}
           </div>
           <label
             className="flex shrink-0 items-center gap-1.5 whitespace-nowrap"
@@ -641,7 +641,7 @@ function MergeFile({
           >
             <input
               type="checkbox"
-              className="accent-[#3f8f68]"
+              className="accent-vsc-accent"
               checked={autoStage}
               disabled={busy}
               onChange={(event) => {
@@ -679,11 +679,11 @@ function MergeFile({
         </footer>
 
         {olderDraft && (
-          <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-white/[0.06] bg-[#1c1915] px-3 py-2 text-[11px] text-[#d7ba7d]">
+          <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-vsc-fg-bright/[0.06] bg-vsc-warning-soft px-3 py-2 text-[11px] text-vsc-fg">
             <span>磁盘内容已变化，发现旧版本草稿。</span>
             <button
               type="button"
-              className="rounded-lg px-2 py-1 text-[11px] text-[#d7ba7d] hover:bg-white/[0.06] disabled:opacity-40"
+              className="rounded-lg px-2 py-1 text-[11px] text-vsc-accent-fg hover:bg-vsc-fg-bright/[0.06] disabled:opacity-40"
               disabled={busy}
               onClick={restoreOlderDraft}
             >
@@ -691,7 +691,7 @@ function MergeFile({
             </button>
             <button
               type="button"
-              className="rounded-lg px-2 py-1 text-[11px] text-[#b9bdc5] hover:bg-white/[0.06] disabled:opacity-40"
+              className="rounded-lg px-2 py-1 text-[11px] text-vsc-fg hover:bg-vsc-fg-bright/[0.06] disabled:opacity-40"
               disabled={busy}
               onClick={() => setOlderDraft(null)}
             >
@@ -705,10 +705,10 @@ function MergeFile({
         <aside
           data-conflict-compare
           aria-label={compare.kind === "block" ? "对照原始版本" : "共同基准版本"}
-          className="absolute right-3 top-3 bottom-3 z-40 flex w-[min(460px,calc(100%-24px))] flex-col rounded-2xl border border-white/10 bg-[#171a1e] shadow-2xl"
+          className="absolute right-3 top-3 bottom-3 z-40 flex w-[min(460px,calc(100%-24px))] flex-col rounded-2xl border border-vsc-fg-bright/10 bg-vsc-inset shadow-2xl"
         >
-          <div className="flex shrink-0 items-center gap-2 border-b border-white/[0.08] px-3 py-2.5">
-            <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-[#eef1f4]">
+          <div className="flex shrink-0 items-center gap-2 border-b border-vsc-fg-bright/[0.08] px-3 py-2.5">
+            <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-vsc-fg-bright">
               {compare.kind === "block"
                 ? "对照原始版本 · 冲突 " + (compare.index + 1)
                 : "共同基准版本（只读）"}
@@ -727,8 +727,8 @@ function MergeFile({
             {compare.kind === "block" ? (
               <>
                 <section>
-                  <div className="mb-1 text-[11px] font-medium text-[#9ac8ee]">本地版本</div>
-                  <div className="overflow-hidden rounded-lg border border-white/[0.07] bg-[#1b1f24]">
+                  <div className="mb-1 text-[11px] font-medium text-vsc-info">本地版本</div>
+                  <div className="overflow-hidden rounded-lg border border-vsc-fg-bright/[0.07] bg-vsc-inset">
                     <ConflictCodeBlock
                       text={compare.ours}
                       path={file.path}
@@ -738,8 +738,8 @@ function MergeFile({
                   </div>
                 </section>
                 <section>
-                  <div className="mb-1 text-[11px] font-medium text-[#d3b5ee]">传入版本</div>
-                  <div className="overflow-hidden rounded-lg border border-white/[0.07] bg-[#1b1f24]">
+                  <div className="mb-1 text-[11px] font-medium text-vsc-chart-4">传入版本</div>
+                  <div className="overflow-hidden rounded-lg border border-vsc-fg-bright/[0.07] bg-vsc-inset">
                     <ConflictCodeBlock
                       text={compare.theirs}
                       path={file.path}
@@ -750,8 +750,8 @@ function MergeFile({
                 </section>
                 {compare.base !== null && (
                   <section>
-                    <div className="mb-1 text-[11px] font-medium text-[#b8c0c8]">共同基准版本</div>
-                    <div className="overflow-hidden rounded-lg border border-white/[0.07] bg-[#1b1f24]">
+                    <div className="mb-1 text-[11px] font-medium text-vsc-fg">共同基准版本</div>
+                    <div className="overflow-hidden rounded-lg border border-vsc-fg-bright/[0.07] bg-vsc-inset">
                       <ConflictCodeBlock
                         text={compare.base}
                         path={file.path}
@@ -764,10 +764,10 @@ function MergeFile({
               </>
             ) : (
               <>
-                <p className="m-0 text-[11px] leading-relaxed text-[#8f9aa5]">
+                <p className="m-0 text-[11px] leading-relaxed text-vsc-fg-dim">
                   只读 · 本地与传入双方修改前的原始内容
                 </p>
-                <div className="overflow-hidden rounded-lg border border-white/[0.07] bg-[#1b1f24]">
+                <div className="overflow-hidden rounded-lg border border-vsc-fg-bright/[0.07] bg-vsc-inset">
                   <ConflictCodeBlock text={compare.content} path={file.path} wrap={wrap} />
                 </div>
               </>

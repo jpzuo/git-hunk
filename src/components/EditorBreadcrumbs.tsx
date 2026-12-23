@@ -56,28 +56,28 @@ export const EditorBreadcrumbs = React.memo(function EditorBreadcrumbs({
   }
 
   return (
-    <div ref={container} aria-label="文件路径" className="flex items-center justify-between gap-2 min-h-[28px] px-3 py-1 bg-[#1e2226] text-[12px] text-[#99a2ad] shrink-0 select-none">
+    <div ref={container} aria-label="文件路径" className="flex items-center justify-between gap-2 min-h-[28px] px-3 py-1 bg-vsc-editor text-[12px] text-vsc-fg-muted shrink-0 select-none">
       <div className="flex items-center overflow-x-auto scrollbar-none min-w-0 flex-1">
         {segments.map((seg, idx) => (
           <React.Fragment key={idx}>
             {idx > 0 && (
-              <ChevronRight size={12} className="mx-1 text-[#6e7681] shrink-0" strokeWidth={1.75} />
+              <ChevronRight size={12} className="mx-1 text-vsc-gutter shrink-0" strokeWidth={1.75} />
             )}
             {navigable ? <button type="button"
-              className={`cursor-pointer whitespace-nowrap rounded-md px-1 py-0.5 transition-colors hover:bg-[#2d3239] hover:text-white focus-visible:outline focus-visible:outline-[#3f8f68] ${seg.isFile ? "text-[#d4d9df] font-medium" : "text-[#99a2ad]"}`}
+              className={`cursor-pointer whitespace-nowrap rounded-md px-1 py-0.5 transition-colors hover:bg-vsc-hover hover:text-vsc-fg-bright focus-visible:outline focus-visible:outline-vsc-accent ${seg.isFile ? "text-vsc-fg font-medium" : "text-vsc-fg-muted"}`}
               aria-label={`浏览 ${seg.label} 的同级目录和文件`}
               aria-haspopup="dialog" aria-expanded={picker?.path === (seg.fullPath ?? "")}
               title="浏览同级目录和文件"
               onClick={event => setPicker(picker?.path === (seg.fullPath ?? "") ? null : { path: seg.fullPath ?? "", anchor: event.currentTarget })}
             >{seg.label}</button> : <span
-              className={`cursor-default whitespace-nowrap ${seg.isFile ? "text-[#d4d9df] font-medium" : "text-[#99a2ad]"}`}
+              className={`cursor-default whitespace-nowrap ${seg.isFile ? "text-vsc-fg font-medium" : "text-vsc-fg-muted"}`}
               title={seg.fullPath || seg.label}
             >{seg.label}</span>}
           </React.Fragment>
         ))}
 
         {activeTab.subtitle && (
-          <span className="ml-2 text-[11px] text-[#7f8995] whitespace-nowrap" title={activeTab.subtitle}>
+          <span className="ml-2 text-[11px] text-vsc-fg-dim whitespace-nowrap" title={activeTab.subtitle}>
             {activeTab.subtitle}
           </span>
         )}
