@@ -21,8 +21,8 @@ import { dirname, join, relative, sep } from "node:path";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-// 自有素材白名单：新增素材必须先登记到 THIRD-PARTY-NOTICES.md，再写进这里。
-const PUBLIC_ALLOWLIST = new Set(["app-icon.png", "app-logo.png", "favicon.png"]);
+// 自有静态资源白名单：新增素材或脚本必须先登记到 THIRD-PARTY-NOTICES.md，再写进这里。
+const PUBLIC_ALLOWLIST = new Set(["app-icon.png", "app-logo.png", "favicon.png", "theme-boot.js"]);
 // src/assets 下的素材同样需要登记；当前为空，故白名单为空。
 const SRC_ASSET_ALLOWLIST = new Set();
 

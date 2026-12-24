@@ -14,9 +14,10 @@
 | --- | --- | --- | --- |
 | `public/app-icon.png` | 用户于 2026-12-12 提供的带代码符号彩色光环图片 | 用户指定用于本应用；未另附独立许可声明 | 按用户要求裁去四周背景：从 1024×1024 原图的 (96, 96) 位置裁取 832×832 正方形，作为图标生成源文件。 |
 | `public/app-logo.png`、`public/favicon.png` | 由 `public/app-icon.png` 缩放生成 | 同源图片 | 分别用于界面品牌 Logo 和浏览器图标。 |
+| `public/theme-boot.js` | 本项目原创的前端启动脚本 | MIT（同 `LICENSE`） | 在页面渲染前读取主题偏好并写入 `data-theme`，避免首屏主题闪烁；不含任何第三方代码或素材。 |
 | `src-tauri/icons/*`（`32x32.png`、`64x64.png`、`128x128.png`、`128x128@2x.png`、`icon.icns`、`icon.ico`、`icon.png`、`Square*Logo.png`、`StoreLogo.png`） | 由 `public/app-icon.png` 生成 | 同源图片 | 重新生成：`pnpm tauri icon public/app-icon.png`；桌面图标包含 Windows、macOS 及 Linux 所需尺寸，`bundle.icon` 保持指向这些文件。 |
 
-素材准入规则：新增图片、图标、字体或截图前，必须确认其为原创或采用与 MIT 兼容的许可，并在本文件第 2 节登记；未登记的素材会导致 `scripts/verify-licensing.mjs` 校验失败。
+素材准入规则：新增图片、图标、字体、截图或 `public/` 下的前端静态脚本前，必须确认其为原创或采用与 MIT 兼容的许可，并在本文件第 2 节登记；未登记的文件会导致 `scripts/verify-licensing.mjs` 校验失败。
 
 ## 3. 第三方依赖许可
 

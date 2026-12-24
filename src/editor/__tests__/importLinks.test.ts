@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { javascript } from "@codemirror/lang-javascript";
 import { EditorState } from "@codemirror/state";
+import { ensureSyntaxTree } from "@codemirror/language";
 import {
   IMPORT_LINKS_ARMED_CLASS,
   IMPORT_LINK_CLASS,
@@ -14,10 +15,15 @@ import {
 } from "../importLinks";
 
 function stateFor(doc: string, options: { typescript?: boolean; jsx?: boolean } = {}): EditorState {
-  return EditorState.create({
+  const state = EditorState.create({
     doc,
     extensions: [javascript({ typescript: options.typescript ?? true, jsx: options.jsx ?? false })],
   });
+  // LanguageState.init only parses as much as fits in its startup time budget.
+  // These tests inspect the whole document, so finish parsing before calling
+  // collectImportSpecifiers (which intentionally never forces parsing).
+  ensureSyntaxTree(state, state.doc.length, 10_000);
+  return state.update({}).state;
 }
 
 function specsFor(doc: string, options: { typescript?: boolean; jsx?: boolean } = {}): ImportSpecifier[] {

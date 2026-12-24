@@ -183,14 +183,14 @@ test("a sync in one workspace neither spins nor disables another workspace", asy
 
   // A 的请求还挂着时切到 B：B 的底栏立即可用且不转圈。
   await page.locator('[data-ws-path="/fixture/other"]').click();
-  await expect(page.locator('[data-ws-path="/fixture/other"]')).toHaveClass(/bg-\[#252c34\]/);
+  await expect(page.locator('[data-ws-path="/fixture/other"]')).toHaveClass(/bg-vsc-active-inactive/);
   const syncB = page.getByRole("button", { name: "同步当前分支", exact: true });
   await expect(syncB).toBeEnabled();
   await expect(syncB.locator("svg")).not.toHaveClass(/animate-spin/);
 
   // 在 A 完成前切回 A：A 自己的进行中状态仍在；释放后恢复正常。
   await page.locator('[data-ws-path="/fixture/repo"]').click();
-  await expect(page.locator('[data-ws-path="/fixture/repo"]')).toHaveClass(/bg-\[#252c34\]/);
+  await expect(page.locator('[data-ws-path="/fixture/repo"]')).toHaveClass(/bg-vsc-active-inactive/);
   const backToA = page.getByRole("button", { name: "同步当前分支", exact: true });
   await expect(backToA).toBeDisabled();
   await expect(backToA.locator("svg")).toHaveClass(/animate-spin/);
@@ -215,7 +215,7 @@ test("a publish in workspace A does not block workspace B and keeps A's own busy
 
   // B 不仅不被 A 的 loading 禁用，还能独立发起自己的发布。
   await page.locator('[data-ws-path="/fixture/other"]').click();
-  await expect(page.locator('[data-ws-path="/fixture/other"]')).toHaveClass(/bg-\[#252c34\]/);
+  await expect(page.locator('[data-ws-path="/fixture/other"]')).toHaveClass(/bg-vsc-active-inactive/);
   const publishB = page.getByRole("button", { name: "发布当前分支", exact: true });
   await expect(publishB).toBeEnabled();
   await expect(publishB.locator("svg")).not.toHaveClass(/animate-spin/);
@@ -230,7 +230,7 @@ test("a publish in workspace A does not block workspace B and keeps A's own busy
 
   // 切回 A：A 之前挂起的发布仍显示进行中，直到它真正结束。
   await page.locator('[data-ws-path="/fixture/repo"]').click();
-  await expect(page.locator('[data-ws-path="/fixture/repo"]')).toHaveClass(/bg-\[#252c34\]/);
+  await expect(page.locator('[data-ws-path="/fixture/repo"]')).toHaveClass(/bg-vsc-active-inactive/);
   const pendingA = page.getByRole("button", { name: "同步当前分支", exact: true });
   await expect(pendingA).toBeDisabled();
   await expect(pendingA.locator("svg")).toHaveClass(/animate-spin/);

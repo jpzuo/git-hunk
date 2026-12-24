@@ -95,15 +95,15 @@ test("脚本视图隐藏文件标签栏，停止运行后关闭标签且忽略�
   // 返回资源管理器时应恢复离开前的活动标签和文件内容，而不是只恢复标签按钮。
   await page.getByRole("button", { name: "文件目录", exact: true }).click();
   await expect(fileTab).toBeVisible();
-  await expect(fileTab).toHaveClass(/bg-\[#303840\]/);
+  await expect(fileTab).toHaveClass(/bg-vsc-active-inactive/);
   await expect(fileEditor(page)).toBeVisible();
   await expect(fileEditor(page)).toContainText("const next = 2;");
 
   // 普通点击其他文件仍可切换标签并显示其内容。
   const secondTab = page.locator('[data-tab-id="preview:second.txt"]');
   await page.locator("aside").getByText("second.txt", { exact: true }).click();
-  await expect(secondTab).toHaveClass(/bg-\[#303840\]/);
-  await expect(fileTab).not.toHaveClass(/bg-\[#303840\]/);
+  await expect(secondTab).toHaveClass(/bg-vsc-active-inactive/);
+  await expect(fileTab).not.toHaveClass(/bg-vsc-active-inactive/);
   await expect(fileEditor(page)).toBeVisible();
 
   // 反复切换：恢复最后一次在文件目录视图激活的标签，脚本视图不显示文件内容。
@@ -111,12 +111,12 @@ test("脚本视图隐藏文件标签栏，停止运行后关闭标签且忽略�
   await expect(page.locator("[data-tab-id]")).toHaveCount(0);
   await expect(fileEditor(page)).toHaveCount(0);
   await page.getByRole("button", { name: "文件目录", exact: true }).click();
-  await expect(secondTab).toHaveClass(/bg-\[#303840\]/);
+  await expect(secondTab).toHaveClass(/bg-vsc-active-inactive/);
   await expect(fileEditor(page)).toBeVisible();
 
   // 标签点击切回原文件仍正常。
   await fileTab.click();
-  await expect(fileTab).toHaveClass(/bg-\[#303840\]/);
+  await expect(fileTab).toHaveClass(/bg-vsc-active-inactive/);
   await expect(fileEditor(page)).toContainText("const next = 2;");
 
   // 通过命令面板进入文件目录也走同一恢复逻辑。
@@ -128,7 +128,7 @@ test("脚本视图隐藏文件标签栏，停止运行后关闭标签且忽略�
   await palette.getByRole("combobox", { name: "搜索命令", exact: true }).fill("git.viewFiles");
   await palette.getByRole("listbox").getByRole("option").first().click();
   await expect(palette).toHaveCount(0);
-  await expect(fileTab).toHaveClass(/bg-\[#303840\]/);
+  await expect(fileTab).toHaveClass(/bg-vsc-active-inactive/);
   await expect(fileEditor(page)).toContainText("const next = 2;");
 });
 
@@ -171,7 +171,7 @@ test("切换工作区后仍恢复各工作区在文件目录最后激活的标�
 
   // 切到另一工作区（保持脚本视图），它的文件目录没有可恢复的标签。
   await page.locator('[data-ws-path="/fixture/other"]').click();
-  await expect(page.locator('[data-ws-path="/fixture/other"]')).toHaveClass(/bg-\[#252c34\]/);
+  await expect(page.locator('[data-ws-path="/fixture/other"]')).toHaveClass(/bg-vsc-active-inactive/);
   await page.getByRole("button", { name: "文件目录", exact: true }).click();
   await expect(page.locator('[data-panel="explorer"]')).toBeVisible();
   await expect(page.locator("[data-tab-id]")).toHaveCount(0);
@@ -179,23 +179,23 @@ test("切换工作区后仍恢复各工作区在文件目录最后激活的标�
   // 在另一工作区打开 second.txt 后切回脚本视图。
   await page.locator("aside").getByText("second.txt", { exact: true }).click();
   const secondTab = page.locator('[data-tab-id="preview:second.txt"]');
-  await expect(secondTab).toHaveClass(/bg-\[#303840\]/);
+  await expect(secondTab).toHaveClass(/bg-vsc-active-inactive/);
   await page.getByRole("button", { name: "脚本", exact: true }).click();
 
   // 切回原工作区后，脚本视图不会抢占文件内容；进入文件目录才恢复该工作区曾打开的文件。
   await page.locator('[data-ws-path="/fixture/repo"]').click();
-  await expect(page.locator('[data-ws-path="/fixture/repo"]')).toHaveClass(/bg-\[#252c34\]/);
+  await expect(page.locator('[data-ws-path="/fixture/repo"]')).toHaveClass(/bg-vsc-active-inactive/);
   await expect(page.locator("[data-tab-id]")).toHaveCount(0);
   await page.getByRole("button", { name: "文件目录", exact: true }).click();
-  await expect(page.locator('[data-tab-id="preview:file.ts"]')).toHaveClass(/bg-\[#303840\]/);
+  await expect(page.locator('[data-tab-id="preview:file.ts"]')).toHaveClass(/bg-vsc-active-inactive/);
   await expect(secondTab).toHaveCount(0);
   await expect(fileEditor(page)).toContainText("const next = 2;");
 
   // 再切到另一工作区：它是在脚本视图离开的，进入文件目录后同样恢复其 second.txt。
   await page.locator('[data-ws-path="/fixture/other"]').click();
-  await expect(page.locator('[data-ws-path="/fixture/other"]')).toHaveClass(/bg-\[#252c34\]/);
+  await expect(page.locator('[data-ws-path="/fixture/other"]')).toHaveClass(/bg-vsc-active-inactive/);
   await page.getByRole("button", { name: "文件目录", exact: true }).click();
-  await expect(secondTab).toHaveClass(/bg-\[#303840\]/);
+  await expect(secondTab).toHaveClass(/bg-vsc-active-inactive/);
   await expect(page.locator('[data-tab-id="preview:file.ts"]')).toHaveCount(0);
   await expect(fileEditor(page)).toBeVisible();
 });
@@ -210,10 +210,10 @@ test("脚本面板打开配置文件会直接显示新标签而非恢复旧文�
   await page.getByText("package.json", { exact: true }).hover();
   await page.getByRole("button", { name: "打开配置文件 (package.json)", exact: true }).click();
 
-  await expect(page.getByRole("button", { name: "文件目录", exact: true })).toHaveClass(/bg-\[#303840\]/);
+  await expect(page.getByRole("button", { name: "文件目录", exact: true })).toHaveClass(/bg-vsc-active-inactive/);
   const configTab = page.locator('[data-tab-id="preview:package.json"]');
   await expect(configTab).toBeVisible();
-  await expect(configTab).toHaveClass(/bg-\[#303840\]/);
-  await expect(page.locator('[data-tab-id="preview:file.ts"]')).not.toHaveClass(/bg-\[#303840\]/);
+  await expect(configTab).toHaveClass(/bg-vsc-active-inactive/);
+  await expect(page.locator('[data-tab-id="preview:file.ts"]')).not.toHaveClass(/bg-vsc-active-inactive/);
   await expect(fileEditor(page)).toBeVisible();
 });
