@@ -7,6 +7,7 @@
  * 4) macOS 覆盖配置关闭了 updater 产物（macOS 本期暂缓自动更新）；
  * 5) CI 工作流注入了签名密钥并在 v* 标签触发；
  * 6) 安装名已启用新品牌，且旧版升级所需的标识（identifier / UpgradeCode / 清理钩子）完整。
+ * 7) macOS 在 macos-15-intel 上交叉编译并作为可选平台门禁（避免 arm64 runner 排队取消拖垮发版）。
  *
  * 用法：node scripts/verify-updater-config.mjs [vX.Y.Z]
  * 退出码 0 表示通过，1 表示失败。
@@ -289,6 +290,34 @@ function checkReleasePlatformTolerance() {
 }
 
 /**
+ * macOS 打包不能再用 macos-latest（Apple Silicon hosted runner）。
+ *
+ * GitHub 的 macOS arm64 runner 容量不足时，会把排队超过 15 分钟仍未被领取的作业直接
+ * 取消（The job was not acquired by Runner of type hosted...）。而且 continue-on-error
+ * 不覆盖 cancelled：即使标了可选，作业被取消仍会让整条运行失败、publish 被跳过。
+ * 所以 macOS 改到 macos-15-intel 上交叉编译 aarch64-apple-darwin，并在 matrix 标记
+ * optional；publish 用 !cancelled() 放行可选平台失败，必需平台交给发布脚本校验。
+ */
+function checkReleaseRunnerResilience() {
+  console.log("== 发版 runner 与可选平台 ==");
+  const yml = read(".github/workflows/build.yml");
+
+  if (/^\s+os:\s*["']?macos-latest["']?\s*$/m.test(yml))
+    bad("package 仍使用 macos-latest（arm64 runner 容量不足时作业会被取消并阻断发版），应改用 macos-15-intel 交叉编译");
+  else if (/^\s+os:\s*["']?macos-\d+-intel["']?\s*$/m.test(yml) && /tauri_args:\s*--target aarch64-apple-darwin/.test(yml))
+    ok("macOS arm64 在 Intel runner（当前 macos-15-intel）上交叉编译，避开 macos-latest arm64 runner 排队取消");
+  else bad("macOS 打包需在 Intel macOS runner（当前 macos-15-intel）上以 --target aarch64-apple-darwin 交叉编译");
+
+  if (/^\s+optional:\s*true\s*$/m.test(yml) && /continue-on-error:\s*\$\{\{\s*matrix\.optional\s*==\s*true\s*\}\}/.test(yml))
+    ok("macOS matrix 项标记 optional，package 使用作业级 continue-on-error");
+  else bad("macOS 为可选平台：matrix 需 optional: true，package 需 continue-on-error: ${{ matrix.optional == true }}");
+
+  if (/if:\s*\$\{\{\s*!cancelled\(\)/.test(yml) && /needs\.prepare\.result == 'success'/.test(yml) && /needs\.prepare\.outputs\.should_publish == 'true'/.test(yml))
+    ok("publish 不再被可选 macOS 失败/取消连带跳过，必需平台由发布脚本校验");
+  else bad("publish 需用 !cancelled() 显式放行可选 macOS 失败/取消，并校验 prepare 成功与 should_publish");
+}
+
+/**
  * 发版说明必须来自提交历史，不能再交给 GitHub 按 PR 自动生成：
  * 本仓库大多直接提交到 main，自动生成会永远只有 v0.2.0 时的两条旧 PR。
  */
@@ -345,6 +374,7 @@ checkInstallIdentity();
 checkWorkflow();
 checkUiRegressionIsolation();
 checkReleasePlatformTolerance();
+checkReleaseRunnerResilience();
 checkReleaseNotes();
 checkSigningSecret();
 checkEndpointSlug();

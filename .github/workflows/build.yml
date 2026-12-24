@@ -8,7 +8,12 @@ name: Build & Package
 #   scripts/verify-updater-config.mjs 中的断言。
 # - 仅 main 推送自动发版；功能分支不触发、不打包。
 # - 自动递增已占用的正式版本，重复运行复用源提交对应的 tag。
-# - 三平台安装包与签名齐全后才公开 Release；也支持 v* 标签与 main 手动触发。
+# - Windows / Linux（更新必需平台）产物齐全后即可公开 Release；macOS dmg 是可选产物，
+#   缺失或构建失败不阻塞其余平台（matrix 中 optional: true + continue-on-error）。
+# - macOS arm64 在 macos-15-intel 上交叉编译：GitHub 的 Apple Silicon hosted runner
+#   容量不足时，排队 15 分钟仍未被领取的作业会被直接取消，而且 continue-on-error
+#   不覆盖 cancelled，会把整条发版链一起拖成失败。
+# - 也支持 v* 标签与 main 手动触发。
 
 on:
   push:
@@ -240,6 +245,10 @@ jobs:
     name: Package (${{ matrix.label }})
     needs: [prepare]
     if: needs.prepare.outputs.should_publish == 'true'
+    # macOS 为可选平台：真实构建失败不阻塞 Windows / Linux 发版。
+    # （注意 continue-on-error 不覆盖「runner 未被领取」导致的 cancelled，所以
+    # macOS 还必须使用有容量的 Intel runner，见 matrix。）
+    continue-on-error: ${{ matrix.optional == true }}
     permissions:
       contents: write
     strategy:
@@ -251,16 +260,23 @@ jobs:
             rust_target: ""
             tauri_args: ""
             artifact_name: git-hunk-windows-x64
+            optional: false
           - label: macOS Apple Silicon
-            os: macos-latest
+            # 不用 macos-latest：它指向的 Apple Silicon hosted runner 长期容量不足，
+            # 作业会因 15 分钟未被领取而 cancelled（The job was not acquired by
+            # Runner of type hosted even after multiple attempts）。Intel runner 仍可
+            # 用 --target aarch64-apple-darwin 交叉编译出同样的 Apple Silicon 安装包。
+            os: macos-15-intel
             rust_target: aarch64-apple-darwin
             tauri_args: --target aarch64-apple-darwin
             artifact_name: git-hunk-macos-arm64
+            optional: true
           - label: Linux x64
             os: ubuntu-22.04
             rust_target: ""
             tauri_args: --bundles deb,appimage
             artifact_name: git-hunk-linux-x64
+            optional: false
 
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -348,7 +364,10 @@ jobs:
   publish:
     name: Verify packages and publish release
     needs: [prepare, package]
-    if: needs.prepare.outputs.should_publish == 'true'
+    # 不能沿用默认的 success() 门禁：可选 macOS 作业失败或被取消时，默认条件会跳过
+    # 发布，Windows / Linux 也一起收不到更新。这里只要求 prepare 成功且需要发布，
+    # 必需平台（Windows / Linux）是否齐全交给脚本校验；缺了会带明确报错失败。
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.should_publish == 'true' }}
     permissions:
       contents: write
     runs-on: ubuntu-22.04

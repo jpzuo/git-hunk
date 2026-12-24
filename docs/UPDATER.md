@@ -68,9 +68,9 @@ git push origin main
 
 需要指定更高的主版本或次版本时，先同步 `package.json` / `src-tauri/Cargo.toml` / `src-tauri/Cargo.lock` / `src-tauri/tauri.conf.json` 的版本再提交。
 
-CI 会自动：`test-frontend` + `test-backend` 并行跑测试 → `guard` 校验配置、签名密钥与发版脚本容错 → `prepare` 选取版本、创建不可变 tag 和草稿 Release → 三平台 `package` 上传安装包及 `.sig`，同时保存 Actions Artifacts → `publish` 检查安装包、统一生成并重新读取对应 tag 的 `latest.json`、核对版本和签名 → 公开 Release。
+CI 会自动：`test-frontend` + `test-backend` 并行跑测试 → `guard` 校验配置、签名密钥、发版脚本容错与平台门禁 → `prepare` 选取版本、创建不可变 tag 和草稿 Release → `package` 构建 Windows / Linux（必需）与 macOS（可选）安装包并上传 `.sig`，同时保存 Actions Artifacts → `publish` 检查安装包、统一生成并重新读取对应 tag 的 `latest.json`、核对版本和签名 → 公开 Release。
 
-各平台不再并发修改 `latest.json`；整个发版流程不会被下一次推送中途取消。任一平台构建失败，新 Release 保持草稿，已有正式版本继续作为更新源。重新运行失败的工作流即可补齐；为旧版本补包或发布预发行标签时不会抢占更高正式版本的 latest。
+各平台不再并发修改 `latest.json`；整个发版流程不会被下一次推送中途取消。Windows / Linux 任一必需平台构建失败，新 Release 保持草稿，已有正式版本继续作为更新源；macOS 构建失败或缺失只影响 macOS 的 dmg，不阻断其余平台发布。重新运行失败的工作流即可补齐；为旧版本补包或发布预发行标签时不会抢占更高正式版本的 latest。
 
 ### 发版说明（更新内容）如何生成
 
@@ -129,6 +129,13 @@ UI 回归仍会在每次 main 推送与 PR 上运行，失败照样红色告警�
 
 - **必须**：`windows-x86_64`（NSIS `setup.exe`）、`linux-x86_64`（AppImage）。缺任一个 → 明确报错，因为那意味着该 OS 的用户永远收不到更新。
 - **可选**：`darwin-aarch64`（dmg）。缺失或签名不全 → **跳过该平台**，其余照常发布。
+
+macOS 的「可选」不只写在发布脚本里，工作流本身也按可选平台门禁：
+
+- `package` 的 macOS matrix 项带 `optional: true`，作业级设置 `continue-on-error: ${{ matrix.optional == true }}`，真实构建失败不会阻塞 Windows / Linux 发布；
+- `publish` 的 `if` 用 `!cancelled()` 显式放行可选平台失败/取消，Windows / Linux 是否齐全仍由发布脚本校验（缺了会带明确报错失败）。
+
+**macOS 打包使用 `macos-15-intel`，不要改回 `macos-latest`。** GitHub 的 Apple Silicon hosted runner（`macos-latest`）容量不足时，会把排队超过 15 分钟仍未被领取的作业直接取消（`The job was not acquired by Runner of type hosted even after multiple attempts`）；而且 `continue-on-error` 不覆盖 `cancelled`，整条运行会因此变红、`publish` 被跳过。Intel runner 仍可用 `--target aarch64-apple-darwin` 交叉编译，产出的仍是 Apple Silicon 的 dmg。`scripts/verify-updater-config.mjs` 会拦住把 runner 改回 `macos-latest` 的回归。
 
 旧实现里 `installers()` 对 `.dmg` 无条件抛错，导致 macOS 产物缺失时 `publish` 在「已通过校验」之后才崩溃，Release 永久停在草稿。现在这一行为由 `scripts/verify-release-publish.mjs` 的故障注入测试守护（本地即可运行，无需网络与凭据）：
 
