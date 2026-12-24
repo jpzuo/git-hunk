@@ -2,12 +2,14 @@
  * 「关于 / 检查更新」弹窗：展示应用信息，并承载手动检查与安装的完整流程。
  */
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Loader2, RefreshCw, Download, CheckCircle2, AlertTriangle, ExternalLink } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { marked } from "marked";
 import type { UpdateInfo } from "../types";
 import type { CheckResult, UpdaterStatus } from "../updater/useUpdater";
 import { progressPercent, type UpdaterProgress } from "../updater/updateUtils";
+import { sanitizeMarkdownHtml } from "../utils/sanitizeHtml";
 import { APP_NAME, APP_TAGLINE } from "../brand";
 
 const REPO_URL = "https://github.com/jpzuo/git-hunk";
@@ -41,6 +43,24 @@ export const UpdateDialog = React.memo(function UpdateDialog({
   const [manualMsg, setManualMsg] = useState<ManualMsg>(null);
   const busy = status === "checking" || status === "downloading" || status === "installing";
   const pct = progressPercent(progress);
+  const notesHtml = useMemo(() => {
+    if (!info?.body) return "";
+    try {
+      return sanitizeMarkdownHtml(marked.parse(info.body, { gfm: true, breaks: true }) as string);
+    } catch (e) {
+      console.error("更新说明 Markdown 解析异常:", e);
+      return "";
+    }
+  }, [info?.body]);
+
+  // 发版说明里只有指向 GitHub 的链接；一律交给系统浏览器打开，避免 WebView 整页跳走。
+  const handleNotesClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    const anchor = (event.target as HTMLElement | null)?.closest("a");
+    if (!anchor) return;
+    event.preventDefault();
+    const href = anchor.getAttribute("href") ?? "";
+    if (/^https?:\/\//i.test(href)) void openUrl(href).catch(() => {});
+  };
 
   const runCheck = async () => {
     setManualMsg("checking");
@@ -106,9 +126,17 @@ export const UpdateDialog = React.memo(function UpdateDialog({
               </span>
             </div>
             {info.body && (
-              <div className="mb-2 max-h-[120px] overflow-auto whitespace-pre-wrap text-[11.5px] leading-relaxed text-vsc-fg-muted">
-                {info.body}
-              </div>
+              notesHtml ? (
+                <div
+                  className="markdown-body update-notes mb-2 max-h-[220px] overflow-auto pr-1"
+                  onClick={handleNotesClick}
+                  dangerouslySetInnerHTML={{ __html: notesHtml }}
+                />
+              ) : (
+                <div className="mb-2 max-h-[120px] overflow-auto whitespace-pre-wrap text-[11.5px] leading-relaxed text-vsc-fg-muted">
+                  {info.body}
+                </div>
+              )
             )}
             {(status === "downloading" || status === "installing") && (
               <div className="mt-1">

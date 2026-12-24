@@ -518,6 +518,28 @@
     height: auto;
     border-radius: 12px;
   }
+  /* 更新弹窗里的发版说明：沿用 markdown-body，但收敛字号与边距以适配小弹窗。 */
+  .markdown-body.update-notes {
+    font-size: 11.5px;
+    line-height: 1.6;
+  }
+  .markdown-body.update-notes h3 {
+    margin: 10px 0 4px;
+    font-size: 12px;
+  }
+  .markdown-body.update-notes p {
+    margin-bottom: 8px;
+  }
+  .markdown-body.update-notes ul {
+    margin: 4px 0;
+    padding-left: 18px;
+  }
+  .markdown-body.update-notes li {
+    margin: 2px 0;
+  }
+  .markdown-body.update-notes strong {
+    color: var(--color-vsc-fg-bright);
+  }
 }
 
 /* 系统设置 → 外观：两枚色块即可预览对应主题的底色与强调色。 */

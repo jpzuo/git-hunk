@@ -288,6 +288,30 @@ function checkReleasePlatformTolerance() {
   else bad("github-release.mjs 未设置 make_latest");
 }
 
+/**
+ * 发版说明必须来自提交历史，不能再交给 GitHub 按 PR 自动生成：
+ * 本仓库大多直接提交到 main，自动生成会永远只有 v0.2.0 时的两条旧 PR。
+ */
+function checkReleaseNotes() {
+  console.log("== 发版说明 ==");
+  const script = read("scripts/github-release.mjs");
+  if (/generateNotesForTag\(/.test(script) && !/generate_release_notes:\s*true/.test(script))
+    ok("Release 正文由 Git 提交历史生成，不再按 PR 自动生成");
+  else bad("github-release.mjs 必须生成 Release 说明并关闭 generate_release_notes");
+
+  if (/mode === "refresh-notes"/.test(script)) ok("提供 refresh-notes 修正已发布版本的说明");
+  else bad("缺少 refresh-notes 入口，历史版本说明无法修正");
+
+  const yml = read(".github/workflows/build.yml");
+  if (yml.includes("refresh_notes") && yml.includes("github-release.mjs refresh-notes"))
+    ok("工作流提供 refresh_notes 手动入口");
+  else bad("build.yml 缺少 refresh_notes 手动入口");
+
+  if (existsSync(join(root, "scripts/release-notes.mjs")) && existsSync(join(root, "CHANGELOG.md")))
+    ok("存在发版说明生成器与 CHANGELOG.md");
+  else bad("缺少 scripts/release-notes.mjs 或 CHANGELOG.md");
+}
+
 function checkSigningSecret() {
   console.log("== 签名密钥配置（CI 环境） ==");
   const hasKey = process.env.HAS_SIGNING_KEY;
@@ -321,6 +345,7 @@ checkInstallIdentity();
 checkWorkflow();
 checkUiRegressionIsolation();
 checkReleasePlatformTolerance();
+checkReleaseNotes();
 checkSigningSecret();
 checkEndpointSlug();
 

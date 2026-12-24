@@ -22,6 +22,10 @@ on:
         description: "只修复指定标签的 latest.json 更新清单（例如 v0.2.3），不重新打包"
         required: false
         type: string
+      refresh_notes:
+        description: "按提交历史重算指定标签的 Release 说明与 latest.json notes（例如 v0.2.28），不重新打包"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -41,6 +45,8 @@ jobs:
     name: Repair update feed
     runs-on: ubuntu-22.04
     timeout-minutes: 15
+    permissions:
+      contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -56,8 +62,36 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: node scripts/github-release.mjs repair-feed "${{ inputs.repair_feed }}"
 
+  refresh-notes:
+    # 一次性数据修复：按 Git 提交历史重算已发布标签的 Release 正文与 latest.json notes，
+    # 不重新打包、不动标签与平台下载地址。
+    if: github.event_name == 'workflow_dispatch' && inputs.refresh_notes != ''
+    name: Refresh release notes
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          # 需要完整历史与全部版本标签来生成某个历史版本的说明。
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Regenerate release notes and update latest.json for the requested tag
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: node scripts/github-release.mjs refresh-notes "${{ inputs.refresh_notes }}"
+
   test-frontend:
-    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    # 数据修复（repair_feed / refresh_notes）只跑对应修复作业，不触发常规发版流程。
+    if: (github.event_name != 'workflow_dispatch' || (inputs.repair_feed == '' && inputs.refresh_notes == '')) && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     name: Test Frontend
     runs-on: ubuntu-22.04
     timeout-minutes: 15
@@ -102,7 +136,7 @@ jobs:
         run: pnpm build
 
   test-backend:
-    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    if: (github.event_name != 'workflow_dispatch' || (inputs.repair_feed == '' && inputs.refresh_notes == '')) && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     name: Test Backend
     runs-on: ubuntu-22.04
     timeout-minutes: 40
@@ -139,7 +173,7 @@ jobs:
         run: cargo test --manifest-path src-tauri/Cargo.toml --locked
 
   guard:
-    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    if: (github.event_name != 'workflow_dispatch' || (inputs.repair_feed == '' && inputs.refresh_notes == '')) && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     name: Guard version & updater config
     needs: [test-frontend, test-backend]
     runs-on: ubuntu-22.04
@@ -147,6 +181,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          # 发版说明自检需要真实版本标签与提交范围。
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -166,6 +203,9 @@ jobs:
       # 纯本地模拟 GitHub API，无需网络与凭据，秒级完成。
       - name: Verify release script tolerance
         run: node scripts/verify-release-publish.mjs
+
+      - name: Verify release notes generation
+        run: node scripts/verify-release-notes.mjs
 
   prepare:
     name: Prepare release tag

@@ -72,6 +72,42 @@ CI 会自动：`test-frontend` + `test-backend` 并行跑测试 → `guard` 校�
 
 各平台不再并发修改 `latest.json`；整个发版流程不会被下一次推送中途取消。任一平台构建失败，新 Release 保持草稿，已有正式版本继续作为更新源。重新运行失败的工作流即可补齐；为旧版本补包或发布预发行标签时不会抢占更高正式版本的 latest。
 
+### 发版说明（更新内容）如何生成
+
+以前 Release 正文交给 GitHub 按 PR 自动生成（`generate_release_notes: true`）。本仓库的改动几乎都是直接合并进 `main` 的提交，不经过 Pull Request，所以每个版本的 “What's Changed” 一直只有 v0.2.0 时的两条旧 PR（#1、#2），所有新版本更新了什么都不显示。
+
+现在 `scripts/release-notes.mjs` 直接从 Git 提交历史生成发版说明：
+
+- **范围**：上一个版本标签 → 本次版本的源提交（标签说明里的 `Release-Source`，不是 GitHub 的 PR 列表）。
+- **过滤**：跳过 `chore: release vX.Y.Z` 版本提交，以及 `Merge branch …` / `Merge pull request …` 这类自动合并提交；有手写说明的 `merge: …` 提交会保留。
+- **分组**：`feat` → 新功能，`fix` → 问题修复，`perf` / `refactor` / `style` → 优化改进，`docs` / `test` / `ci` / `build` / `chore` → 文档与维护，未知前缀 → 其他更新。描述以「修复」开头的提交优先归入问题修复；没有约定前缀的中文提交，以「新增」「优化」开头时也会归到对应分组。
+- **正文**：第一行是纯文本摘要（标题栏的更新提示条直接显示这一行），下面按分组列条目和短哈希，末尾附上一版本到本版本的完整差异链接。
+
+`prepare` 创建草稿 Release 时把生成结果写入 Release 正文（复用草稿或补齐失败版本时也会刷新）；`publish` 生成 `latest.json` 时原样写入 `notes`。应用内「关于与检查更新」弹窗和更新提示条读的就是它，因此说明与当前发布的版本一致。GitHub 按 PR 自动生成正文的开关已关闭，不会再出现固定的旧 PR 列表。
+
+本地预览与重建：
+
+```bash
+node scripts/release-notes.mjs                    # 预览下一版（最新标签 → HEAD）
+node scripts/release-notes.mjs --released v0.2.28 # 查看某个已发布版本
+node scripts/release-notes.mjs --write            # 重新生成仓库根目录的 CHANGELOG.md
+pnpm verify:release-notes                         # 生成器与真实标签历史自检
+```
+
+[CHANGELOG.md](../CHANGELOG.md) 是同一套数据的归档快照，每个版本独立成节。提交主题就是用户看到的更新说明，请使用 `feat:` / `fix:` / `perf:` 等 Conventional Commit 前缀，并把描述写清楚面向用户的结果，例如 `fix(scm): 修正储藏工作区范围并支持选择放弃范围`。
+
+### 修正已发布版本的更新说明
+
+更新说明的生成逻辑上线前发布的版本（例如 v0.2.28）仍挂着旧的 PR 列表。不需要重新打包，用 `refresh-notes` 按标签对应的提交历史重算 Release 正文，并同步重写该版本 `latest.json` 的 `notes`：
+
+```bash
+# Actions → Build & Package → Run workflow，把 refresh_notes 填成 v0.2.28
+# 或本地（需要 GITHUB_TOKEN，且仓库要有完整的 Git 历史与标签）：
+node scripts/github-release.mjs refresh-notes v0.2.28
+```
+
+它只更新 Release 正文、`latest.json.notes` 与 `pub_date`，**不重新打包，也不动安装包、签名、标签和平台下载地址**。对当前最新版执行一次，即可修正已安装用户检查更新时看到的「更新内容」。工作流里的 `repair_feed` 只修下载地址，不改说明；`refresh_notes` 只改说明，不修下载地址。通过 workflow_dispatch 填写 `repair_feed` 或 `refresh_notes` 时，常规测试 / 发版作业会跳过，不会顺带打包新版本。
+
 ### UI 回归为什么不参与发版
 
 UI 回归（Playwright，`pnpm test:merge-ui`）运行在独立的 `ui-regression.yml` 中，**不在发版的 `needs` 链上**。
@@ -108,6 +144,7 @@ pnpm verify:release
 5. 草稿阶段**不做**可达性探测，转正式后探测通过；
 6. 发布后地址不可达时作业明确失败，并提示用 `repair-feed` 修复；
 7. `repair-feed` 能就地重写已发布版本的 `latest.json`。
+8. `refresh-notes` 只更新 Release 正文与 `latest.json.notes`，平台地址与签名保持不变。
 
 ### 更新清单里的地址为什么必须用标签拼
 

@@ -2,6 +2,7 @@
 // CI only: prepare an immutable versioned tag, then publish after every platform succeeds.
 import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { generateNotesForTag } from "./release-notes.mjs";
 
 const repository = process.env.GITHUB_REPOSITORY;
 const token = process.env.GITHUB_TOKEN;
@@ -155,6 +156,36 @@ async function validFeed(release, items) {
   }
 }
 
+/** 删除全部同名 latest.json 并上传新清单；调用方随后用 validFeed 重新校验。 */
+async function uploadLatestJson(release, items, feed) {
+  // 清理**所有**同名旧资产：只删第一个会留下重复的 latest.json，导致下载到旧内容。
+  for (const existing of items.filter((item) => item.name === "latest.json")) {
+    await request(`/releases/assets/${existing.id}`, { method: "DELETE" });
+  }
+  const uploadUrl = new URL(release.upload_url.replace(/\{.*$/, ""));
+  uploadUrl.searchParams.set("name", "latest.json");
+  const upload = await fetch(uploadUrl, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify(feed, null, 2),
+    signal: AbortSignal.timeout(60_000),
+  });
+  if (!upload.ok) throw new Error(`上传 latest.json 失败：${upload.status} ${(await upload.text()).slice(0, 500)}`);
+}
+
+/**
+ * 根据 Git 历史生成发版说明。失败不阻断发版：返回 null 时沿用已有正文，
+ * 但新 Release 不会退回 GitHub 按 PR 自动生成的旧模板。
+ */
+function releaseNotesForTag(tag) {
+  try {
+    return generateNotesForTag(tag, { repository: repository || undefined }).text;
+  } catch (error) {
+    console.log(`生成 ${tag} 的发版说明失败：${error.message}`);
+    return null;
+  }
+}
+
 function setVersion(version) {
   for (const path of ["package.json", "src-tauri/tauri.conf.json"]) {
     const value = readJson(path);
@@ -235,11 +266,27 @@ async function prepare() {
     }
   }
 
+  // 更新说明由 Git 历史生成，随 Release 正文进入 latest.json 的 notes。
+  // 不再使用 GitHub 按 PR 自动生成的正文：本仓库的提交大多不经过 PR，
+  // 那会让所有版本的 "What's Changed" 永远停在 v0.2.0 的两条旧 PR。
+  const notes = releaseNotesForTag(tag);
+
   if (!release) {
     release = await request("/releases", {
       method: "POST",
-      body: { tag_name: tag, name: `隙光 · Hunklight ${tag}`, draft: true, prerelease: tag.includes("-"), generate_release_notes: true },
+      body: {
+        tag_name: tag,
+        name: `隙光 · Hunklight ${tag}`,
+        draft: true,
+        prerelease: tag.includes("-"),
+        generate_release_notes: false,
+        ...(notes ? { body: notes } : {}),
+      },
     });
+  } else if (notes && release.body !== notes) {
+    // 复用草稿/补发失败版本时，把旧正文刷新为本次生成的结果。
+    release = await request(`/releases/${release.id}`, { method: "PATCH", body: { body: notes } });
+    console.log(`已刷新 ${tag} 的发版说明。`);
   }
   output("should_publish", "true");
   output("release_id", release.id);
@@ -274,24 +321,13 @@ async function publish() {
   // (`releases/download/<tag>/<name>`) 只有在转正式之后才存在 ——
   // 在草稿状态下探测必然 404。所以这里不能做网络探测，只在发布后校验。
 
-  const feed = JSON.stringify(
-    { version: releaseTag.slice(1), notes: release.body || "", pub_date: new Date().toISOString(), platforms },
-    null,
-    2,
-  );
-
-  // 清理**所有**同名旧资产：只删第一个会留下重复的 latest.json，导致下载到旧内容。
-  for (const existing of items.filter((item) => item.name === "latest.json")) {
-    await request(`/releases/assets/${existing.id}`, { method: "DELETE" });
-  }
-
-  const uploadUrl = new URL(release.upload_url.replace(/\{.*$/, ""));
-  uploadUrl.searchParams.set("name", "latest.json");
-  const upload = await fetch(uploadUrl, {
-    method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: feed, signal: AbortSignal.timeout(60_000),
-  });
-  if (!upload.ok) throw new Error(`上传 latest.json 失败：${upload.status} ${(await upload.text()).slice(0, 500)}`);
+  const feed = {
+    version: releaseTag.slice(1),
+    notes: release.body || "",
+    pub_date: new Date().toISOString(),
+    platforms,
+  };
+  await uploadLatestJson(release, items, feed);
   await validFeed(release, await assets(id));
 
   // 只有「没有更高正式版」且「自身不是预发行」时才抢占 GitHub 的 latest。
@@ -368,23 +404,53 @@ async function repairFeed(tag) {
     }
   }
 
-  const feed = JSON.stringify(
-    { version: tag.slice(1), notes: release.body || "", pub_date: new Date().toISOString(), platforms },
-    null,
-    2,
-  );
-  for (const existing of items.filter((item) => item.name === "latest.json")) {
-    await request(`/releases/assets/${existing.id}`, { method: "DELETE" });
-  }
-  const uploadUrl = new URL(release.upload_url.replace(/\{.*$/, ""));
-  uploadUrl.searchParams.set("name", "latest.json");
-  const upload = await fetch(uploadUrl, {
-    method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: feed, signal: AbortSignal.timeout(60_000),
-  });
-  if (!upload.ok) throw new Error(`上传 latest.json 失败：${upload.status} ${(await upload.text()).slice(0, 500)}`);
+  const feed = {
+    version: tag.slice(1),
+    notes: release.body || "",
+    pub_date: new Date().toISOString(),
+    platforms,
+  };
+  await uploadLatestJson(release, items, feed);
   await validFeed(release, await assets(release.id));
   summary(`已修复 ${tag} 的 latest.json，平台：${Object.keys(platforms).join("、")}。${release.html_url}`);
+}
+
+/**
+ * 按提交历史重算某个已发布版本的说明，并回写 Release 正文与 latest.json.notes。
+ *
+ * 只改文字：不重新打包、不动标签、安装包、签名与平台下载地址。
+ * 用于修复历史版本（如 v0.2.28 仍显示 v0.2.0 的两条 PR）而不必重新发版。
+ *
+ *   node scripts/github-release.mjs refresh-notes v0.2.28
+ */
+async function refreshNotes(tag) {
+  if (!/^v\d+\.\d+\.\d+/.test(tag || ""))
+    throw new Error("用法：node scripts/github-release.mjs refresh-notes vX.Y.Z");
+  const release = (await releases()).find((item) => item.tag_name === tag);
+  if (!release) throw new Error(`找不到标签 ${tag} 对应的 Release`);
+
+  let notes;
+  try {
+    notes = generateNotesForTag(tag, { repository: repository || undefined }).text;
+  } catch (error) {
+    throw new Error(`无法根据 Git 历史生成 ${tag} 的发版说明（需要完整历史与标签）：${error.message}`);
+  }
+
+  await request(`/releases/${release.id}`, { method: "PATCH", body: { body: notes } });
+  const items = await assets(release.id);
+  const feedAsset = items.find((item) => item.name === "latest.json" && item.size > 0);
+  if (release.draft || !feedAsset) {
+    summary(`已更新 ${tag} 的 Release 说明（尚无更新清单）。${release.html_url}`);
+    return;
+  }
+
+  const feed = JSON.parse(await request(`/releases/assets/${feedAsset.id}`, { binary: true }));
+  if (feed.version !== tag.slice(1)) throw new Error("latest.json 版本与标签不一致");
+  feed.notes = notes;
+  feed.pub_date = new Date().toISOString();
+  await uploadLatestJson(release, items, feed);
+  await validFeed(release, await assets(release.id));
+  summary(`已更新 ${tag} 的 Release 说明与 latest.json notes，未改动安装包与平台地址。${release.html_url}`);
 }
 
 try {
@@ -393,7 +459,8 @@ try {
   if (mode === "prepare") await prepare();
   else if (mode === "publish") await publish();
   else if (mode === "repair-feed") await repairFeed(process.argv[3]);
-  else throw new Error("用法：node scripts/github-release.mjs prepare|publish|repair-feed vX.Y.Z");
+  else if (mode === "refresh-notes") await refreshNotes(process.argv[3]);
+  else throw new Error("用法：node scripts/github-release.mjs prepare|publish|repair-feed|refresh-notes vX.Y.Z");
 } catch (error) {
   console.error(error);
   process.exitCode = 1;

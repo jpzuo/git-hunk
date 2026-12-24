@@ -55,10 +55,40 @@ function buildAssets({ windows = true, linux = true, mac = true } = {}) {
   return list;
 }
 
-/** 启动最小 GitHub API 模拟器。返回 { url, close, uploads }。 */
-function startFakeApi(assets, { tag = "v0.3.0", draft = true } = {}) {
+/** 构造一个与 buildAssets 产物自洽的 latest.json（用于 refresh-notes 场景）。 */
+function buildFeed(tag, assets, notes = "旧说明") {
+  const url = (name) => `https://github.com/jpzuo/git-hunk/releases/download/${tag}/${encodeURIComponent(name)}`;
+  const windows = assets.find((item) => /-setup\.exe$/i.test(item.name));
+  const linux = assets.find((item) => /\.AppImage$/i.test(item.name));
+  return {
+    version: tag.slice(1),
+    notes,
+    pub_date: "2026-01-01T00:00:00.000Z",
+    platforms: {
+      "windows-x86_64": { signature: "signature-content", url: url(windows.name) },
+      "linux-x86_64": { signature: "signature-content", url: url(linux.name) },
+    },
+  };
+}
+
+/**
+ * 启动最小 GitHub API 模拟器。返回 { url, close, uploads, patches }。
+ * `body` 可指定 Release 正文；`feed` 存在时模拟一个已发布版本现有的 latest.json。
+ */
+function startFakeApi(assets, { tag = "v0.3.0", draft = true, body = "notes", feed = null } = {}) {
   const uploads = [];
   const patches = [];
+  const deleted = new Set();
+  const initialAssets = feed
+    ? [...assets, {
+        id: 500,
+        name: "latest.json",
+        size: JSON.stringify(feed).length,
+        browser_download_url: "https://example.test/latest.json",
+      }]
+    : [...assets];
+  const initialFeed = feed ? JSON.stringify(feed) : null;
+  let currentBody = body;
   // 已「转正式」的标签集合：模拟真实 GitHub —— 草稿期间正式标签地址不可下载。
   const published = new Set(draft ? [] : [tag]);
   const server = createServer((req, res) => {
@@ -70,7 +100,7 @@ function startFakeApi(assets, { tag = "v0.3.0", draft = true } = {}) {
     const release = {
       id: RELEASE_ID,
       tag_name: tag,
-      body: "notes",
+      body: currentBody,
       draft,
       prerelease: false,
       target_commitish: "a".repeat(40),
@@ -105,18 +135,23 @@ function startFakeApi(assets, { tag = "v0.3.0", draft = true } = {}) {
         size: u.length,
         browser_download_url: "https://example.test/latest.json",
       }));
-      return send(200, [...assets, ...uploaded]);
+      const list = [...initialAssets, ...uploaded].filter((item) => !deleted.has(item.id));
+      return send(200, list);
     }
     // GET .../releases  （用于 newerStable 判断；repair-feed 用它按标签找 Release）
     if (req.method === "GET" && /\/releases$/.test(url.pathname)) return send(200, [release]);
     // GET /releases/assets/{id}  → 资产内容
     if (req.method === "GET" && /\/releases\/assets\/\d+$/.test(url.pathname)) {
       const id = Number(url.pathname.split("/").pop());
+      if (id === 500 && initialFeed !== null) return send(200, initialFeed, "application/octet-stream");
       if (id >= 900) return send(200, uploads[id - 900], "application/octet-stream");
       return send(200, "signature-content", "application/octet-stream");
     }
     // DELETE /releases/assets/{id}
     if (req.method === "DELETE") {
+      if (/\/releases\/assets\/\d+$/.test(url.pathname)) {
+        deleted.add(Number(url.pathname.split("/").pop()));
+      }
       res.writeHead(204);
       return res.end();
     }
@@ -137,6 +172,7 @@ function startFakeApi(assets, { tag = "v0.3.0", draft = true } = {}) {
       req.on("end", () => {
         const patch = JSON.parse(body);
         patches.push(patch);
+        if (typeof patch.body === "string") currentBody = patch.body;
         // 转为正式后，正式标签地址才开始可下载。
         if (patch.draft === false) published.add(tag);
         send(200, { id: RELEASE_ID, tag_name: tag, draft: patch.draft ?? draft, prerelease: false });
@@ -245,6 +281,8 @@ await scenario(
   ({ uploads }) => {
     if (uploads.length === 0) return bad("未上传 latest.json");
     const feed = JSON.parse(uploads[0]);
+    if (feed.notes === "notes") ok("latest.json notes 来自 Release 正文");
+    else bad(`latest.json notes 未使用 Release 正文：${JSON.stringify(feed.notes).slice(0, 120)}`);
     const keys = Object.keys(feed.platforms).sort();
     if (keys.join(",") === "linux-x86_64,windows-x86_64") ok("latest.json 只含 windows + linux");
     else bad(`latest.json 平台集合错误：${keys.join(",")}`);
@@ -316,6 +354,43 @@ console.log("== repair-feed 重写已发布版本的清单 ==");
       }
       if (JSON.stringify(feed).includes("untagged-")) bad("清单仍包含 untagged 临时地址");
       else ok("清单不再包含 untagged 临时地址");
+    }
+  }
+}
+
+// ---- refresh-notes：不重新打包，重算已发布版本的说明 -----------------------
+console.log("== refresh-notes 重算已发布版本的 Release 说明 ==");
+{
+  const tag = "v0.2.3";
+  const assets = buildAssets();
+  const feed = buildFeed(tag, assets);
+  const api = await startFakeApi(assets, { tag, draft: false, body: "旧说明", feed });
+  const result = await runScript(["refresh-notes", tag], api.url);
+  await api.close();
+
+  if (result.code !== 0) {
+    bad(`refresh-notes 应当成功，实际退出码 ${result.code}：${(result.stderr || result.stdout).slice(0, 300)}`);
+  } else {
+    // v0.2.3 的真实提交是 fix(licensing): 移除模板残留的 Tauri 标识并补齐第三方素材署名。
+    const expected = "移除模板残留的 Tauri 标识";
+    const patched = api.patches.find((patch) => typeof patch.body === "string");
+    if (patched?.body.includes(expected)) ok("Release 正文换成了按提交历史生成的真实说明");
+    else bad(`Release 正文没有被更新：${JSON.stringify(patched)?.slice(0, 160)}`);
+
+    if (api.uploads.length === 0) {
+      bad("refresh-notes 未重写 latest.json");
+    } else {
+      const uploaded = JSON.parse(api.uploads[api.uploads.length - 1]);
+      if (uploaded.version === "0.2.3" && uploaded.notes.includes(expected)) {
+        ok("latest.json 的 notes 已更新，版本号保持不变");
+      } else {
+        bad(`latest.json notes 未更新或版本号被改动：${JSON.stringify(uploaded.notes).slice(0, 120)}`);
+      }
+      if (JSON.stringify(uploaded.platforms) === JSON.stringify(feed.platforms)) {
+        ok("平台下载地址与签名原样保留");
+      } else {
+        bad("refresh-notes 不应改动平台下载地址或签名");
+      }
     }
   }
 }
