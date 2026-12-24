@@ -346,6 +346,13 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NO_STRIP: "true"
+          # tauri-action 默认把 TAURI_BUNDLER_DMG_IGNORE_CI 设成 true，会强制
+          # bundle_dmg.sh 在 CI 中运行 Finder AppleScript 排版 DMG 窗口；在
+          # macOS 15 Intel runner 上 Finder 自动化权限/AppleEvent 响应不稳定，
+          # 构建可能走到最后一步却以 bundle_dmg.sh 失败。设为 false 后，CI 中会
+          # 传 --skip-jenkins 跳过 Finder 排版（Applications 链接仍会创建），
+          # 生成默认图标布局的 dmg，结果稳定且仍是可手动安装的镜像。
+          TAURI_BUNDLER_DMG_IGNORE_CI: "false"
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:

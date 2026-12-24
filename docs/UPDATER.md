@@ -137,6 +137,8 @@ macOS 的「可选」不只写在发布脚本里，工作流本身也按可选�
 
 **macOS 打包使用 `macos-15-intel`，不要改回 `macos-latest`。** GitHub 的 Apple Silicon hosted runner（`macos-latest`）容量不足时，会把排队超过 15 分钟仍未被领取的作业直接取消（`The job was not acquired by Runner of type hosted even after multiple attempts`）；而且 `continue-on-error` 不覆盖 `cancelled`，整条运行会因此变红、`publish` 被跳过。Intel runner 仍可用 `--target aarch64-apple-darwin` 交叉编译，产出的仍是 Apple Silicon 的 dmg。`scripts/verify-updater-config.mjs` 会拦住把 runner 改回 `macos-latest` 的回归。
 
+另外，`tauri-action` 默认把 `TAURI_BUNDLER_DMG_IGNORE_CI` 设成 `true`，会在 CI 中强制 `bundle_dmg.sh` 驱动 Finder AppleScript 排版 DMG 窗口；macOS 15 Intel runner 上 Finder 自动化权限/AppleEvent 响应不稳定，构建可能走到最后一步却因 `bundle_dmg.sh` 失败。工作流显式设置 `TAURI_BUNDLER_DMG_IGNORE_CI: "false"`，让 bundler 在 CI 中加 `--skip-jenkins` 跳过 Finder 排版（Applications 链接仍会创建），生成默认图标布局的 dmg。macOS 本期只做手动安装包、不参与自动更新，不需要 Apple 签名/公证；只用已有的 Tauri 更新签名密钥服务 Windows / Linux 的自动更新。
+
 旧实现里 `installers()` 对 `.dmg` 无条件抛错，导致 macOS 产物缺失时 `publish` 在「已通过校验」之后才崩溃，Release 永久停在草稿。现在这一行为由 `scripts/verify-release-publish.mjs` 的故障注入测试守护（本地即可运行，无需网络与凭据）：
 
 ```bash

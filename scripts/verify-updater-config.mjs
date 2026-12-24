@@ -315,6 +315,12 @@ function checkReleaseRunnerResilience() {
   if (/if:\s*\$\{\{\s*!cancelled\(\)/.test(yml) && /needs\.prepare\.result == 'success'/.test(yml) && /needs\.prepare\.outputs\.should_publish == 'true'/.test(yml))
     ok("publish 不再被可选 macOS 失败/取消连带跳过，必需平台由发布脚本校验");
   else bad("publish 需用 !cancelled() 显式放行可选 macOS 失败/取消，并校验 prepare 成功与 should_publish");
+
+  // tauri-action 默认会强制 DMG 在 CI 中走 Finder AppleScript 排版；macOS 15 Intel runner
+  // 上 Finder 自动化权限/AppleEvent 响应不稳定，会让构建在最后一步以 bundle_dmg.sh 失败。
+  if (/TAURI_BUNDLER_DMG_IGNORE_CI:\s*["']?false["']?/.test(yml))
+    ok("macOS DMG 在 CI 中跳过 Finder AppleScript 排版（避免 bundle_dmg.sh 超时/权限失败）");
+  else bad('package 步骤需设置 TAURI_BUNDLER_DMG_IGNORE_CI: "false"（tauri-action 默认 true 会强制 Finder 排版，macOS Intel CI 易失败）');
 }
 
 /**
