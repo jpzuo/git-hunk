@@ -49,6 +49,7 @@ import { createApi, GitHunkError, type RepositoryApi } from "./api";
 import { confirmGitAction, type ConfirmHandler } from "./commands/confirmation";
 import { ActionCancelledError, isCancelledAction } from "./utils/actionErrors";
 import { sameWorkspace } from "./utils/workspaceIdentity";
+import { isStillConflicted } from "./utils/conflictStatus";
 import { requestFind } from "./utils/findBridge";
 import type { Command } from "./commands/registry";
 import type { CommandContext, PickRequest } from "./commands/registry";
@@ -2578,12 +2579,32 @@ export default function App() {
   const applyConflictMerge = useCallback(
     async (input: ConflictMergeApply) => {
       await api.applyConflictMerge(input);
-      await refreshStatus(true);
-      if (!api.isCurrent()) return;
-      // 解决后从列表移除，保持「N 个已解决」与实际一致。
-      setConflictMergeData((previous) => previous.filter((file) => file.path !== input.path));
+      const fresh = await refreshStatus(true);
+      if (!api.isCurrent()) return { stillConflicted: true };
+      const stillConflicted = isStillConflicted(fresh, input.path);
+      if (!stillConflicted) {
+        // 只有真正离开冲突列表才移除。未勾选「应用后暂存」时 index 仍是
+        // unmerged，文件必须留在工作区里显示未解决。
+        setConflictMergeData((previous) => previous.filter((file) => file.path !== input.path));
+        return { stillConflicted: false };
+      }
+      // 内容已写入但未暂存：重读以刷新 token 与 conflict_blocks，才能再次应用。
+      let updated: ConflictMergeData;
+      try {
+        updated = await api.conflictMergeData(input.path);
+      } catch {
+        // 内容已经写入成功；重读失败（例如其他进程同时暂存）不能报成“应用失败”。
+        if (!api.isCurrent()) return { stillConflicted: true };
+        await loadConflictWorkspace(input.path);
+        return { stillConflicted: true };
+      }
+      if (!api.isCurrent()) return { stillConflicted: true };
+      setConflictMergeData((previous) =>
+        previous.map((file) => (file.path === input.path ? updated : file)),
+      );
+      return { stillConflicted: true };
     },
-    [api, refreshStatus],
+    [api, loadConflictWorkspace, refreshStatus],
   );
 
   /** 冲突全部解决后继续未完成的 merge/rebase。 */

@@ -16,6 +16,7 @@ type DraftInput = Omit<MergeDraft, "schema">;
 
 const file: ConflictMergeData = {
   path: "file.ts",
+  conflict_kind: "both_modified",
   base_content: "",
   ours_content: "",
   theirs_content: "",

@@ -17,9 +17,11 @@ const lensButton = (page: Page, index: number, name: string) =>
   lens(page, index).getByRole("button", { name, exact: true });
 const applyButton = (page: Page) => page.getByRole("button", { name: "应用更改", exact: true });
 const saveCloseButton = (page: Page) => page.getByRole("button", { name: "保存并关闭", exact: true });
-const allResolved = (page: Page) => page.getByText("所有冲突已解决", { exact: true });
+const markersCleared = (page: Page) => page.getByText("冲突标记已清除，尚未应用", { exact: true });
+const noTextBlocks = (page: Page) => page.getByText("未解决：没有文本冲突块", { exact: true });
+const conflictKindBanner = (page: Page) => page.locator("[data-conflict-kind-banner]");
 const unresolved = (page: Page, count: number) =>
-  page.getByText(`${count} 个冲突未解决`, { exact: true });
+  page.getByText(`${count} 个文本冲突块未解决`, { exact: true });
 const savedResult = (page: Page) => page.getByLabel("已保存结果");
 const rawMarkerLine = (page: Page, text: string) =>
   page
@@ -58,7 +60,8 @@ async function expectSavedResult(page: Page, expected: string) {
 
 async function undoWithKeyboard(page: Page) {
   await editorContent(page).focus();
-  await page.keyboard.press("Control+z");
+  // CodeMirror binds undo to Mod-z: Cmd on macOS, Ctrl on the other platforms.
+  await page.keyboard.press(process.platform === "darwin" ? "Meta+z" : "Control+z");
 }
 
 async function appendToLine(page: Page, lineText: string, addition: string) {
@@ -171,7 +174,7 @@ test("one inline editor exposes CodeLens actions, raw markers, syntax tokens, na
   await expect(applyButton(page)).toBeDisabled();
 
   await clickLens(page, 0, "接受当前更改");
-  await expect(allResolved(page)).toBeVisible();
+  await expect(markersCleared(page)).toBeVisible();
   await expect(page.locator("[data-conflict-lens]")).toHaveCount(0);
   await expect(page.locator(".cm-conflict-marker-line")).toHaveCount(0);
   await expect(applyButton(page)).toBeEnabled();
@@ -198,14 +201,14 @@ test("direct keyboard editing inside a conflict block works in place and native 
   await expect(unresolved(page, 1)).toBeVisible();
   await expect(applyButton(page)).toBeDisabled();
 
-  await page.keyboard.press("Control+z");
+  await undoWithKeyboard(page);
   await expect(page.locator(".cm-line").filter({ hasText: "// inline edit" })).toHaveCount(0);
   await expect(lens(page, 0)).toBeVisible();
   await expect(rawMarkerLine(page, "<<<<<<< HEAD")).toBeVisible();
   await expect(applyButton(page)).toBeDisabled();
 
   await clickLens(page, 0, "接受传入更改");
-  await expect(allResolved(page)).toBeVisible();
+  await expect(markersCleared(page)).toBeVisible();
   await expect(page.locator("[data-conflict-lens]")).toHaveCount(0);
   await applyButton(page).click();
   await expectSavedResult(page, PREFIX + INCOMING + SUFFIX);
@@ -229,7 +232,7 @@ test("both sides, the compare drawer, whole-file local, and the read-only base d
   await expect(compare).toBeHidden();
 
   await clickLens(page, 0, "接受双方更改");
-  await expect(allResolved(page)).toBeVisible();
+  await expect(markersCleared(page)).toBeVisible();
   await expect(page.locator("[data-conflict-lens]")).toHaveCount(0);
   await expect(page.locator(".cm-conflict-marker-line")).toHaveCount(0);
   await applyButton(page).click();
@@ -252,7 +255,7 @@ test("both sides, the compare drawer, whole-file local, and the read-only base d
   await expect(compare).toBeHidden();
 
   await useMenu(page, "使用整个本地版本");
-  await expect(allResolved(page)).toBeVisible();
+  await expect(markersCleared(page)).toBeVisible();
   await expect(page.locator("[data-conflict-lens]")).toHaveCount(0);
   await expect(page.locator(".cm-conflict-marker-line")).toHaveCount(0);
   await applyButton(page).click();
@@ -284,7 +287,7 @@ test("F7 and Shift+F7 cycle conflicts, the second lens resolves only its block, 
   await expect(editorContent(page)).toContainText("const extra = true;");
 
   await clickLens(page, 0, "接受当前更改");
-  await expect(allResolved(page)).toBeVisible();
+  await expect(markersCleared(page)).toBeVisible();
   await expect(page.locator("[data-conflict-lens]")).toHaveCount(0);
   await applyButton(page).click();
   await expectSavedResult(page, PREFIX + LOCAL + MIDDLE + INCOMING + SUFFIX);
@@ -301,7 +304,7 @@ test("deletion conflicts keep their raw markers and accepting the incoming delet
   await expect(page.locator("[data-conflict-editor] .cm-conflict-ours-line").first()).toBeVisible();
 
   await clickLens(page, 0, "接受传入更改");
-  await expect(allResolved(page)).toBeVisible();
+  await expect(markersCleared(page)).toBeVisible();
   await expect(page.locator("[data-conflict-lens]")).toHaveCount(0);
   await expect(page.locator(".cm-conflict-marker-line")).toHaveCount(0);
   await applyButton(page).click();
@@ -315,7 +318,8 @@ test("accepting the local deletion removes the file, and add/add disables the ba
   await expect(unresolved(page, 1)).toBeVisible();
   await expect(lens(page, 0)).toBeVisible();
   await useMenu(page, "使用整个本地版本");
-  await expect(allResolved(page)).toBeVisible();
+  await expect(markersCleared(page)).toBeVisible();
+  await expect(conflictKindBanner(page)).toContainText("本地版本删除了此文件");
   await expect(page.locator("[data-conflict-lens]")).toHaveCount(0);
   await expect(page.locator(".cm-conflict-marker-line")).toHaveCount(0);
   await expect(applyButton(page)).toBeEnabled();
@@ -331,7 +335,8 @@ test("accepting the local deletion removes the file, and add/add disables the ba
   await expect(baseItem).toBeVisible();
   await expect(baseItem).toBeDisabled();
   await page.getByRole("menuitem", { name: "使用整个传入版本", exact: true }).click();
-  await expect(allResolved(page)).toBeVisible();
+  await expect(markersCleared(page)).toBeVisible();
+  await expect(conflictKindBanner(page)).toContainText("双方都新增了此文件");
   await expect(page.locator("[data-conflict-lens]")).toHaveCount(0);
   await applyButton(page).click();
   await expectSavedResult(page, "export const answer = 42;\n");
@@ -357,7 +362,7 @@ test("recursive base content stays inside one outer conflict, and incomplete mar
   await expect(compare).toBeHidden();
 
   await clickLens(page, 0, "接受传入更改");
-  await expect(allResolved(page)).toBeVisible();
+  await expect(markersCleared(page)).toBeVisible();
   await expect(page.locator("[data-conflict-lens]")).toHaveCount(0);
   await applyButton(page).click();
   await expectSavedResult(page, "{\nremote\n}\n");
@@ -373,7 +378,7 @@ test("recursive base content stays inside one outer conflict, and incomplete mar
 
   // Whole-file acceptance is the escape hatch for an unparseable block.
   await useMenu(page, "使用整个本地版本");
-  await expect(allResolved(page)).toBeVisible();
+  await expect(markersCleared(page)).toBeVisible();
   await expect(page.locator("[data-conflict-lens]")).toHaveCount(0);
   await expect(page.locator(".cm-conflict-marker-line")).toHaveCount(0);
   await expect(applyButton(page)).toBeEnabled();
@@ -391,7 +396,7 @@ test("there is no extra file list or nav chrome, and the fixture's own file swit
   await expect(header).toContainText("demo.ts");
   await expect(lens(page, 0)).toBeVisible();
   await clickLens(page, 0, "接受传入更改");
-  await expect(allResolved(page)).toBeVisible();
+  await expect(markersCleared(page)).toBeVisible();
   await expect(page.locator(".cm-conflict-lens")).toHaveCount(0);
 
   // The fixture owns file selection now (the conflict workspace has no rail).
@@ -404,7 +409,7 @@ test("there is no extra file list or nav chrome, and the fixture's own file swit
   await expect(editor(page)).toHaveCount(1);
   await fixtureToggle.click();
   await expect(header).toContainText("demo.ts");
-  await expect(allResolved(page)).toBeVisible();
+  await expect(markersCleared(page)).toBeVisible();
   await expect(page.locator(".cm-conflict-lens")).toHaveCount(0);
 
   // Even on a small viewport the workspace must not grow a second file picker.
@@ -414,8 +419,21 @@ test("there is no extra file list or nav chrome, and the fixture's own file swit
   await expect(unresolved(page, 1)).toBeVisible();
   await expect(lens(page, 0)).toBeVisible();
   await fixtureToggle.click();
-  await expect(allResolved(page)).toBeVisible();
+  await expect(markersCleared(page)).toBeVisible();
   await expect(editor(page)).toHaveCount(1);
+  expect(errors).toEqual([]);
+});
+
+test("an apply that leaves the file conflicted keeps the current file selected", async ({ page }) => {
+  const errors = await openFixture(page, "?files=2&keep=1");
+  const header = page.getByRole("toolbar", { name: "合并工具栏" });
+  await expect(header).toContainText("demo.ts");
+  await clickLens(page, 0, "接受传入更改");
+  await expect(markersCleared(page)).toBeVisible();
+  await applyButton(page).click();
+  await expectSavedResult(page, PREFIX + INCOMING + SUFFIX);
+  await expect(header).not.toContainText("another/demo.ts");
+  await expect(page.locator("[data-conflict-lens]")).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
@@ -423,20 +441,20 @@ test("hidden tabs, a failed apply, and reload all preserve the resolved draft", 
   const errors = await openFixture(page, "?files=2&save=fail");
   await expect(lens(page, 0)).toBeVisible();
   await clickLens(page, 0, "接受传入更改");
-  await expect(allResolved(page)).toBeVisible();
+  await expect(markersCleared(page)).toBeVisible();
 
   const hide = page.getByRole("button", { name: "切换其他标签", exact: true });
   await hide.click();
   await expect(editor(page)).toBeHidden();
   await hide.click();
   await expect(editor(page)).toBeVisible();
-  await expect(allResolved(page)).toBeVisible();
+  await expect(markersCleared(page)).toBeVisible();
   await expect(page.locator(".cm-conflict-lens")).toHaveCount(0);
 
   await applyButton(page).click();
   const failure = page.getByRole("alert").filter({ hasText: "模拟保存失败" });
   await expect(failure).toBeVisible();
-  await expect(allResolved(page)).toBeVisible();
+  await expect(markersCleared(page)).toBeVisible();
   await expect(page.locator(".cm-conflict-lens")).toHaveCount(0);
   await expect(page.locator(".cm-conflict-marker-line")).toHaveCount(0);
   await expect(applyButton(page)).toBeEnabled();
@@ -444,14 +462,14 @@ test("hidden tabs, a failed apply, and reload all preserve the resolved draft", 
 
   await page.reload();
   await expect(page.getByRole("region", { name: "解决合并冲突" })).toBeVisible();
-  await expect(allResolved(page)).toBeVisible();
+  await expect(markersCleared(page)).toBeVisible();
   await expect(page.locator(".cm-conflict-lens")).toHaveCount(0);
   await expect(page.locator(".cm-conflict-marker-line")).toHaveCount(0);
   await expect(applyButton(page)).toBeEnabled();
 
   // Same draft, now without the injected save failure: applying it writes the resolved file.
   await page.goto(fixture + "?files=2");
-  await expect(allResolved(page)).toBeVisible();
+  await expect(markersCleared(page)).toBeVisible();
   await expect(lens(page, 0)).toHaveCount(0);
   await applyButton(page).click();
   await expectSavedResult(page, PREFIX + INCOMING + SUFFIX);
@@ -465,7 +483,7 @@ test("auto-stage false and save-and-close apply the chosen side and close the ta
   await expect(stage).toBeChecked();
   await expect(lens(page, 0)).toBeVisible();
   await clickLens(page, 0, "接受传入更改");
-  await expect(allResolved(page)).toBeVisible();
+  await expect(markersCleared(page)).toBeVisible();
   await stage.uncheck();
   await expect(stage).not.toBeChecked();
 
@@ -547,7 +565,7 @@ test("cross-screen conflicts open on the unresolved block and resolved files app
   await expect(rawMarkerLine(page, "<<<<<<< HEAD")).toBeInViewport();
 
   await clickLens(page, 0, "接受传入更改");
-  await expect(allResolved(page)).toBeVisible();
+  await expect(markersCleared(page)).toBeVisible();
   await expect(page.locator("[data-conflict-lens]")).toHaveCount(0);
   await applyButton(page).click();
   await expect.poll(async () => (await savedResult(page).textContent()) ?? "").toContain(
@@ -560,7 +578,8 @@ test("cross-screen conflicts open on the unresolved block and resolved files app
 
   await openFixture(page, "?scenario=cross-screen&state=resolved");
   await expect(editor(page)).toHaveCount(1);
-  await expect(allResolved(page)).toBeVisible();
+  await expect(noTextBlocks(page)).toBeVisible();
+  await expect(conflictKindBanner(page)).toContainText("双方都修改了此文件");
   await expect(page.locator("[data-conflict-lens]")).toHaveCount(0);
   await expect(applyButton(page)).toBeEnabled();
   expect(errors).toEqual([]);
@@ -572,7 +591,10 @@ test("marker-free incoming-only files open without a conflict lens and remain di
   await expectNoLegacyChrome(page);
   await expect(page.locator("[data-conflict-lens]")).toHaveCount(0);
   await expect(page.locator(".cm-conflict-marker-line")).toHaveCount(0);
-  await expect(allResolved(page)).toBeVisible();
+  await expect(noTextBlocks(page)).toBeVisible();
+  await expect(markersCleared(page)).toHaveCount(0);
+  await expect(conflictKindBanner(page)).toContainText("双方都修改了此文件");
+  await expect(page.getByText("所有冲突已解决", { exact: true })).toHaveCount(0);
   await expect(applyButton(page)).toBeEnabled();
   await expect(editorContent(page)).toContainText("signature extended");
   await expect(editorContent(page)).not.toContainText("<<<<<<<");
@@ -590,6 +612,59 @@ test("marker-free incoming-only files open without a conflict lens and remain di
   expect(errors).toEqual([]);
 });
 
+test("modify/delete conflict shows the missing side and accepts deletion explicitly", async ({ page }) => {
+  const errors = await openFixture(page, "?scenario=deleted-by-them");
+  await expect(noTextBlocks(page)).toBeVisible();
+  await expect(conflictKindBanner(page)).toContainText("传入版本删除了此文件");
+  await expect(page.getByText("所有冲突已解决", { exact: true })).toHaveCount(0);
+  await expect(applyButton(page)).toBeEnabled();
+
+  await useMenu(page, "使用整个传入版本");
+  await expect(page.getByText("应用后将删除该文件", { exact: true })).toBeVisible();
+  await expect(noTextBlocks(page)).toBeVisible();
+  await applyButton(page).click();
+  await expectSavedResult(page, "<deleted>");
+  expect(errors).toEqual([]);
+});
+
+test("deleted-by-us conflict explains that local deleted the file and keeps incoming text", async ({ page }) => {
+  const errors = await openFixture(page, "?scenario=deleted-by-us");
+  await expect(noTextBlocks(page)).toBeVisible();
+  await expect(conflictKindBanner(page)).toContainText("本地版本删除了此文件");
+  await expect(editorContent(page)).toContainText("incoming");
+  await expect(page.getByText("所有冲突已解决", { exact: true })).toHaveCount(0);
+
+  await applyButton(page).click();
+  await expectSavedResult(page, "header\nincoming\n");
+  expect(errors).toEqual([]);
+});
+
+test("both-deleted path conflict is shown as unresolved and applies as deletion", async ({ page }) => {
+  const errors = await openFixture(page, "?scenario=both-deleted");
+  await expect(noTextBlocks(page)).toBeVisible();
+  await expect(conflictKindBanner(page)).toContainText("双方都删除了此路径");
+  await expect(page.getByText("应用后将删除该文件", { exact: true })).toBeVisible();
+  await expect(page.getByText("所有冲突已解决", { exact: true })).toHaveCount(0);
+
+  await applyButton(page).click();
+  await expectSavedResult(page, "<deleted>");
+  expect(errors).toEqual([]);
+});
+
+for (const { scenario, label } of [
+  { scenario: "added-by-us", label: "此路径只有本地版本（新增或重命名）" },
+  { scenario: "added-by-them", label: "此路径只有传入版本（新增或重命名）" },
+]) {
+  test(`path-level conflict ${scenario} shows unresolved kind-specific copy`, async ({ page }) => {
+    const errors = await openFixture(page, `?scenario=${scenario}`);
+    await expect(noTextBlocks(page)).toBeVisible();
+    await expect(conflictKindBanner(page)).toContainText(label);
+    await expect(page.getByText("所有冲突已解决", { exact: true })).toHaveCount(0);
+    await expect(applyButton(page)).toBeEnabled();
+    expect(errors).toEqual([]);
+  });
+}
+
 test("mixed-changes resolves by keeping the complete incoming version, not a partial merge", async ({ page }) => {
   const errors = await openFixture(page, "?scenario=mixed-changes");
   await expect(unresolved(page, 1)).toBeVisible();
@@ -598,7 +673,7 @@ test("mixed-changes resolves by keeping the complete incoming version, not a par
   await expect(editorContent(page)).toContainText("return remote");
 
   await clickLens(page, 0, "接受传入更改");
-  await expect(allResolved(page)).toBeVisible();
+  await expect(markersCleared(page)).toBeVisible();
   await expect(page.locator("[data-conflict-lens]")).toHaveCount(0);
   await applyButton(page).click();
   const incoming =
@@ -636,7 +711,7 @@ for (const scenario of [
     await expect(rawMarkerLine(page, "<<<<<<< HEAD")).toBeVisible();
 
     await clickLens(page, 0, "接受传入更改");
-    await expect(allResolved(page)).toBeVisible();
+    await expect(markersCleared(page)).toBeVisible();
     await expect(page.locator("[data-conflict-lens]")).toHaveCount(0);
     await expect(page.locator(".cm-conflict-marker-line")).toHaveCount(0);
     await applyButton(page).click();
@@ -654,7 +729,7 @@ test("empty-result-long-incoming applies the complete large incoming block", asy
   await expect(page.locator("[data-conflict-editor] .cm-conflict-theirs-line").first()).toBeVisible();
 
   await clickLens(page, 0, "接受传入更改");
-  await expect(allResolved(page)).toBeVisible();
+  await expect(markersCleared(page)).toBeVisible();
   await expect(page.locator("[data-conflict-lens]")).toHaveCount(0);
   await applyButton(page).click();
 

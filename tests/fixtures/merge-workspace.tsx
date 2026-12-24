@@ -14,6 +14,7 @@ const markers = (ours: string, theirs: string) => "<<<<<<< HEAD\n" + ours + "===
 const middle = scenario === "multiple" ? "const shared = 1;\n" : "";
 const file: ConflictMergeData = {
   path: "demo.ts", version_token: "1", worktree_token: "1",
+  conflict_kind: "both_modified",
   initial_result: prefix + markers(current, incoming) + middle + (middle ? markers(current, incoming) : "") + suffix,
   ours_content: prefix + current + middle + (middle ? current : "") + suffix,
   theirs_content: prefix + incoming + middle + (middle ? incoming : "") + suffix,
@@ -76,6 +77,38 @@ if (scenario === "mixed-changes" || scenario === "incoming-only") {
     initial_result: scenario === "incoming-only" ? incoming : markers(local, incoming),
   });
 }
+if (scenario === "deleted-by-them") {
+  Object.assign(file, {
+    conflict_kind: "deleted_by_them",
+    base_content: "header\n",
+    ours_content: "header\nlocal\n",
+    theirs_content: null,
+    theirs_exists: false,
+    initial_result: "header\nlocal\n",
+  });
+}
+if (scenario === "deleted-by-us") {
+  Object.assign(file, {
+    conflict_kind: "deleted_by_us",
+    base_content: "header\n",
+    ours_content: null,
+    ours_exists: false,
+    theirs_content: "header\nincoming\n",
+    initial_result: "header\nincoming\n",
+  });
+}
+if (scenario === "both-deleted") {
+  Object.assign(file, {
+    conflict_kind: "both_deleted",
+    base_content: "header\n",
+    ours_content: null,
+    ours_exists: false,
+    theirs_content: null,
+    theirs_exists: false,
+    initial_result: null,
+    worktree_exists: false,
+  });
+}
 if (scenario === "long-vue" || scenario === "cross-screen") {
   const header = "<!-- Shared file header -->\n<template>\n  <main>\n";
   const footer = "  </main>\n</template>\n";
@@ -116,6 +149,7 @@ if (scenario === "incomplete") {
 if (scenario === "add-add") {
   Object.assign(file, {
     path: "src/new-module.ts",
+    conflict_kind: "both_added",
     base_content: null,
     ours_content: "export const answer = 41;\n",
     theirs_content: "export const answer = 42;\n",
@@ -125,11 +159,32 @@ if (scenario === "add-add") {
 if (scenario === "file-deleted") {
   Object.assign(file, {
     path: "src/removed.ts",
+    conflict_kind: "deleted_by_us",
     ours_exists: false,
     ours_content: null,
     base_content: "export const removed = true;\n",
     theirs_content: "export const replacement = true;\n",
     initial_result: markers("", "export const replacement = true;\n"),
+  });
+}
+if (scenario === "added-by-us") {
+  Object.assign(file, {
+    conflict_kind: "added_by_us",
+    base_content: null,
+    ours_content: "header\nlocal\n",
+    theirs_content: null,
+    theirs_exists: false,
+    initial_result: "header\nlocal\n",
+  });
+}
+if (scenario === "added-by-them") {
+  Object.assign(file, {
+    conflict_kind: "added_by_them",
+    base_content: null,
+    ours_content: null,
+    ours_exists: false,
+    theirs_content: "header\nincoming\n",
+    initial_result: "header\nincoming\n",
   });
 }
 function Fixture() {
@@ -154,6 +209,7 @@ function Fixture() {
         setApplied(input.result_content ?? "<deleted>");
         setStageOption(String(input.stage ?? true));
         setBinaryResult(input.result_bytes_base64 ?? "");
+        return { stillConflicted: query.get("keep") === "1" };
       }} onReload={async () => {}} onClose={() => setOpen(false)}
     /></div> : <button type="button" onClick={() => setOpen(true)}>重新打开冲突编辑器</button>}
   </div>;

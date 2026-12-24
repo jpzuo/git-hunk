@@ -20,6 +20,7 @@ import { buildFileTree, type TreeNode } from "./FileTree";
 import { ConventionalCommitForm } from "./ConventionalCommitForm";
 import { FileContextMenu, type ContextMenuTarget } from "./FileContextMenu";
 import { IconButton } from "./IconButton";
+import { conflictSummaryLabel } from "../utils/conflictStatus";
 
 interface Props {
   noVerify?: boolean;
@@ -384,6 +385,10 @@ export const SourceControlPanel = React.memo(function SourceControlPanel(props: 
     () => (status ? status.unstaged.filter((f) => f.status === "conflicted") : []),
     [status],
   );
+  const conflictBlockCount = useMemo(
+    () => conflictedFiles.reduce((total, file) => total + file.conflict_count, 0),
+    [conflictedFiles],
+  );
   const normalUnstagedFiles = useMemo(
     () => (status ? status.unstaged.filter((f) => f.status !== "conflicted") : []),
     [status],
@@ -629,7 +634,7 @@ export const SourceControlPanel = React.memo(function SourceControlPanel(props: 
       </div>}
       {conflictedFiles.length > 0 && (
         <div className="px-3 py-1.5 text-[11px] text-vsc-fg-muted">
-          {conflictedFiles.length} 个冲突文件{status.details_loaded !== false && `，${conflictedFiles.reduce((total, file) => total + file.conflict_count, 0)} 个冲突`}
+          {conflictSummaryLabel(conflictedFiles.length, conflictBlockCount, status.details_loaded !== false)}
         </div>
       )}
 
