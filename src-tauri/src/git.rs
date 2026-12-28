@@ -16,7 +16,7 @@ use git2::{Delta, Diff, DiffFormat, DiffOptions, IndexAddOption, Repository, Sta
 
 use crate::error::{AppError, AppResult};
 use crate::model::{
-    ChangedFile, CommitResult, ConflictBlock, ConflictMergeApply, ConflictMergeData,
+    ChangedFile, CommitResult, ConflictBlock, ConflictKind, ConflictMergeApply, ConflictMergeData,
     ConflictResolution, FileDiff, FilePair, FileStatus, Hunk, HunkLine, HunkLineKind, RepoStatus,
     StageArea,
 };
@@ -579,25 +579,24 @@ fn delta_to_changed_file(
 
 fn conflict_block_count(repo: &Repository, path: &str) -> u32 {
     let Some(workdir) = repo.workdir() else {
-        return 1;
+        return 0;
     };
     let file = workdir.join(path);
     if file
         .metadata()
         .is_ok_and(|meta| meta.len() > crate::model::MAX_PREVIEW_BYTES as u64)
     {
-        return 1;
+        return 0;
     }
     let Ok(bytes) = std::fs::read(file) else {
-        return 1;
+        return 0;
     };
     let Ok(content) = std::str::from_utf8(&bytes) else {
-        return 1;
+        return 0;
     };
-    match parse_conflict_blocks(content) {
-        Ok(blocks) => blocks.len().max(1) as u32,
-        Err(_) => 1,
-    }
+    parse_conflict_blocks(content)
+        .map(|blocks| blocks.len() as u32)
+        .unwrap_or(0)
 }
 
 /// 为未跟踪文件补上新增行数统计。
@@ -1314,11 +1313,15 @@ pub fn read_conflict_merge_data(repo: &Repository, path: &str) -> AppResult<Conf
     let base_entry = index.get_path(relative, 1);
     let ours_entry = index.get_path(relative, 2);
     let theirs_entry = index.get_path(relative, 3);
-    if base_entry.is_none() && ours_entry.is_none() && theirs_entry.is_none() {
+    let Some(conflict_kind) = ConflictKind::from_stages(
+        base_entry.is_some(),
+        ours_entry.is_some(),
+        theirs_entry.is_some(),
+    ) else {
         return Err(AppError::State(
             "file has no unresolved merge stages".into(),
         ));
-    }
+    };
 
     if [&base_entry, &ours_entry, &theirs_entry]
         .iter()
@@ -1433,6 +1436,7 @@ pub fn read_conflict_merge_data(repo: &Repository, path: &str) -> AppResult<Conf
 
     Ok(ConflictMergeData {
         path: normalized,
+        conflict_kind,
         base_content,
         ours_content,
         theirs_content,

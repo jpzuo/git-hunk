@@ -60,7 +60,12 @@ pub struct ChangedFile {
     pub deletions: u32,
     /// 是否为二进制文件。
     pub binary: bool,
-    /// Number of unresolved conflict blocks for conflicted files; otherwise zero.
+    /// Number of parseable text conflict blocks in the working file.
+    ///
+    /// This is a block count, not an "is the conflict resolved" flag: a
+    /// conflicted file has no `<<<<<<<` markers at all for modify/delete,
+    /// path-level rename, binary or missing-worktree conflicts, in which case
+    /// this stays zero. Unresolved state comes from the index stages.
     #[serde(default)]
     pub conflict_count: u32,
 }
@@ -330,6 +335,10 @@ pub struct ConflictBlock {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ConflictMergeData {
     pub path: String,
+    /// How the index stages describe this unmerged path. Unlike
+    /// `conflict_blocks`, this is also available when Git wrote no conflict
+    /// markers into the worktree.
+    pub conflict_kind: ConflictKind,
     pub base_content: Option<String>,
     pub ours_content: Option<String>,
     pub theirs_content: Option<String>,
@@ -347,6 +356,39 @@ pub struct ConflictMergeData {
     pub version_token: String,
     pub worktree_token: String,
     pub binary: bool,
+}
+
+/// How the index stages describe an unmerged path.
+///
+/// Mirrors Git's short conflict status codes without depending on the
+/// worktree text: a conflicted file can legitimately have no conflict
+/// markers (modify/delete, path-level rename conflicts, binary files, ...).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ConflictKind {
+    BothModified,
+    BothAdded,
+    DeletedByUs,
+    DeletedByThem,
+    AddedByUs,
+    AddedByThem,
+    BothDeleted,
+}
+
+impl ConflictKind {
+    /// Map the presence of index stage 1/2/3 entries to the conflict kind.
+    pub fn from_stages(base: bool, ours: bool, theirs: bool) -> Option<Self> {
+        Some(match (base, ours, theirs) {
+            (true, true, true) => Self::BothModified,
+            (false, true, true) => Self::BothAdded,
+            (true, false, true) => Self::DeletedByUs,
+            (true, true, false) => Self::DeletedByThem,
+            (false, true, false) => Self::AddedByUs,
+            (false, false, true) => Self::AddedByThem,
+            (true, false, false) => Self::BothDeleted,
+            (false, false, false) => return None,
+        })
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

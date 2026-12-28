@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
-  CheckCircle2,
   CircleAlert,
   GitMerge,
   MoreHorizontal,
@@ -10,6 +9,7 @@ import {
 import { CodeWrapButton, useCodeWrap } from "../hooks/useCodeWrap";
 import type { ConflictMergeApply, ConflictMergeData } from "../historyTypes";
 import { confirmGitAction } from "../commands/confirmation";
+import { conflictKindLabel } from "../utils/conflictKind";
 import {
   parseConflictDocument,
   summarizeConflictDocument,
@@ -41,7 +41,8 @@ interface Props {
   loading: boolean;
   error: string | null;
   operation?: string | null;
-  onApply: (input: ConflictMergeApply) => Promise<void>;
+  /** `stillConflicted` is true when Git still lists the path as unmerged after applying. */
+  onApply: (input: ConflictMergeApply) => Promise<{ stillConflicted: boolean }>;
   onReload: () => Promise<void>;
   onContinue?: () => Promise<void>;
   onClose: () => void;
@@ -58,6 +59,8 @@ interface InitialState {
   exists: boolean;
   summary: ConflictSummary;
   olderDraft: MergeDraft | null;
+  /** Whether the disk text the editor opened with contained conflict markers. */
+  hadMarkers: boolean;
 }
 
 const normalizeText = (text: string) => text.replace(/\r\n/g, "\n");
@@ -181,11 +184,13 @@ function MergeFile({
     const text = draft?.content ?? normalizeText(file.initial_result ?? "");
     const exists = draft?.exists ?? (file.initial_result !== null || file.worktree_exists);
     const document = parseConflictDocument(text);
+    const diskDocument = parseConflictDocument(normalizeText(file.initial_result ?? ""));
     return {
       text,
       exists,
       summary: summarizeConflictDocument(document, document.blocks.length ? 0 : -1),
       olderDraft: draft ? null : previousMergeDraft(workspace, file),
+      hadMarkers: diskDocument.hasMarkers,
     };
   });
   const [summary, setSummary] = useState<ConflictSummary>(initial.summary);
@@ -366,7 +371,7 @@ function MergeFile({
           ? file.ours_bytes_base64
           : file.theirs_bytes_base64
         : null;
-      await onApply({
+      const outcome = await onApply({
         path: file.path,
         version_token: file.version_token,
         worktree_token: file.worktree_token,
@@ -383,7 +388,7 @@ function MergeFile({
       setCompare(null);
       const next = files.find((item) => item.path !== file.path);
       if (closeAfter) onClose();
-      else if (next) onSelectFile?.(next.path);
+      else if (!outcome.stillConflicted && next) onSelectFile?.(next.path);
     } catch (cause) {
       setError(String(cause));
     } finally {
@@ -553,6 +558,19 @@ function MergeFile({
           </div>
         )}
 
+        {!file.binary && summary.count === 0 && !summary.hasMarkers && !summary.incomplete && (
+          <div
+            role="status"
+            data-conflict-kind-banner
+            className="flex shrink-0 items-center gap-2 border-b border-vsc-warning-border/40 bg-vsc-warning-soft px-3 py-1.5 text-[11px] text-vsc-fg"
+          >
+            <CircleAlert size={13} aria-hidden="true" className="shrink-0 text-vsc-warning" />
+            <span>
+              此文件在 Git 索引中仍是未解决冲突（{conflictKindLabel(file.conflict_kind)}）；暂存后才会退出冲突状态。
+            </span>
+          </div>
+        )}
+
         {file.binary ? (
           <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-6">
             <div className="w-full max-w-lg rounded-2xl border border-vsc-fg-bright/[0.08] bg-vsc-sidebar p-6 text-center">
@@ -617,17 +635,22 @@ function MergeFile({
             ) : summary.count > 0 ? (
               <span className="flex shrink-0 items-center gap-1.5 text-vsc-git-conflict">
                 <GitMerge size={13} aria-hidden="true" />
-                <span>{summary.count} 个冲突未解决</span>
+                <span>{summary.count} 个文本冲突块未解决</span>
               </span>
             ) : summary.hasMarkers || summary.incomplete ? (
               <span className="flex shrink-0 items-center gap-1.5 text-vsc-danger-fg">
                 <CircleAlert size={13} aria-hidden="true" />
                 <span>仍有冲突标记</span>
               </span>
+            ) : initial.hadMarkers ? (
+              <span className="flex shrink-0 items-center gap-1.5 text-vsc-warning-fg">
+                <CircleAlert size={13} aria-hidden="true" />
+                <span>冲突标记已清除，尚未应用</span>
+              </span>
             ) : (
-              <span className="flex shrink-0 items-center gap-1.5 text-vsc-accent-fg">
-                <CheckCircle2 size={13} aria-hidden="true" />
-                <span>所有冲突已解决</span>
+              <span className="flex shrink-0 items-center gap-1.5 text-vsc-warning-fg">
+                <CircleAlert size={13} aria-hidden="true" />
+                <span>未解决：没有文本冲突块</span>
               </span>
             )}
             {!file.binary && !exists && (

@@ -101,8 +101,35 @@ fn read_status_lists_each_merge_conflict_once() {
         .collect();
 
     assert_eq!(conflicts.len(), 5, "冲突文件各应出现一次");
-    assert_eq!(conflicts.iter().map(|file| file.conflict_count).sum::<u32>(), 5);
-    assert!(conflicts.iter().all(|file| file.conflict_count >= 1));
+    assert_eq!(
+        conflicts
+            .iter()
+            .map(|file| file.conflict_count)
+            .sum::<u32>(),
+        3,
+        "文本冲突块数只统计文本冲突：modify/delete 与二进制冲突为 0"
+    );
+    for path in ["conflict-a.txt", "conflict-b.txt", "conflict-c.txt"] {
+        assert_eq!(
+            conflicts
+                .iter()
+                .find(|file| file.path == path)
+                .unwrap()
+                .conflict_count,
+            1
+        );
+    }
+    for path in ["delete-conflict.txt", "binary-conflict.bin"] {
+        assert_eq!(
+            conflicts
+                .iter()
+                .find(|file| file.path == path)
+                .unwrap()
+                .conflict_count,
+            0,
+            "{path} 没有文本冲突标记，不能用 1 冒充冲突块数"
+        );
+    }
     for path in ["conflict-a.txt", "conflict-b.txt", "conflict-c.txt"] {
         assert_eq!(
             status
@@ -163,6 +190,10 @@ fn read_status_lists_each_merge_conflict_once() {
         .is_some_and(|text| text.contains("<<<<<<<")));
     assert_eq!(merge_data.conflict_blocks.len(), 1);
     assert_eq!(merge_data.conflict_blocks[0].current_content, "main a\n");
+    assert_eq!(
+        merge_data.conflict_kind,
+        crate::model::ConflictKind::BothModified
+    );
     let unresolved_apply = crate::model::ConflictMergeApply {
         path: "conflict-a.txt".into(),
         version_token: merge_data.version_token.clone(),
@@ -319,6 +350,10 @@ fn read_status_lists_each_merge_conflict_once() {
 
     let binary_merge = git::read_conflict_merge_data(&repo, "binary-conflict.bin").unwrap();
     assert!(binary_merge.binary);
+    assert_eq!(
+        binary_merge.conflict_kind,
+        crate::model::ConflictKind::BothModified
+    );
     assert!(binary_merge.ours_content.is_none());
     assert!(binary_merge.theirs_content.is_none());
     assert!(binary_merge.theirs_bytes_base64.is_some());
@@ -344,6 +379,19 @@ fn read_status_lists_each_merge_conflict_once() {
     assert!(delete_merge.ours_exists);
     assert!(!delete_merge.theirs_exists);
     assert!(delete_merge.initial_result.is_some());
+    assert_eq!(
+        delete_merge.conflict_kind,
+        crate::model::ConflictKind::DeletedByThem
+    );
+    assert!(
+        delete_merge.conflict_blocks.is_empty(),
+        "传入删除的冲突按 Git 规则不会在文件里写冲突标记"
+    );
+    assert!(!delete_merge
+        .initial_result
+        .as_deref()
+        .unwrap_or_default()
+        .contains("<<<<<<<"));
     git::apply_conflict_merge_result(
         &repo,
         crate::model::ConflictMergeApply {
@@ -368,6 +416,132 @@ fn read_status_lists_each_merge_conflict_once() {
             .all(|file| file.status != crate::model::FileStatus::Conflicted),
         "文本、二进制及删除冲突手动暂存后都应解除"
     );
+}
+
+#[test]
+fn conflict_kind_from_index_stages_covers_all_git_conflict_codes() {
+    use crate::model::ConflictKind::*;
+
+    let cases = [
+        ((true, true, true), BothModified),
+        ((false, true, true), BothAdded),
+        ((true, false, true), DeletedByUs),
+        ((true, true, false), DeletedByThem),
+        ((false, true, false), AddedByUs),
+        ((false, false, true), AddedByThem),
+        ((true, false, false), BothDeleted),
+    ];
+    for ((base, ours, theirs), expected) in cases {
+        assert_eq!(
+            crate::model::ConflictKind::from_stages(base, ours, theirs),
+            Some(expected),
+            "stage1={base} stage2={ours} stage3={theirs}"
+        );
+    }
+    assert_eq!(
+        crate::model::ConflictKind::from_stages(false, false, false),
+        None
+    );
+}
+
+#[test]
+fn deleted_by_us_conflict_has_no_markers_and_keeps_incoming_content() {
+    let tmp = tempdir();
+    let repo = init_repo(&tmp);
+    write_file(&repo, "removed.txt", "base\n");
+    commit_all(&repo, "base");
+
+    let main_ref = repo.head().unwrap().name().unwrap().to_owned();
+    let base = repo.head().unwrap().peel_to_commit().unwrap();
+    repo.branch("side", &base, false).unwrap();
+
+    repo.set_head("refs/heads/side").unwrap();
+    repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+        .unwrap();
+    write_file(&repo, "removed.txt", "incoming\n");
+    commit_all(&repo, "side modifies the file");
+
+    repo.set_head(&main_ref).unwrap();
+    repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+        .unwrap();
+    std::fs::remove_file(repo.workdir().unwrap().join("removed.txt")).unwrap();
+    commit_all(&repo, "main deletes the file");
+
+    let side = repo
+        .find_annotated_commit(repo.refname_to_id("refs/heads/side").unwrap())
+        .unwrap();
+    repo.merge(&[&side], None, None).unwrap();
+
+    let status = git::read_status(&repo).unwrap();
+    let conflict = status
+        .unstaged
+        .iter()
+        .find(|file| file.path == "removed.txt")
+        .expect("deleted-by-us conflict should be listed");
+    assert_eq!(conflict.status, crate::model::FileStatus::Conflicted);
+    assert_eq!(conflict.conflict_count, 0);
+
+    let data = git::read_conflict_merge_data(&repo, "removed.txt").unwrap();
+    assert_eq!(data.conflict_kind, crate::model::ConflictKind::DeletedByUs);
+    assert!(!data.ours_exists);
+    assert!(data.theirs_exists);
+    assert!(data.conflict_blocks.is_empty());
+    assert_eq!(data.initial_result.as_deref(), Some("incoming\n"));
+    assert!(repo.workdir().unwrap().join("removed.txt").exists());
+}
+
+#[test]
+fn conflict_count_is_the_actual_number_of_text_blocks() {
+    let tmp = tempdir();
+    let repo = init_repo(&tmp);
+    write_file(&repo, "blocks.txt", "base\n");
+    commit_all(&repo, "base");
+
+    let main_ref = repo.head().unwrap().name().unwrap().to_owned();
+    let base = repo.head().unwrap().peel_to_commit().unwrap();
+    repo.branch("side", &base, false).unwrap();
+
+    repo.set_head("refs/heads/side").unwrap();
+    repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+        .unwrap();
+    write_file(&repo, "blocks.txt", "incoming\n");
+    commit_all(&repo, "side changes");
+
+    repo.set_head(&main_ref).unwrap();
+    repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+        .unwrap();
+    write_file(&repo, "blocks.txt", "local\n");
+    commit_all(&repo, "local changes");
+
+    let side = repo
+        .find_annotated_commit(repo.refname_to_id("refs/heads/side").unwrap())
+        .unwrap();
+    repo.merge(&[&side], None, None).unwrap();
+
+    let conflict_count = || {
+        git::read_status(&repo)
+            .unwrap()
+            .unstaged
+            .into_iter()
+            .find(|file| file.path == "blocks.txt")
+            .expect("conflict path")
+            .conflict_count
+    };
+    assert_eq!(conflict_count(), 1);
+
+    write_file(
+        &repo,
+        "blocks.txt",
+        "<<<<<<< HEAD\na\n=======\nb\n>>>>>>> side\nmiddle\n<<<<<<< HEAD\nc\n=======\nd\n>>>>>>> side\n",
+    );
+    assert_eq!(conflict_count(), 2);
+
+    write_file(
+        &repo,
+        "blocks.txt",
+        "<<<<<<< HEAD\na\n=======\nb\n>>>>>>> side\n<<<<<<< HEAD\nc\n=======\nd\n",
+    );
+    assert_eq!(conflict_count(), 0, "不完整标记不能被算作冲突块");
 }
 
 #[test]

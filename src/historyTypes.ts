@@ -116,8 +116,19 @@ export interface ConflictBlock {
   base_content: string | null;
 }
 
+/** Git index stages describing an unmerged path (see `git status --short`). */
+export type ConflictKind =
+  | "both_modified"
+  | "both_added"
+  | "deleted_by_us"
+  | "deleted_by_them"
+  | "added_by_us"
+  | "added_by_them"
+  | "both_deleted";
+
 export interface ConflictMergeData {
   path: string;
+  conflict_kind: ConflictKind;
   base_content: string | null;
   ours_content: string | null;
   theirs_content: string | null;
