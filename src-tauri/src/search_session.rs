@@ -141,9 +141,9 @@ impl SearchTask {
         self: Arc<Self>,
         root: PathBuf,
         opts: ContentSearchOptions,
-        notify: impl Fn(Progress) + Send,
+        notify: &(impl Fn(Progress) + Send),
         mut writer: ResultWriter,
-    ) {
+    ) -> Progress {
         notify(self.progress());
         let (tx, rx) = mpsc::sync_channel(16);
         let mut failure = None;
@@ -212,7 +212,7 @@ impl SearchTask {
             store.progress.version += 1;
             store.progress.clone()
         };
-        notify(final_progress);
+        final_progress
     }
 }
 
@@ -393,7 +393,12 @@ impl SearchSessions {
             ids: HashMap::new(),
             offset: 0,
         };
-        std::thread::spawn(move || task.run(root, options, notify, writer));
+        std::thread::spawn(move || {
+            // 完成通知要等 worker 释放对任务的最后一个引用后再发；
+            // 否则调用方收到 completed 时临时目录可能仍被本线程持有。
+            let final_progress = task.run(root, options, &notify, writer);
+            notify(final_progress);
+        });
         Ok(id)
     }
     pub fn get(&self, workspace: &str, id: &str) -> AppResult<Arc<SearchTask>> {
