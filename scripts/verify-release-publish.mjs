@@ -2,14 +2,12 @@
 /**
  * 发版脚本 publish 阶段的故障注入测试（本地可跑，无需真实 GitHub）。
  *
- * 背景：旧 `installers()` 对 `.dmg`（macOS）无条件抛错。macOS 产物缺失时，
- * `publish` 会在「校验已通过」之后才崩溃 → Release 永久停在草稿，用户收不到更新。
- * 这类问题在真实 CI 上要等一次完整的 40 分钟打包才会暴露，因此这里用一个
- * 最小 GitHub API 模拟器把 publish 路径完整跑一遍。
+ * CI 只打包 Windows x64 后，发版脚本仍必须完整跑通 `publish` 路径。这里用
+ * 最小 GitHub API 模拟器覆盖 Windows 发布、缺少 Windows 产物与历史清单修复。
  *
  * 覆盖三种场景：
- *   1. macOS 缺失，Windows + Linux 齐全 → 成功，latest.json 只含 win/linux；
- *   2. 全部齐全 → 成功，latest.json 含三个平台；
+ *   1. Windows 产物齐全 → 成功，latest.json 只含 windows-x86_64；
+ *   2. 存在已下线平台的旧产物 → 忽略，不写入更新清单；
  *   3. Windows 缺失 → 明确失败（必须平台不能静默跳过）。
  *
  * 用法：node scripts/verify-release-publish.mjs
@@ -26,7 +24,7 @@ const RELEASE_ID = 4242;
 const UPLOAD_URL = "http://127.0.0.1:{port}/upload/releases/{id}/assets{?name,label}";
 
 /** 构造一个 Release 资产列表。缺哪个平台就不给哪个资产。 */
-function buildAssets({ windows = true, linux = true, mac = true } = {}) {
+function buildAssets({ windows = true, linux = false, mac = false } = {}) {
   const list = [];
   let id = 100;
   const add = (name) => {
@@ -59,14 +57,12 @@ function buildAssets({ windows = true, linux = true, mac = true } = {}) {
 function buildFeed(tag, assets, notes = "旧说明") {
   const url = (name) => `https://github.com/jpzuo/git-hunk/releases/download/${tag}/${encodeURIComponent(name)}`;
   const windows = assets.find((item) => /-setup\.exe$/i.test(item.name));
-  const linux = assets.find((item) => /\.AppImage$/i.test(item.name));
   return {
     version: tag.slice(1),
     notes,
     pub_date: "2026-01-01T00:00:00.000Z",
     platforms: {
       "windows-x86_64": { signature: "signature-content", url: url(windows.name) },
-      "linux-x86_64": { signature: "signature-content", url: url(linux.name) },
     },
   };
 }
@@ -275,8 +271,8 @@ async function scenario(name, assets, expectSuccess, assert, extraEnv = {}) {
 }
 
 await scenario(
-  "macOS 缺失，Windows + Linux 齐全",
-  { mac: false },
+  "Windows 产物齐全",
+  {},
   true,
   ({ uploads }) => {
     if (uploads.length === 0) return bad("未上传 latest.json");
@@ -284,17 +280,17 @@ await scenario(
     if (feed.notes === "notes") ok("latest.json notes 来自 Release 正文");
     else bad(`latest.json notes 未使用 Release 正文：${JSON.stringify(feed.notes).slice(0, 120)}`);
     const keys = Object.keys(feed.platforms).sort();
-    if (keys.join(",") === "linux-x86_64,windows-x86_64") ok("latest.json 只含 windows + linux");
+    if (keys.join(",") === "windows-x86_64") ok("latest.json 只含 windows-x86_64");
     else bad(`latest.json 平台集合错误：${keys.join(",")}`);
     assertStableUrls(feed);
   },
 );
 
-await scenario("三平台齐全", {}, true, ({ uploads }) => {
+await scenario("已下线的 Linux / macOS 旧产物不进入更新清单", { linux: true, mac: true }, true, ({ uploads }) => {
   const feed = JSON.parse(uploads[0]);
   const keys = Object.keys(feed.platforms).sort();
-  if (keys.join(",") === "darwin-aarch64,linux-x86_64,windows-x86_64")
-    ok("latest.json 含三个平台");
+  if (keys.join(",") === "windows-x86_64")
+    ok("latest.json 仍只含 windows-x86_64");
   else bad(`latest.json 平台集合错误：${keys.join(",")}`);
   assertStableUrls(feed);
 });
@@ -333,7 +329,7 @@ await scenario("发布后地址不可达必须报错", {}, false, ({ result }) =
 // 线上 0.2.1–0.2.3 的 latest.json 都写了草稿临时地址，重新发版修不了用户已装的版本。
 console.log("== repair-feed 重写已发布版本的清单 ==");
 {
-  const api = await startFakeApi(buildAssets({ mac: true }), { tag: "v0.2.3", draft: false });
+  const api = await startFakeApi(buildAssets(), { tag: "v0.2.3", draft: false });
   const result = await runScript(["repair-feed", "v0.2.3"], api.url);
   await api.close();
   if (result.code !== 0) {

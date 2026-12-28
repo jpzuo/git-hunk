@@ -68,9 +68,9 @@ git push origin main
 
 需要指定更高的主版本或次版本时，先同步 `package.json` / `src-tauri/Cargo.toml` / `src-tauri/Cargo.lock` / `src-tauri/tauri.conf.json` 的版本再提交。
 
-CI 会自动：`test-frontend` + `test-backend` 并行跑测试 → `guard` 校验配置、签名密钥、发版脚本容错与平台门禁 → `prepare` 选取版本、创建不可变 tag 和草稿 Release → `package` 构建 Windows / Linux（必需）与 macOS（可选）安装包并上传 `.sig`，同时保存 Actions Artifacts → `publish` 检查安装包、统一生成并重新读取对应 tag 的 `latest.json`、核对版本和签名 → 公开 Release。
+CI 会自动：`test-frontend` + `test-backend` 并行跑测试 → `guard` 校验配置、签名密钥、发版脚本容错与平台门禁 → `prepare` 选取版本、创建不可变 tag 和草稿 Release → `package` 构建 Windows x64 安装包并上传 `.sig`，同时保存 Actions Artifacts → `publish` 检查安装包、统一生成并重新读取对应 tag 的 `latest.json`、核对版本和签名 → 公开 Release。macOS 与 Linux 打包已移除。
 
-各平台不再并发修改 `latest.json`；整个发版流程不会被下一次推送中途取消。Windows / Linux 任一必需平台构建失败，新 Release 保持草稿，已有正式版本继续作为更新源；macOS 构建失败或缺失只影响 macOS 的 dmg，不阻断其余平台发布。重新运行失败的工作流即可补齐；为旧版本补包或发布预发行标签时不会抢占更高正式版本的 latest。
+发版作业不再并发修改 `latest.json`；整个发版流程不会被下一次推送中途取消。Windows x64 是唯一必需平台，构建失败时新 Release 保持草稿，已有正式版本继续作为更新源。重新运行失败的工作流即可补齐；为旧版本补包或发布预发行标签时不会抢占更高正式版本的 latest。
 
 ### 发版说明（更新内容）如何生成
 
@@ -123,31 +123,24 @@ UI 回归（Playwright，`pnpm test:merge-ui`）运行在独立的 `ui-regressio
 
 UI 回归仍会在每次 main 推送与 PR 上运行，失败照样红色告警，只是**不再连坐发版**。
 
-### 平台缺失时的降级
+### 平台与发版门禁
 
-`publish` 把平台分成两类：
+CI 只打包并发布 Windows x64。macOS（此前在 `macos-15-intel` 上交叉编译 Apple Silicon）与 Linux 安装包的打包都已移除，发版只生成 `windows-x86_64` 的更新条目。
 
-- **必须**：`windows-x86_64`（NSIS `setup.exe`）、`linux-x86_64`（AppImage）。缺任一个 → 明确报错，因为那意味着该 OS 的用户永远收不到更新。
-- **可选**：`darwin-aarch64`（dmg）。缺失或签名不全 → **跳过该平台**，其余照常发布。
+- **必须**：`windows-x86_64`（NSIS `setup.exe`）。缺少安装包或签名 → 明确报错，Release 保持草稿。
+- 发版脚本不再声明 `linux-x86_64` / `darwin-aarch64` 平台，也不会把已下线平台的旧产物写入更新清单。
+- `package` 只保留 Windows x64 矩阵项并使用 `windows-latest`；`publish` 使用默认成功门禁，只在 Windows 打包成功后运行。
+- `scripts/verify-updater-config.mjs` 会拦住重新引入 macOS / Linux 打包的改动。
 
-macOS 的「可选」不只写在发布脚本里，工作流本身也按可选平台门禁：
-
-- `package` 的 macOS matrix 项带 `optional: true`，作业级设置 `continue-on-error: ${{ matrix.optional == true }}`，真实构建失败不会阻塞 Windows / Linux 发布；
-- `publish` 的 `if` 用 `!cancelled()` 显式放行可选平台失败/取消，Windows / Linux 是否齐全仍由发布脚本校验（缺了会带明确报错失败）。
-
-**macOS 打包使用 `macos-15-intel`，不要改回 `macos-latest`。** GitHub 的 Apple Silicon hosted runner（`macos-latest`）容量不足时，会把排队超过 15 分钟仍未被领取的作业直接取消（`The job was not acquired by Runner of type hosted even after multiple attempts`）；而且 `continue-on-error` 不覆盖 `cancelled`，整条运行会因此变红、`publish` 被跳过。Intel runner 仍可用 `--target aarch64-apple-darwin` 交叉编译，产出的仍是 Apple Silicon 的 dmg。`scripts/verify-updater-config.mjs` 会拦住把 runner 改回 `macos-latest` 的回归。
-
-另外，`tauri-action` 默认把 `TAURI_BUNDLER_DMG_IGNORE_CI` 设成 `true`，会在 CI 中强制 `bundle_dmg.sh` 驱动 Finder AppleScript 排版 DMG 窗口；macOS 15 Intel runner 上 Finder 自动化权限/AppleEvent 响应不稳定，构建可能走到最后一步却因 `bundle_dmg.sh` 失败。工作流显式设置 `TAURI_BUNDLER_DMG_IGNORE_CI: "false"`，让 bundler 在 CI 中加 `--skip-jenkins` 跳过 Finder 排版（Applications 链接仍会创建），生成默认图标布局的 dmg。macOS 本期只做手动安装包、不参与自动更新，不需要 Apple 签名/公证；只用已有的 Tauri 更新签名密钥服务 Windows / Linux 的自动更新。
-
-旧实现里 `installers()` 对 `.dmg` 无条件抛错，导致 macOS 产物缺失时 `publish` 在「已通过校验」之后才崩溃，Release 永久停在草稿。现在这一行为由 `scripts/verify-release-publish.mjs` 的故障注入测试守护（本地即可运行，无需网络与凭据）：
+发版脚本的完整性由 `scripts/verify-release-publish.mjs` 的故障注入测试守护（本地即可运行，无需网络与凭据）：
 
 ```bash
 pnpm verify:release
 ```
 
 它用一个最小 GitHub API 模拟器完整跑一遍 `publish`，断言：
-1. macOS 缺失 → 成功，`latest.json` 只含 windows + linux；
-2. 三平台齐全 → 成功，`latest.json` 含三个平台；
+1. Windows 产物齐全 → 成功，`latest.json` 只含 `windows-x86_64`；
+2. 已下线的 Linux / macOS 旧产物 → 忽略，不进入更新清单；
 3. Windows 缺失 → 明确失败并指出缺少哪个平台；
 4. 清单里的下载地址一律是**正式标签**下的稳定地址（不得出现 `untagged-…`）；
 5. 草稿阶段**不做**可达性探测，转正式后探测通过；
@@ -213,13 +206,13 @@ git tag v0.3.0 && git push origin v0.3.0
 
 ## 平台支持现状
 
+CI 发版只提供 Windows x64 安装包与自动更新；macOS 与 Linux 不再由 CI 打包发布。
+
 | 平台 | 更新包 | 说明 |
 |---|---|---|
 | Windows | NSIS `setup.exe`（`.sig` 同目录） | `installMode` 默认 `passive`（带进度、无需交互）。安装时应用会被强制结束并重启 |
-| Linux | AppImage | **仅 AppImage 可自动更新**；`deb` 用户需手动升级 |
-| macOS | 暂不支持 | 本期通过 `src-tauri/tauri.macos.conf.json` 关闭了 updater 产物（无 Apple 签名/公证，Gatekeeper 会阻止安装）。仍可照常下载 dmg 手动安装 |
 
-> `latest.json` 中的平台键为 `OS-ARCH`（如 `windows-x86_64`、`linux-x86_64`、`darwin-aarch64`）。macOS 因未产出 `.sig`，不会出现在该文件中，macOS 端检查时视为「无更新」。
+> `latest.json` 只需且只包含 `windows-x86_64` 平台键。
 
 ## 代码结构
 

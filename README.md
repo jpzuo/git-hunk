@@ -5,7 +5,7 @@
 
 [![Build & Package](https://github.com/jpzuo/git-hunk/actions/workflows/build.yml/badge.svg)](https://github.com/jpzuo/git-hunk/actions/workflows/build.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
-![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
+![Platforms](https://img.shields.io/badge/platform-Windows-lightgrey)
 
 **隙光 · Hunklight**（原 `git-hunk`）是一款面向“日常 Git 操作即主界面”的桌面工具：变更、暂存、提交、分支、远程、Stash、标签、历史与文件浏览都在同一个窗口里完成，不必再切换到终端敲命令。“隙”取意于 **Hunk**——所有变更都以 Hunk 为单位可视化、暂存、撤销与对比；“光”则代表让每一处改动被看清。
 
@@ -138,7 +138,7 @@ pnpm test:merge-ui
 
 隙光 · Hunklight 内置自动更新：启动后静默检查新版本，发现后可在标题栏提示条或状态栏版本号处下载安装；命令面板亦可手动触发「检查更新」。
 
-- **仅推 `main` 自动发版**：CI 自动选取版本（已有版本自动递增补丁号）、创建 tag，Windows / Linux 更新必需的安装包和签名齐全后公开 Release（macOS dmg 为可选产物，缺失不阻塞；macOS 打包在 `macos-15-intel` 上交叉编译，避开 Apple Silicon runner 排队取消）；重复运行复用同一源提交的版本。功能分支不触发、不打包。也可手动推送版本匹配的 `v*` 标签。更新源为 GitHub `releases/latest/download/latest.json`。
+- **仅推 `main` 自动发版**：CI 自动选取版本（已有版本自动递增补丁号）、创建 tag，Windows x64 安装包和签名齐全后公开 Release；重复运行复用同一源提交的版本。CI 不再构建 macOS 与 Linux 安装包。功能分支不触发、不打包。也可手动推送版本匹配的 `v*` 标签。更新源为 GitHub `releases/latest/download/latest.json`。
 - **更新说明自动生成**：每个版本按上一个标签到本次源提交的 Git 历史生成更新说明，写入 GitHub Release 正文和 `latest.json` 的 `notes`，应用内更新提示即显示这份内容；历史汇总见 [CHANGELOG.md](./CHANGELOG.md)。提交请使用 `feat:` / `fix:` / `perf:` 等前缀，说明生成规则与历史版本修正见 [docs/UPDATER.md](./docs/UPDATER.md)。
 - 首次发版前需生成签名密钥并配置 `TAURI_SIGNING_PRIVATE_KEY` 等 Secrets，详见 **[docs/UPDATER.md](./docs/UPDATER.md)**。
 - 本地校验版本与更新器配置：`node scripts/verify-updater-config.mjs vX.Y.Z`。
@@ -196,7 +196,7 @@ git-hunk/
 ├─ docs/                    # 规划与阶段报告
 ├─ scripts/                 # 验证 / 冒烟脚本
 ├─ THIRD-PARTY-NOTICES.md   # 素材来源、依赖许可与历史署名
-└─ .github/workflows/       # CI：测试 + 三平台打包 + Release
+└─ .github/workflows/       # CI：测试 + Windows 打包 + Release
 ```
 
 ---
@@ -211,8 +211,8 @@ git-hunk/
 - **内联冲突解决工作区已实现**：在一个真实编辑器中解决冲突，保留并着色 Git 标记，提供 VS Code 风格的内联动作；支持原生编辑/撤销、与正常预览一致的语法高亮、按需对照原始版本、草稿恢复及二进制整文件选择；完成后可自动暂存并继续 Git 操作。
 - **内嵌终端**：目前通过系统默认终端打开目录，内置 PTY 终端（xterm.js）在规划中。
 - **大仓库性能**：历史使用可续读游标和有界缓存；搜索与大文件预览有保护上限，十万级提交仓库的跨平台耗时仍需实测。
-- **跨平台**：Windows 优先；macOS / Linux 已接入 CI 构建，但未做完整功能验收。
-- **发版可靠性**：UI 回归（Playwright）独立在 `ui-regression.yml` 运行，不阻断发版；`publish` 对 macOS 产物缺失做降级，仅强制 Windows + Linux。详见 [docs/UPDATER.md](./docs/UPDATER.md)。
+- **跨平台**：Windows 优先并提供 CI 安装包；macOS / Linux 不再由 CI 打包，也未做完整功能验收。
+- **发版可靠性**：UI 回归（Playwright）独立在 `ui-regression.yml` 运行，不阻断发版；`publish` 只要求 Windows x64 安装包。详见 [docs/UPDATER.md](./docs/UPDATER.md)。
 
 > 历史阶段报告：[M0](./docs/M0-REPORT.md) · [P1 提交图](./docs/P1-GRAPH-REPORT.md) · [P2 审查页](./docs/P2-REVIEW-PAGE-REPORT.md)
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// CI only: prepare an immutable versioned tag, then publish after every platform succeeds.
+// CI only: prepare an immutable versioned tag, then publish after the Windows build succeeds.
 import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { generateNotesForTag } from "./release-notes.mjs";
@@ -18,14 +18,10 @@ const compare = (left, right) => {
   return a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
 };
 
-// 自动更新**必须**有的平台。缺任意一个都意味着 latest.json 会漏掉一整个 OS。
+// CI 只打包 Windows x64；它是更新清单中唯一的平台。
 const REQUIRED_PLATFORMS = [
   ["windows-x86_64", /-setup\.exe$/i, "Windows NSIS"],
-  ["linux-x86_64", /\.AppImage$/i, "Linux AppImage"],
 ];
-// 可选平台：产物在就带上，不在就跳过（本期 macOS 未做公证，允许打包失败/缺席，
-// 不应因为 macOS 缺失就让 Windows+Linux 用户也收不到更新）。
-const OPTIONAL_PLATFORMS = [["darwin-aarch64", /\.dmg$/i, "macOS dmg"]];
 
 async function request(path, { method = "GET", body, binary = false } = {}) {
   const response = await fetch(`${apiRoot}/repos/${repository}${path}`, {
@@ -291,7 +287,7 @@ async function prepare() {
   output("should_publish", "true");
   output("release_id", release.id);
   output("release_draft", release.draft);
-  summary(`准备构建 ${tag}：${release.html_url}。全部平台完成后发布。`);
+  summary(`准备构建 ${tag}：${release.html_url}。Windows 安装包完成后发布。`);
 }
 
 async function publish() {
@@ -308,15 +304,6 @@ async function publish() {
   for (const [platform, pattern, label] of REQUIRED_PLATFORMS) {
     platforms[platform] = await platformEntry(items, platform, pattern, label, releaseTag, webRoot);
   }
-  // 可选平台：产物或签名缺失时跳过，不影响其余平台发布。
-  for (const [platform, pattern, label] of OPTIONAL_PLATFORMS) {
-    try {
-      platforms[platform] = await platformEntry(items, platform, pattern, label, releaseTag, webRoot);
-    } catch (error) {
-      console.log(`跳过可选平台 ${platform}：${error.message}`);
-    }
-  }
-
   // 注意：此刻 Release 还是**草稿**，而正式标签地址
   // (`releases/download/<tag>/<name>`) 只有在转正式之后才存在 ——
   // 在草稿状态下探测必然 404。所以这里不能做网络探测，只在发布后校验。
@@ -389,14 +376,6 @@ async function repairFeed(tag) {
   for (const [platform, pattern, label] of REQUIRED_PLATFORMS) {
     platforms[platform] = await platformEntry(items, platform, pattern, label, tag, webRoot);
   }
-  for (const [platform, pattern, label] of OPTIONAL_PLATFORMS) {
-    try {
-      platforms[platform] = await platformEntry(items, platform, pattern, label, tag, webRoot);
-    } catch (error) {
-      console.log(`跳过可选平台 ${platform}：${error.message}`);
-    }
-  }
-
   if (process.env.SKIP_UPDATE_URL_PROBE !== "1") {
     for (const [platform, entry] of Object.entries(platforms)) {
       const status = await assertReachable(entry.url, platform);

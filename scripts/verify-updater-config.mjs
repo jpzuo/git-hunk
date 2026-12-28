@@ -7,7 +7,7 @@
  * 4) macOS 覆盖配置关闭了 updater 产物（macOS 本期暂缓自动更新）；
  * 5) CI 工作流注入了签名密钥并在 v* 标签触发；
  * 6) 安装名已启用新品牌，且旧版升级所需的标识（identifier / UpgradeCode / 清理钩子）完整。
- * 7) macOS 在 macos-15-intel 上交叉编译并作为可选平台门禁（避免 arm64 runner 排队取消拖垮发版）。
+ * 7) CI 仅打包 Windows x64；macOS（含 Intel runner 上的交叉编译）与 Linux 打包已移除。
  *
  * 用法：node scripts/verify-updater-config.mjs [vX.Y.Z]
  * 退出码 0 表示通过，1 表示失败。
@@ -256,14 +256,12 @@ function checkUiRegressionIsolation() {
 }
 
 /**
- * 发版脚本必须能容忍「可选平台缺失」。
+ * 发版脚本只应要求 Windows x64 平台。
  *
- * 旧实现在 installers() 里对 .dmg 无条件抛错：macOS 产物缺失时，publish 会在
- * 已通过校验之后才崩溃，Release 永久停在草稿。这里把「必须平台」与「可选平台」
- * 的边界钉死在脚本里。
+ * CI 已移除 macOS 与 Linux 打包，发布脚本不应再强制或可选声明这些平台。
  */
 function checkReleasePlatformTolerance() {
-  console.log("== 发版平台容错 ==");
+  console.log("== 发版平台门禁 ==");
   let script = "";
   try {
     script = read("scripts/github-release.mjs");
@@ -272,13 +270,13 @@ function checkReleasePlatformTolerance() {
     return;
   }
 
-  if (/REQUIRED_PLATFORMS/.test(script) && /windows-x86_64/.test(script) && /linux-x86_64/.test(script))
-    ok("必须平台为 windows-x86_64 + linux-x86_64");
-  else bad("github-release.mjs 未声明必须平台（windows-x86_64 / linux-x86_64）");
+  if (/REQUIRED_PLATFORMS/.test(script) && /windows-x86_64/.test(script))
+    ok("必须平台仅为 windows-x86_64");
+  else bad("github-release.mjs 未声明唯一的必须平台 windows-x86_64");
 
-  if (/OPTIONAL_PLATFORMS/.test(script) && /darwin-aarch64/.test(script))
-    ok("macOS 已降级为可选平台（缺失不阻断发布）");
-  else bad("github-release.mjs 未把 macOS 标为可选平台（缺 dmg 会阻断发布）");
+  if (/OPTIONAL_PLATFORMS|linux-x86_64|darwin-aarch64/.test(script))
+    bad("github-release.mjs 仍声明已移除的 Linux / macOS 平台");
+  else ok("github-release.mjs 不再声明 Linux / macOS 平台");
 
   // 旧 bug：只删除第一个 latest.json，残留多个同名资产
   if (/filter\(\(item\)\s*=>\s*item\.name === "latest\.json"\)/.test(script))
@@ -290,37 +288,43 @@ function checkReleasePlatformTolerance() {
 }
 
 /**
- * macOS 打包不能再用 macos-latest（Apple Silicon hosted runner）。
+ * 发版工作流只应打包 Windows x64。
  *
- * GitHub 的 macOS arm64 runner 容量不足时，会把排队超过 15 分钟仍未被领取的作业直接
- * 取消（The job was not acquired by Runner of type hosted...）。而且 continue-on-error
- * 不覆盖 cancelled：即使标了可选，作业被取消仍会让整条运行失败、publish 被跳过。
- * 所以 macOS 改到 macos-15-intel 上交叉编译 aarch64-apple-darwin，并在 matrix 标记
- * optional；publish 用 !cancelled() 放行可选平台失败，必需平台交给发布脚本校验。
+ * 此前 macOS（在 macos-15-intel 上交叉编译 Apple Silicon）与 Linux 都参与打包，
+ * 现已移除；如果以后恢复，需要同步恢复发版脚本的平台门禁与故障注入用例。
  */
-function checkReleaseRunnerResilience() {
-  console.log("== 发版 runner 与可选平台 ==");
-  const yml = read(".github/workflows/build.yml");
+function checkWindowsOnlyPackaging() {
+  console.log("== 仅 Windows 打包 ==");
+  const yml = read(".github/workflows/build.yml").replace(/\r\n/g, "\n");
+  const jobs = yml.split(/^jobs:\s*$/m)[1] || "";
+  const start = jobs.indexOf("\n  package:\n");
+  const publishAt = start >= 0 ? jobs.indexOf("\n  publish:\n", start) : -1;
+  const pkg = start >= 0 ? jobs.slice(start, publishAt > start ? publishAt : undefined) : "";
+  if (!pkg) {
+    bad("未找到 package 作业");
+    return;
+  }
 
-  if (/^\s+os:\s*["']?macos-latest["']?\s*$/m.test(yml))
-    bad("package 仍使用 macos-latest（arm64 runner 容量不足时作业会被取消并阻断发版），应改用 macos-15-intel 交叉编译");
-  else if (/^\s+os:\s*["']?macos-\d+-intel["']?\s*$/m.test(yml) && /tauri_args:\s*--target aarch64-apple-darwin/.test(yml))
-    ok("macOS arm64 在 Intel runner（当前 macos-15-intel）上交叉编译，避开 macos-latest arm64 runner 排队取消");
-  else bad("macOS 打包需在 Intel macOS runner（当前 macos-15-intel）上以 --target aarch64-apple-darwin 交叉编译");
+  const labels = [...pkg.matchAll(/^\s+- label:\s*(.+?)\s*$/gm)].map((match) => match[1]);
+  if (labels.length === 1 && labels[0] === "Windows x64") ok("package 仅保留 Windows x64 打包项");
+  else bad(`package 打包项应只有 Windows x64，实际为：${labels.join("、") || "未找到"}`);
 
-  if (/^\s+optional:\s*true\s*$/m.test(yml) && /continue-on-error:\s*\$\{\{\s*matrix\.optional\s*==\s*true\s*\}\}/.test(yml))
-    ok("macOS matrix 项标记 optional，package 使用作业级 continue-on-error");
-  else bad("macOS 为可选平台：matrix 需 optional: true，package 需 continue-on-error: ${{ matrix.optional == true }}");
+  if (/^\s+os:\s*windows-latest\s*$/m.test(pkg)) ok("Windows 打包使用 windows-latest");
+  else bad("package 需使用 windows-latest runner");
 
-  if (/if:\s*\$\{\{\s*!cancelled\(\)/.test(yml) && /needs\.prepare\.result == 'success'/.test(yml) && /needs\.prepare\.outputs\.should_publish == 'true'/.test(yml))
-    ok("publish 不再被可选 macOS 失败/取消连带跳过，必需平台由发布脚本校验");
-  else bad("publish 需用 !cancelled() 显式放行可选 macOS 失败/取消，并校验 prepare 成功与 should_publish");
+  if (/macos-|os:\s*ubuntu|[a-z0-9_]+-apple-darwin|--bundles\s+deb,appimage|TAURI_BUNDLER_DMG_IGNORE_CI/.test(pkg))
+    bad("package 仍包含 macOS / Linux 打包配置");
+  else ok("package 已移除 macOS / Linux 打包配置");
 
-  // tauri-action 默认会强制 DMG 在 CI 中走 Finder AppleScript 排版；macOS 15 Intel runner
-  // 上 Finder 自动化权限/AppleEvent 响应不稳定，会让构建在最后一步以 bundle_dmg.sh 失败。
-  if (/TAURI_BUNDLER_DMG_IGNORE_CI:\s*["']?false["']?/.test(yml))
-    ok("macOS DMG 在 CI 中跳过 Finder AppleScript 排版（避免 bundle_dmg.sh 超时/权限失败）");
-  else bad('package 步骤需设置 TAURI_BUNDLER_DMG_IGNORE_CI: "false"（tauri-action 默认 true 会强制 Finder 排版，macOS Intel CI 易失败）');
+  if (/continue-on-error:|optional:\s*true/.test(pkg))
+    bad("package 仍保留已移除平台的可选容错配置");
+  else ok("package 不再需要可选平台容错");
+
+  const publish = yml.slice(yml.indexOf("\n  publish:\n"));
+  if (/^\s{4}if:\s*needs\.prepare\.outputs\.should_publish == 'true'\s*$/m.test(pkg) &&
+      /^\s{4}if:\s*needs\.prepare\.outputs\.should_publish == 'true'\s*$/m.test(publish))
+    ok("package 与 publish 只在需要发布且 Windows 打包成功后运行");
+  else bad("package / publish 应使用 should_publish 与默认成功门禁，只在 Windows 打包成功后发布");
 }
 
 /**
@@ -380,7 +384,7 @@ checkInstallIdentity();
 checkWorkflow();
 checkUiRegressionIsolation();
 checkReleasePlatformTolerance();
-checkReleaseRunnerResilience();
+checkWindowsOnlyPackaging();
 checkReleaseNotes();
 checkSigningSecret();
 checkEndpointSlug();
