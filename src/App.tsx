@@ -96,11 +96,12 @@ import {
 } from "./components/GlobalSearchPanel";
 import { FilePreviewPage } from "./components/DeferredFilePreview";
 import { DocumentQuestionDialog } from "./components/DocumentQuestionDialog";
-import { dirtyDocuments, documentKey, documentRevision, forgetDocuments, forgetWorkspace, getDocument, refreshDocuments, saveAllDocuments, saveDocument, setDocumentReferences, subscribeDocuments } from "./documents/store";
+import { createUntitledDocument, dirtyDocuments, documentKey, documentRevision, forgetDocuments, forgetWorkspace, getDocument, refreshDocuments, registerUntitledSaveHandler, saveAllDocuments, saveDocument, saveUntitledDocumentAs, setDocumentReferences, subscribeDocuments, untitledDocumentLabel, type DocumentModel } from "./documents/store";
 import { guardDocuments } from "./documents/guards";
 import { useTauriEvent } from "./hooks/useTauriEvent";
 import { invoke } from "@tauri-apps/api/core";
 import { EditorTabBar } from "./components/EditorTabBar";
+import { SaveAsDialog } from "./components/SaveAsDialog";
 import { UpdateBanner } from "./components/UpdateBanner";
 import { useUpdater } from "./updater/useUpdater";
 import { useZoom } from "./zoom/useZoom";
@@ -162,6 +163,12 @@ interface WorkspaceViewCache {
   historyBranchScope?: string;
   historyFilterQuery?: string;
   globalSearchState?: GlobalSearchState;
+}
+
+interface UntitledSaveRequest {
+  doc: DocumentModel;
+  oldPath: string;
+  resolve: (saved: boolean) => void;
 }
 
 const STATUS_LABEL: Record<FileStatus, string> = {
@@ -381,6 +388,12 @@ export default function App() {
     catch (cause) { showToast("error", String(cause)); return false; }
   }, [showToast]);
   const [activeTabId, setActiveTabId] = useState<string | null>(null);
+  // 临时文件另存流程：一次只展示一个位置选择框，Save All 等批量请求按队列依次确认。
+  const [saveAsRequest, setSaveAsRequest] = useState<UntitledSaveRequest | null>(null);
+  const activeSaveAsRef = useRef<UntitledSaveRequest | null>(null);
+  const saveAsQueueRef = useRef<UntitledSaveRequest[]>([]);
+  /** 临时标签另存后 ID 变化；关闭流程在保存守卫返回后据此找到已经迁移的标签。 */
+  const migratedTabIdsRef = useRef(new Map<string, string>());
   const [tabPairs, setTabPairs] = useState<Record<string, FilePair>>({});
   const [tabLoadingMap, setTabLoadingMap] = useState<Record<string, boolean>>({});
   const activeTab = useMemo(
@@ -484,6 +497,14 @@ export default function App() {
   }), []);
 
   const repoPath = activeWorkspacePath;
+  // 退出时可能要为非当前工作区的临时草稿另存；位置选择框需展示/读取该草稿自己的工作区。
+  const saveAsWorkspace = saveAsRequest?.doc.workspace ?? null;
+  const saveAsApi = useMemo(
+    () => saveAsWorkspace
+      ? (repoPath && sameWorkspace(saveAsWorkspace, repoPath) ? api : createApi(saveAsWorkspace))
+      : null,
+    [saveAsWorkspace, repoPath, api],
+  );
   const operationRunning = useSyncExternalStore(
     subscribeGitOperations, () => isGitOperationRunning(repoPath),
   );
@@ -979,24 +1000,27 @@ export default function App() {
 
   const closeTab = useCallback(async (id: string, returnToHistory = false) => {
     if (!await guardClosingTabs([id])) return;
-    if (id === "conflict-workspace" && !await conflictCloseGuard.current()) return;
-    if (id === "conflict-workspace") setConflictWorkspaceOpen(false);
+    // “保存后关闭”期间临时标签可能已迁移为真实文件标签，关闭动作必须作用到新 ID。
+    const resolvedId = migratedTabIdsRef.current.get(id) ?? id;
+    migratedTabIdsRef.current.delete(id);
+    if (resolvedId === "conflict-workspace" && !await conflictCloseGuard.current()) return;
+    if (resolvedId === "conflict-workspace") setConflictWorkspaceOpen(false);
     setTabs((prev) => {
-      const idx = prev.findIndex((t) => t.id === id);
+      const idx = prev.findIndex((t) => t.id === resolvedId);
       if (idx === -1) return prev;
-      const next = prev.filter((t) => t.id !== id);
+      const next = prev.filter((t) => t.id !== resolvedId);
       setActiveTabId((currentActive) => {
         if (returnToHistory) return null;
-        if (currentActive !== id) return currentActive;
+        if (currentActive !== resolvedId) return currentActive;
         const nextActive = next[idx] || next[idx - 1] || null;
         return nextActive ? nextActive.id : null;
       });
       return next;
     });
     setTabPairs((prev) => {
-      if (!(id in prev)) return prev;
+      if (!(resolvedId in prev)) return prev;
       const copy = { ...prev };
-      delete copy[id];
+      delete copy[resolvedId];
       return copy;
     });
   }, [guardClosingTabs]);
@@ -1228,9 +1252,6 @@ export default function App() {
 
   const switchWorkspace = useCallback(async (path: string) => {
     if (status?.workdir && sameWorkspace(path, status.workdir)) return;
-    // The scripts view has no file tab to restore. Keep it active when moving
-    // between workspaces so its per-workspace run list remains visible.
-    const keepScriptsView = nav === "scripts";
     startup.stop();
     const request = ++activationRequest.current;
     statusRequest.current++;
@@ -1241,11 +1262,6 @@ export default function App() {
       const info = await api.activateWorkspace(path);
       if (request === activationRequest.current) {
         adoptWorkspace(info, path);
-        if (keepScriptsView) {
-          setNav("scripts");
-          // 目标工作区缓存的激活文件标签不能在脚本视图里抢占主区，否则控制台会消失。
-          setActiveTabId(null);
-        }
       }
     } catch (error) {
       if (!isCancelledAction(error) && request === activationRequest.current) {
@@ -1253,7 +1269,7 @@ export default function App() {
         handleError(error);
       }
     } finally { if (request === activationRequest.current) setLoading(false); }
-  }, [api, status?.workdir, nav, startup.stop, saveCurrentWorkspaceState, setWorkspaces, adoptWorkspace, replaceWorkspaceLabels, handleError]);
+  }, [api, status?.workdir, startup.stop, saveCurrentWorkspaceState, setWorkspaces, adoptWorkspace, replaceWorkspaceLabels, handleError]);
 
   const closeWorkspace = useCallback(async (path: string) => {
     try { if (!await guardDocuments(dirtyDocuments(path))) return; } catch (cause) { handleError(cause); return; }
@@ -1816,6 +1832,120 @@ export default function App() {
     });
   }, []);
 
+  // ---------------- 临时文件（未命名文档） ----------------
+
+  const pumpUntitledSave = useCallback(() => {
+    if (activeSaveAsRef.current) return;
+    const next = saveAsQueueRef.current.shift();
+    if (!next) return;
+    activeSaveAsRef.current = next;
+    setSaveAsRequest(next);
+  }, []);
+
+  /** 供文档 store 的保存/关闭守卫调用：打开位置选择器，保存成功后才算完成。 */
+  const requestUntitledSave = useCallback((doc: DocumentModel) => {
+    return new Promise<boolean>((resolve) => {
+      saveAsQueueRef.current.push({ doc, oldPath: doc.path, resolve });
+      pumpUntitledSave();
+    });
+  }, [pumpUntitledSave]);
+
+  const finishUntitledSave = useCallback((saved: boolean) => {
+    const active = activeSaveAsRef.current;
+    if (!active) return;
+    activeSaveAsRef.current = null;
+    setSaveAsRequest(null);
+    active.resolve(saved);
+    queueMicrotask(() => pumpUntitledSave());
+  }, [pumpUntitledSave]);
+
+  useEffect(() => {
+    registerUntitledSaveHandler(requestUntitledSave);
+    return () => registerUntitledSaveHandler(undefined);
+  }, [requestUntitledSave]);
+
+  const migrateUntitledTab = useCallback((workspace: string, oldPath: string, newPath: string) => {
+    const oldId = `preview:${oldPath}`;
+    const newId = `preview:${newPath}`;
+    const title = newPath.split("/").pop() ?? newPath;
+    const migrateList = (list: EditorTab[]) => {
+      const temporary = list.find((tab) => tab.untitled && (tab.id === oldId || tab.path === oldPath));
+      if (!temporary) return list;
+      const existing = list.find((tab) => tab.id === newId && tab.id !== temporary.id);
+      if (existing) return list.filter((tab) => tab.id !== temporary.id);
+      return list.map((tab) => tab.id === temporary.id ? {
+        ...tab,
+        id: newId,
+        path: newPath,
+        title,
+        subtitle: undefined,
+        untitled: false,
+        isReadOnly: false,
+        targetLine: undefined,
+        targetColumn: undefined,
+        jumpNonce: undefined,
+        searchHighlight: undefined,
+      } : tab);
+    };
+    if (repoPath && sameWorkspace(workspace, repoPath)) {
+      setTabs(migrateList);
+      setActiveTabId((current) => current === oldId ? newId : current);
+      setSelectedPreviewFile((current) => current === oldPath ? newPath : current);
+    } else {
+      // 非当前工作区的临时草稿（例如退出时统一保存）只更新它自己的缓存状态。
+      let cacheKey: string | undefined;
+      for (const key of workspaceCacheRef.current.keys()) {
+        if (sameWorkspace(key, workspace)) { cacheKey = key; break; }
+      }
+      const cached = cacheKey ? workspaceCacheRef.current.get(cacheKey) : undefined;
+      if (cacheKey && cached) {
+        workspaceCacheRef.current.set(cacheKey, {
+          ...cached,
+          tabs: migrateList(cached.tabs ?? []),
+          activeTabId: cached.activeTabId === oldId ? newId : cached.activeTabId,
+        });
+      }
+    }
+    migratedTabIdsRef.current.set(oldId, newId);
+  }, [repoPath]);
+
+  const createUntitledTab = useCallback(() => {
+    if (!repoPath) return;
+    const doc = createUntitledDocument(repoPath);
+    const id = `preview:${doc.path}`;
+    setNav("files");
+    setFileHistory(null);
+    setTabs((prev) => prev.some((tab) => tab.id === id) ? prev : [...prev, {
+      id,
+      kind: "preview",
+      title: untitledDocumentLabel(doc.path),
+      subtitle: "临时",
+      path: doc.path,
+      untitled: true,
+      isReadOnly: false,
+    }]);
+    setActiveTabId(id);
+    setSelectedPreviewFile(null);
+  }, [repoPath]);
+
+  const handleSaveAsSubmit = useCallback(async (targetPath: string, overwrite: boolean) => {
+    const active = activeSaveAsRef.current;
+    if (!active) return "exists" as const;
+    const result = await saveUntitledDocumentAs(active.doc, targetPath, { overwrite });
+    if (result.status === "conflict") {
+      if (result.conflict === "exists") return "exists" as const;
+      if (result.conflict === "changed") {
+        throw new Error("目标文件在保存期间被外部修改，请确认后重试。");
+      }
+      throw new Error("目标文件已在其他标签页中打开，请先关闭该标签或另存为其它文件名。");
+    }
+    migrateUntitledTab(active.doc.workspace, active.oldPath, result.path);
+    setExplorerRefreshNonce((n) => n + 1);
+    void reloadAfterStaging().catch(() => {});
+    finishUntitledSave(true);
+    return "saved" as const;
+  }, [finishUntitledSave, migrateUntitledTab, reloadAfterStaging]);
+
   const explorerCreateFile = useCallback(async (path: string) => {
     await api.createFile(path);
     showToast("info", `已新建文件 ${path}`);
@@ -2365,7 +2495,8 @@ export default function App() {
       deletingTagModal ||
       branchingTagModal ||
       deletingStashModal ||
-      branchingStash,
+      branchingStash ||
+      saveAsRequest !== null,
   );
 
   useCommandKeybindings(registry, ctx, {
@@ -3623,6 +3754,7 @@ export default function App() {
                 onCloseOtherTabs={closeOtherTabs}
                 onCloseTabsToRight={closeTabsToRight}
                 onCloseAllTabs={closeAllTabs}
+                onCreateUntitled={nav === "files" && repoPath ? createUntitledTab : undefined}
                 onCopyPath={(p) => {
                   void navigator.clipboard.writeText(p);
                   showToast("info", "已复制路径至剪贴板");
@@ -3664,8 +3796,8 @@ export default function App() {
                     onOpenWorkdirFile={openPreviewTab}
                     onOpenFileHistory={openFileHistory}
                     onOpenCommit={openBlameCommit}
-                    onNavigateFile={activeTab.kind === "preview" && nav === "files" ? openPreviewTab : undefined}
-                    onOpenImport={activeTab.kind === "preview" ? openPreviewTab : undefined}
+                    onNavigateFile={activeTab.kind === "preview" && !activeTab.untitled && nav === "files" ? openPreviewTab : undefined}
+                    onOpenImport={activeTab.kind === "preview" && !activeTab.untitled ? openPreviewTab : undefined}
                     onOpenFileExternal={(p) => {
                       if (!repoPath) return;
                       const full = `${repoPath}/${p}`;
@@ -3758,6 +3890,8 @@ export default function App() {
                     activeTab={activeTab}
                     workdir={repoPath}
                     onOpenFile={() => openPreviewTab(activeTab.path)}
+                    onOpenImport={openPreviewTab}
+                    onShowToast={showToast}
                     onCopyPath={() => {
                       void navigator.clipboard.writeText(activeTab.path);
                       showToast("info", "已复制路径至剪贴板");
@@ -3771,6 +3905,8 @@ export default function App() {
                     activeTab={activeTab}
                     workdir={repoPath}
                     onOpenFile={() => openPreviewTab(activeTab.path)}
+                    onOpenImport={openPreviewTab}
+                    onShowToast={showToast}
                     onCopyPath={() => { void navigator.clipboard.writeText(activeTab.path); showToast("info", "已复制路径至剪贴板"); }}
                   />
                 ) : activeTab.kind === "stash-diff" ? (
@@ -3781,6 +3917,8 @@ export default function App() {
                     activeTab={activeTab}
                     workdir={repoPath}
                     onOpenFile={() => openPreviewTab(activeTab.path)}
+                    onOpenImport={openPreviewTab}
+                    onShowToast={showToast}
                     onCopyPath={() => {
                       void navigator.clipboard.writeText(activeTab.path);
                       showToast("info", "已复制路径至剪贴板");
@@ -4664,6 +4802,16 @@ export default function App() {
         onSubmit={(value) => finishPick(value)}
         onClose={() => finishPick(null)}
       />
+      {saveAsRequest && saveAsWorkspace && saveAsApi && (
+        <SaveAsDialog
+          key={saveAsRequest.oldPath}
+          workspace={saveAsWorkspace}
+          api={saveAsApi}
+          initialName={untitledDocumentLabel(saveAsRequest.oldPath)}
+          onClose={() => finishUntitledSave(false)}
+          onSave={handleSaveAsSubmit}
+        />
+      )}
 
       <footer className="flex h-[26px] shrink-0 select-none items-center gap-1 bg-vsc-canvas px-2.5 text-[11px] text-vsc-fg-muted">
         <span
@@ -4689,14 +4837,19 @@ export default function App() {
         {status && syncAction && (
           <button
             type="button"
+            data-sync-button
             className="inline-flex h-[20px] cursor-pointer items-center gap-1 rounded-md border-none bg-transparent px-1.5 text-[11px] text-vsc-fg transition-colors hover:bg-vsc-hover hover:text-vsc-fg-bright disabled:cursor-wait disabled:opacity-70"
-            aria-label={syncAction.aria}
+            aria-label={
+              (status.ahead ?? 0) === 0 && (status.behind ?? 0) === 0
+                ? "同步当前分支"
+                : `同步当前分支，↑${status.ahead ?? 0} ↓${status.behind ?? 0}`
+            }
             title={
               status.detached
                 ? "请先创建或切换本地分支"
                 : status.has_head === false
                   ? "请先创建第一个提交"
-                  : `${syncAction.label} · 待推送 ↑${status.ahead} / 待拉取 ↓${status.behind}`
+                  : `同步当前分支 · ↑${status.ahead ?? 0} 个待同步提交 / ↓${status.behind ?? 0} 个待同步提交`
             }
             disabled={syncLoading || status.detached || status.has_head === false}
             onClick={() => void syncAction.run()}
@@ -4706,17 +4859,20 @@ export default function App() {
               strokeWidth={1.75}
               className={syncLoading ? "animate-spin text-vsc-fg" : ""}
             />
-            <span>{syncAction.label}</span>
+            <span className="inline-flex items-center gap-1 text-[11px] font-medium tabular-nums">
+              <span data-sync-arrow="ahead" className="inline-flex items-center gap-0.5 text-vsc-git-added">
+                <span aria-hidden="true">↑</span>
+                <span>{status.ahead ?? 0}</span>
+              </span>
+              <span data-sync-arrow="behind" className="inline-flex items-center gap-0.5 text-vsc-git-deleted">
+                <span aria-hidden="true">↓</span>
+                <span>{status.behind ?? 0}</span>
+              </span>
+            </span>
           </button>
         )}
-        {status && (
-          <span className="text-vsc-fg-muted">
-            {status.staged.length} 已暂存 · {status.unstaged.length} 变更 ·{" "}
-            {status.untracked.length} 未跟踪
-          </span>
-        )}
         <span className="flex-1" />
-        {status && (
+        {status && nav === "history" && (
           <span className="text-vsc-fg-muted">
             {commits.length} 个提交已加载
           </span>

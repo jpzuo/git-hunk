@@ -184,6 +184,7 @@ export function createApi(workspace: string | null) {
     isCurrent,
     readTextDocument: (path: string) => documentIO.read(workspace!, path),
     saveTextDocument: (path: string, content: string, expectedVersion: string, recreate = false) => documentIO.save(workspace!, path, content, expectedVersion, recreate),
+    saveTextDocumentAs: (path: string, content: string, overwrite = false) => documentIO.saveAs(workspace!, path, content, overwrite),
     captureNavigation: () => {
       const sequence = transitionSequence;
       return () => sequence === transitionSequence && isCurrent();

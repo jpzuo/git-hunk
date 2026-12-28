@@ -445,6 +445,8 @@ export interface EditorTab {
   isDirty?: boolean;
   statusKind?: FileStatus;
   statusLabel?: string;
+  /** 尚未落盘的临时文件；`path` 为虚拟标识，不参与工作区路径解析。 */
+  untitled?: boolean;
 
   // 专属上下文载荷
   workdirArea?: StageArea;

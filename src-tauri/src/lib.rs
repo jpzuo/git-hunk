@@ -320,6 +320,7 @@ pub fn run() {
             commands::repo_fs_delete,
             commands::repo_read_text_document,
             commands::repo_save_text_document,
+            commands::repo_save_text_document_as,
             commands::repo_resolve_import,
             commands::app_quit_confirmed,
             commands::repo_search_content_start,

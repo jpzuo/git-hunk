@@ -28,6 +28,8 @@ interface Props {
   onCloseOtherTabs?: (id: string) => void;
   onCloseTabsToRight?: (id: string) => void;
   onCloseAllTabs?: () => void;
+  /** 双击标签栏空白处创建临时文件；提供后即使没有标签也保留标签栏。 */
+  onCreateUntitled?: () => void;
   onShowHistory?: () => void;
   onCopyPath?: (path: string) => void;
   onRevealInExplorer?: (path: string) => void;
@@ -45,6 +47,7 @@ const STATUS_COLOR_MAP: Partial<Record<FileStatus, string>> = {
 
 function renderTabIcon(tab: EditorTab) {
   if (tab.kind === "conflict-workspace") return <GitMerge size={13} className="text-vsc-git-modified" />;
+  if (tab.untitled) return <FileText size={13} className="text-vsc-fg-muted" />;
   const ext = tab.path.split(".").pop()?.toLowerCase() ?? "";
   if (ext === "vue") return <span className="font-mono text-[11px] font-extrabold leading-none text-vsc-lang-vue">V</span>;
   if (ext === "ts" || ext === "tsx") return <span className="font-mono text-[10px] font-extrabold leading-none text-vsc-lang-typescript">TS</span>;
@@ -76,6 +79,7 @@ export const EditorTabBar = React.memo(function EditorTabBar({
   onCloseOtherTabs,
   onCloseTabsToRight,
   onCloseAllTabs,
+  onCreateUntitled,
   onShowHistory,
   onCopyPath,
   onRevealInExplorer,
@@ -95,6 +99,14 @@ export const EditorTabBar = React.memo(function EditorTabBar({
       containerRef.current.scrollLeft += e.deltaY || e.deltaX;
     }
   }, []);
+
+  const handleBlankDoubleClick = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
+    if (!onCreateUntitled) return;
+    const target = event.target as HTMLElement | null;
+    if (target?.closest('[data-tab-id], button, [data-tab-context-menu]')) return;
+    event.preventDefault();
+    onCreateUntitled();
+  }, [onCreateUntitled]);
 
   useEffect(() => {
     const handleOutsideClick = (e: MouseEvent) => {
@@ -125,17 +137,26 @@ export const EditorTabBar = React.memo(function EditorTabBar({
     }
   }, [activeTabId]);
 
-  if (tabs.length === 0) {
+  if (tabs.length === 0 && !onCreateUntitled) {
     return null;
   }
 
   return (
-    <div className="flex items-stretch h-[40px] gap-1 bg-vsc-sidebar px-2 py-1.5 border-b border-vsc-hover shrink-0 select-none">
+    <div
+      data-editor-tab-bar
+      className="flex items-stretch h-[40px] gap-1 bg-vsc-sidebar px-2 py-1.5 border-b border-vsc-hover shrink-0 select-none"
+      onDoubleClick={handleBlankDoubleClick}
+    >
       <div
         ref={containerRef}
         className="flex items-stretch overflow-x-auto overflow-y-hidden flex-1 scrollbar-none"
         onWheel={handleWheel}
       >
+        {tabs.length === 0 && (
+          <div className="pointer-events-none flex h-full flex-1 select-none items-center px-2 text-[11px] text-vsc-fg-dim">
+            双击标签栏空白处新建临时文件
+          </div>
+        )}
         {tabs.map((tab, idx) => {
           const isActive = tab.id === activeTabId;
           const statusColor = tab.statusKind ? (STATUS_COLOR_MAP[tab.statusKind] ?? "text-vsc-fg") : "text-vsc-fg";
@@ -257,6 +278,7 @@ export const EditorTabBar = React.memo(function EditorTabBar({
       {contextMenu && (
         <div
           ref={contextMenuRef}
+          data-tab-context-menu
           className="fixed z-50 min-w-[180px] bg-vsc-elevated border border-vsc-border-strong rounded-xl py-1.5 shadow-vsc-menu text-[12px] text-vsc-fg"
           style={{
             left: Math.min(contextMenu.x, window.innerWidth - 200),
@@ -309,7 +331,7 @@ export const EditorTabBar = React.memo(function EditorTabBar({
 
           <div className="h-[1px] bg-vsc-border my-1" />
 
-          {contextMenu.tab.path && (
+          {contextMenu.tab.path && !contextMenu.tab.untitled && (
             <>
               <button
                 type="button"

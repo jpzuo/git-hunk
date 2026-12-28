@@ -174,6 +174,7 @@ let statisticsSequence = 0;
 const documentVersion = (content: string | null) => content === null ? "missing" : `version:${content}`;
 const scriptsFixture = query.has("scripts");
 const scriptRunRecords = new Map<string, Record<string, unknown>>();
+let terminalSequence = 0;
 function documentContent(workspace: unknown, file: unknown) {
   const key = `${workspace}/${file}`;
   if (query.has("imports") && !documentFiles.has(key)) {
@@ -217,6 +218,33 @@ Object.assign(window, {
       calls.push({ command, args });
       if (command === "repo_read_text_document") return diskDocument(args.workspace, args.path);
       if (query.has("documents") && command === "update_check") return {version: "0.3.0", current_version: "0.2.0", body: "Update", date: null};
+      if (command === "repo_save_text_document_as") {
+        const workspaceKey = String(args.workspace);
+        const targetPath = String(args.path);
+        const targetKey = `${workspaceKey}/${targetPath}`;
+        const explorerHasTarget = query.has("explorer") && explorerEntries.some((entry) => entry.path === targetPath && !entry.is_dir);
+        const exists = documentFiles.has(targetKey) || explorerHasTarget;
+        if (exists && !args.overwrite) {
+          return { saved: false, conflict: "exists", document: diskDocument(workspaceKey, targetPath) };
+        }
+        documentFiles.set(targetKey, String(args.content));
+        if (query.has("explorer") && !explorerEntries.some((entry) => entry.path === targetPath)) {
+          explorerEntries.push({
+            name: targetPath.split("/").pop() ?? targetPath,
+            path: targetPath,
+            is_dir: false,
+            is_markdown: targetPath.endsWith(".md"),
+            is_image: false,
+            size: String(args.content).length,
+          });
+        }
+        if (!status.untracked.some((file) => file.path === targetPath)
+          && !status.unstaged.some((file) => file.path === targetPath)
+          && !status.staged.some((file) => file.path === targetPath)) {
+          status.untracked = [{ ...change, path: targetPath, status: "untracked", area: "untracked", additions: 1, deletions: 0 }, ...status.untracked];
+        }
+        return { saved: true, conflict: null, document: diskDocument(workspaceKey, targetPath) };
+      }
       if (command === "repo_save_text_document") {
         if (query.has("save-error")) throw new Error("模拟保存失败：没有写入权限");
         if (query.has("save-delay")) await new Promise<void>(resolve => { documentSaveRelease = resolve; });
@@ -249,6 +277,34 @@ Object.assign(window, {
         scriptRunRecords.delete(String(args.runId));
         return null;
       }
+      if (scriptsFixture && command === "repo_run_script") {
+        const request = args.request as { id: string; name: string; cwd: string; display_command: string };
+        const runId = `run-fixture-${scriptRunRecords.size + 1}`;
+        const record = {
+          run_id: runId,
+          workspace: String(args.workspace),
+          workdir: String(args.workspace),
+          script_id: request.id,
+          name: request.name,
+          cwd: request.cwd,
+          display_command: request.display_command,
+          status: "running",
+          exit_code: null,
+          started_at: 0,
+        };
+        scriptRunRecords.set(runId, record);
+        return record;
+      }
+      if (command === "terminal_create") {
+        terminalSequence += 1;
+        return {
+          terminal_id: `terminal-fixture-${terminalSequence}`,
+          workspace: String(args.workspace),
+          cwd: String(args.workspace),
+          title: `终端 ${terminalSequence}`,
+        };
+      }
+      if (command === "terminal_close") return null;
       if (scriptsFixture && command === "repo_discover_scripts") {
         return [{
           key: "node:package.json",
@@ -520,7 +576,9 @@ Object.assign(window, {
             : query.has("longdiff")
               ? refreshedHunk ? `${longOldLines.map((value, index) => index === 3 ? longNewLines[index] : value).join("\n")}\n` : longOldContent
               : "const old = 1;\n",
-          new_content: query.has("longdiff") ? longNewContent : command === "repo_workdir_file_pair" ? documentContent(args.workspace, args.path) ?? "" : "const next = 2;\n",
+          new_content: query.has("longdiff") ? longNewContent
+            : command === "repo_workdir_file_pair" || (query.has("imports") && args.path === "file.ts") ? documentContent(args.workspace, args.path) ?? ""
+            : "const next = 2;\n",
           old_exists: true,
           new_exists: true,
           binary: false,

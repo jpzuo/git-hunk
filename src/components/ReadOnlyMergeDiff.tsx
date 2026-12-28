@@ -24,10 +24,14 @@ import {
   Undo2,
 } from "lucide-react";
 import type { Hunk } from "../types";
+import { documentKey } from "../documents/store";
 import { documentSyntaxHighlight } from "../documents/syntaxHighlight";
-import { compileFindRegex, DEFAULT_FIND_OPTIONS, findMatchesInLine, type FindQueryOptions } from "../utils/inFileSearch";
+import { compileFindRegex, findMatchesInLine } from "../utils/inFileSearch";
 import { createDiffGeometry, type DiffGeometry } from "../utils/diffGeometry";
 import { CodeWrapButton, useCodeWrap } from "../hooks/useCodeWrap";
+import { useFileFindSession } from "../hooks/useFileFindSession";
+import { useImportNavigation } from "../hooks/useImportNavigation";
+import { importLinksExtension } from "../editor/importLinks";
 import { EditorBreadcrumbs } from "./EditorBreadcrumbs";
 import { EditorDiffMinimap } from "./EditorDiffMinimap";
 import { FindWidget } from "./FindWidget";
@@ -98,6 +102,8 @@ export function ReadOnlyMergeDiff({
   hasPrevFile,
   hasNextFile,
   onOpenFile,
+  onOpenImport,
+  onShowToast,
   onCopyPath,
 }: SideBySideDiffProps) {
   const [cachedPair, setCachedPair] = useState(pair);
@@ -117,9 +123,26 @@ export function ReadOnlyMergeDiff({
   const [geometry, setGeometry] = useState<DiffGeometry | null>(null);
   const wrap = useCodeWrap();
   const [copiedPath, setCopiedPath] = useState(false);
-  const [findOpen, setFindOpen] = useState(false);
-  const [findOptions, setFindOptions] = useState<FindQueryOptions>(DEFAULT_FIND_OPTIONS);
-  const [findFocusNonce, setFindFocusNonce] = useState(0);
+  // 同一工作区共享查找会话；隐藏的差异标签不显示查找框、不监听快捷键。
+  const {
+    open: findOpen,
+    options: findOptions,
+    focusNonce: findFocusNonce,
+    openFind: openSessionFind,
+    closeFind: closeSessionFind,
+    setOptions: setFindOptions,
+  } = useFileFindSession(workdir);
+  const findActive = isActive && findOpen;
+  // 只读 diff 的新侧同样允许 Ctrl/Meta+点击源码引用；旧侧保持纯只读快照。
+  const importDoc = useMemo(
+    () => workdir && displayPair?.path
+      ? { key: documentKey(workdir, displayPair.path), path: displayPair.path }
+      : null,
+    [workdir, displayPair?.path],
+  );
+  const onImportActivate = useImportNavigation(workdir, importDoc, onOpenImport, onShowToast);
+  const importActivateRef = useRef(onImportActivate);
+  importActivateRef.current = onImportActivate;
   const [activeMatchIndex, setActiveMatchIndex] = useState(0);
 
   const interactionRef = useRef({
@@ -155,6 +178,9 @@ export function ReadOnlyMergeDiff({
       themeScheme.of(EditorView.darkTheme.of(resolvedTheme === "dark")),
       searchMarks,
       documentSyntaxHighlight(path),
+      side === "new" && onOpenImport && /\.(?:ts|tsx|js|jsx|mjs|cjs)$/i.test(path)
+        ? importLinksExtension({ onActivate: specifier => importActivateRef.current?.(specifier) })
+        : [],
       EditorState.readOnly.of(true),
       EditorView.editable.of(false),
       (side === "old" ? wrapA : wrapB).of(initialWrap),
@@ -197,7 +223,7 @@ export function ReadOnlyMergeDiff({
     };
     // `wrap` changes are applied to the live editors by the effect below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [displayPair?.path, canRenderText]);
+  }, [displayPair?.path, canRenderText, Boolean(onOpenImport)]);
 
   // Switch CodeMirror's base light/dark theme in both panes without rebuilding
   // the MergeView, so scroll, selection and read-only content stay untouched.
@@ -227,11 +253,11 @@ export function ReadOnlyMergeDiff({
 
   const canSearchDiff = Boolean(canRenderText && displayPair && (displayPair.old_content || displayPair.new_content));
   const { regex: findRegex, error: findRegexError } = useMemo(
-    () => findOpen ? compileFindRegex(findOptions) : { regex: null, error: null },
-    [findOpen, findOptions],
+    () => findActive ? compileFindRegex(findOptions) : { regex: null, error: null },
+    [findActive, findOptions],
   );
   const matches = useMemo<SearchMatch[]>(() => {
-    if (!findOpen || !findRegex || !displayPair) return [];
+    if (!findActive || !findRegex || !displayPair) return [];
     const result: SearchMatch[] = [];
     for (const [side, text] of [
       ["old", normalized(displayPair.old_content)],
@@ -246,7 +272,7 @@ export function ReadOnlyMergeDiff({
       }
     }
     return result;
-  }, [findOpen, findRegex, displayPair?.old_content, displayPair?.new_content]);
+  }, [findActive, findRegex, displayPair?.old_content, displayPair?.new_content]);
   const activeMatch = matches.length ? Math.min(activeMatchIndex, matches.length - 1) : 0;
 
   useEffect(() => {
@@ -255,19 +281,17 @@ export function ReadOnlyMergeDiff({
     for (const [side, editor] of [["old", merge.a], ["new", merge.b]] as const) {
       const decorations = matches.flatMap((match, index) => match.side === side
         ? [Decoration.mark({
-          class: findOpen && index === activeMatch ? "document-find-active" : "document-find",
+          class: findActive && index === activeMatch ? "document-find-active" : "document-find",
         }).range(match.from, match.to)]
         : []);
       editor.dispatch({ effects: setSearchMarks.of(Decoration.set(decorations, true)) });
     }
-  }, [matches, activeMatch, findOpen, mergeView]);
+  }, [matches, activeMatch, findActive, mergeView]);
 
   const openFind = useCallback((query?: string) => {
-    if (!canSearchDiff) return;
-    if (query !== undefined) setFindOptions(previous => ({ ...previous, query }));
-    setFindOpen(true);
-    setFindFocusNonce(value => value + 1);
-  }, [canSearchDiff]);
+    if (!canSearchDiff || !isActive) return;
+    openSessionFind(query);
+  }, [canSearchDiff, isActive, openSessionFind]);
 
   const navigateMatch = useCallback((direction: number) => {
     if (!matches.length) return;
@@ -283,7 +307,7 @@ export function ReadOnlyMergeDiff({
     });
   }, [activeMatch, matches]);
 
-  useEffect(() => setActiveMatchIndex(0), [findOptions]);
+  useEffect(() => setActiveMatchIndex(0), [findOptions, displayPair?.path, isActive]);
   useEffect(() => {
     if (!isActive || !canSearchDiff) return;
     const onKey = (event: KeyboardEvent) => {
@@ -296,12 +320,12 @@ export function ReadOnlyMergeDiff({
         navigateMatch(event.shiftKey ? -1 : 1);
       } else if (event.key === "Escape" && findOpen) {
         event.preventDefault();
-        setFindOpen(false);
+        closeSessionFind();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [canSearchDiff, findOpen, isActive, navigateMatch, openFind]);
+  }, [canSearchDiff, findOpen, isActive, navigateMatch, openFind, closeSessionFind]);
 
   const canStageHunk = !isConflict && (area === "unstaged" || area === "untracked") && !!onStageHunk;
   const canUnstageHunk = area === "staged" && !!onUnstageHunk;
@@ -431,9 +455,9 @@ export function ReadOnlyMergeDiff({
 
   return <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-vsc-editor">
     {topBar}
-    <FindWidget open={findOpen} options={findOptions} onOptionsChange={setFindOptions}
+    <FindWidget open={findActive && canSearchDiff} options={findOptions} onOptionsChange={setFindOptions}
       totalMatches={matches.length} activeIndex={activeMatch} regexError={findRegexError} focusNonce={findFocusNonce}
-      onNext={() => navigateMatch(1)} onPrev={() => navigateMatch(-1)} onClose={() => setFindOpen(false)} />
+      onNext={() => navigateMatch(1)} onPrev={() => navigateMatch(-1)} onClose={closeSessionFind} />
     <div className="flex min-h-0 flex-1">
       <div className="relative h-full min-h-0 min-w-0 flex-1">
         <div ref={hostRef} className="h-full w-full min-w-0" />

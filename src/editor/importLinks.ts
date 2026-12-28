@@ -435,9 +435,44 @@ class ImportLinksView {
     }
   }
 
-  /** Find the specifier under pointer coordinates using rendered character positions. */
+  /**
+   * Find the specifier under a pointer event. Prefer the decorated link
+   * element that actually received the event: the DOM target stays accurate on
+   * the first/last glyph and under fractional scaling, where coordinate hit
+   * testing can land on the adjacent quote or whitespace. Fall back to
+   * character coordinates when the event did not target a link element.
+   */
   private linkAtEvent(event: MouseEvent): ImportSpecifier | undefined {
     if (this.specifiers.length === 0) return undefined;
+    const target = event.target as Node | null;
+    const element = target ? (target.nodeType === 1 ? target as Element : target.parentElement) : null;
+    const linkElement = element?.closest<HTMLElement>(`.${IMPORT_LINK_CLASS}`);
+    if (linkElement && this.view.contentDOM.contains(linkElement)) {
+      try {
+        return findImportSpecifierAt(this.specifiers, this.view.posAtDOM(linkElement, 0));
+      } catch {
+        return undefined;
+      }
+    }
+    // Browser hit testing can attribute the last pixel column of a link to
+    // the adjacent token (for example the closing quote) even though the
+    // pointer is still inside the link's rendered box. Honor the painted
+    // geometry before rejecting a non-link target.
+    const links = this.view.contentDOM.querySelectorAll<HTMLElement>(`.${IMPORT_LINK_CLASS}`);
+    for (const candidate of links) {
+      for (const rect of candidate.getClientRects()) {
+        if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) continue;
+        try {
+          return findImportSpecifierAt(this.specifiers, this.view.posAtDOM(candidate, 0));
+        } catch {
+          return undefined;
+        }
+      }
+    }
+    // The pointer landed on a rendered element that is not a link (for
+    // example the middle of the adjacent quote). Trust the DOM target instead
+    // of approximate coordinates, which can be a fraction of a pixel off.
+    if (element && element !== this.view.contentDOM && this.view.contentDOM.contains(element)) return undefined;
     try {
       const hit = this.view.posAndSideAtCoords({ x: event.clientX, y: event.clientY });
       if (!hit) return undefined;

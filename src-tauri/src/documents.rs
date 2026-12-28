@@ -17,6 +17,19 @@ pub struct SaveResult {
     pub saved: bool,
     pub document: TextDocument,
 }
+/// 另存为冲突原因：目标已存在（未允许覆盖），或在获准覆盖后、写入前被外部修改/删除。
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SaveAsConflict {
+    Exists,
+    Changed,
+}
+#[derive(Debug, Serialize)]
+pub struct SaveAsResult {
+    pub saved: bool,
+    pub conflict: Option<SaveAsConflict>,
+    pub document: TextDocument,
+}
 fn target(root: &Path, path: &str) -> AppResult<PathBuf> {
     let rel = Path::new(path);
     if rel.as_os_str().is_empty() || rel.is_absolute() || rel.components().any(|c| !matches!(c, Component::Normal(_)))
@@ -76,6 +89,49 @@ pub fn save(root: &Path, path: &str, content: &str, expected: &str, recreate: bo
     if current.exists { temporary.persist(&at).map_err(|e| AppError::Io(e.error))?; }
     else { temporary.persist_noclobber(&at).map_err(|e| AppError::Io(e.error))?; }
     Ok(SaveResult { saved: true, document: TextDocument { path: path.into(), content: Some(content.into()),
+        version: git2::Oid::hash_object(git2::ObjectType::Blob, content.as_bytes())?.to_string(), exists: true, read_only_reason: None } })
+}
+
+/// 把内存中的文本另存到工作区相对路径。
+///
+/// - `overwrite == false`：目标已存在时不做任何写入，返回 `conflict = Some(Exists)` 与磁盘现状。
+/// - `overwrite == true`：目标已存在时先读取其版本，写入前再次校验；期间被外部修改/删除则返回
+///   `conflict = Some(Changed)`，不会无提示地覆盖并发修改。目标原本不存在时仍使用原子不覆盖写入，
+///   保存期间冒出的同名文件返回 `Exists` 冲突而不是被覆盖。
+/// - 无论哪种模式，写入都先落到同目录临时文件并 `sync_all`，再原子发布；失败不会留下半截目标文件。
+pub fn save_as(root: &Path, path: &str, content: &str, overwrite: bool) -> AppResult<SaveAsResult> {
+    if content.len() > LIMIT || content.contains('\0') { return Err(AppError::State("保存内容超出文本编辑范围".into())); }
+    let at = target(root, path)?;
+    let current = read(root, path)?;
+    if current.exists {
+        if !overwrite {
+            return Ok(SaveAsResult { saved: false, conflict: Some(SaveAsConflict::Exists), document: current });
+        }
+        if let Some(reason) = current.read_only_reason { return Err(AppError::State(reason)); }
+    }
+    let mut temporary = tempfile::NamedTempFile::new_in(at.parent().unwrap())?;
+    temporary.write_all(content.as_bytes())?;
+    if current.exists { temporary.as_file().set_permissions(at.metadata()?.permissions())?; }
+    temporary.as_file().sync_all()?;
+    // Revalidate immediately before publishing: another writer may have created, modified or removed the target.
+    let latest = read(root, path)?;
+    if current.exists {
+        if latest.version != current.version {
+            return Ok(SaveAsResult { saved: false, conflict: Some(SaveAsConflict::Changed), document: latest });
+        }
+        temporary.persist(&at).map_err(|error| AppError::Io(error.error))?;
+    } else {
+        if latest.exists {
+            return Ok(SaveAsResult { saved: false, conflict: Some(SaveAsConflict::Exists), document: latest });
+        }
+        if let Err(error) = temporary.persist_noclobber(&at) {
+            if error.error.kind() == std::io::ErrorKind::AlreadyExists {
+                return Ok(SaveAsResult { saved: false, conflict: Some(SaveAsConflict::Exists), document: read(root, path)? });
+            }
+            return Err(AppError::Io(error.error));
+        }
+    }
+    Ok(SaveAsResult { saved: true, conflict: None, document: TextDocument { path: path.into(), content: Some(content.into()),
         version: git2::Oid::hash_object(git2::ObjectType::Blob, content.as_bytes())?.to_string(), exists: true, read_only_reason: None } })
 }
 
@@ -140,5 +196,66 @@ mod tests {
         { std::os::unix::fs::symlink(&at, dir.path().join("link")).unwrap(); assert!(read(dir.path(), "link").is_err()); }
         #[cfg(windows)]
         if std::os::windows::fs::symlink_file(&at, dir.path().join("link")).is_ok() { assert!(read(dir.path(), "link").is_err()); }
+    }
+    #[test]
+    fn save_as_creates_without_clobbering_and_overwrites_only_when_asked() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("notes")).unwrap();
+        let first = save_as(dir.path(), "notes/new.txt", "第一版\n", false).unwrap();
+        assert!(first.saved);
+        assert_eq!(first.conflict, None);
+        assert_eq!(first.document.path, "notes/new.txt");
+        assert_eq!(first.document.content.as_deref(), Some("第一版\n"));
+        assert!(first.document.exists);
+        assert_eq!(first.document.version, git2::Oid::hash_object(git2::ObjectType::Blob, "第一版\n".as_bytes()).unwrap().to_string());
+        assert_eq!(std::fs::read_to_string(dir.path().join("notes/new.txt")).unwrap(), "第一版\n");
+
+        std::fs::write(dir.path().join("notes/new.txt"), "外部修改\n").unwrap();
+        let blocked = save_as(dir.path(), "notes/new.txt", "第二版\n", false).unwrap();
+        assert!(!blocked.saved);
+        assert_eq!(blocked.conflict, Some(SaveAsConflict::Exists));
+        assert_eq!(blocked.document.content.as_deref(), Some("外部修改\n"));
+        assert_eq!(std::fs::read_to_string(dir.path().join("notes/new.txt")).unwrap(), "外部修改\n");
+
+        let replaced = save_as(dir.path(), "notes/new.txt", "第二版\n", true).unwrap();
+        assert!(replaced.saved);
+        assert_eq!(replaced.conflict, None);
+        assert_eq!(std::fs::read_to_string(dir.path().join("notes/new.txt")).unwrap(), "第二版\n");
+        assert_eq!(replaced.document.version, git2::Oid::hash_object(git2::ObjectType::Blob, "第二版\n".as_bytes()).unwrap().to_string());
+
+        // 覆盖模式不会创建原本不存在的目标；目标若在检查期间出现，仍会作为 Exists 冲突返回。
+        let created = save_as(dir.path(), "fresh.txt", "new", true).unwrap();
+        assert!(created.saved);
+        assert_eq!(std::fs::read_to_string(dir.path().join("fresh.txt")).unwrap(), "new");
+    }
+    #[test]
+    fn save_as_rejects_invalid_targets_and_unsafe_overwrites() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("folder")).unwrap();
+        std::fs::write(dir.path().join("binary.bin"), [0xff, 0xfe, 0x80]).unwrap();
+        for path in ["../escape.txt", "folder/../../escape.txt", ".git/config", "/outside.txt", "C:/outside.txt", "a:b.txt", "folder", "missing/new.txt", ".", "", "folder/"] {
+            assert!(save_as(dir.path(), path, "text", false).is_err(), "path should be rejected: {path}");
+        }
+        assert!(!dir.path().join("..").join("escape.txt").exists());
+        let blocked = save_as(dir.path(), "binary.bin", "text", false).unwrap();
+        assert!(!blocked.saved);
+        assert_eq!(blocked.conflict, Some(SaveAsConflict::Exists));
+        assert!(blocked.document.read_only_reason.is_some());
+        assert!(save_as(dir.path(), "binary.bin", "text", true).is_err());
+        assert_eq!(std::fs::read(dir.path().join("binary.bin")).unwrap(), [0xff, 0xfe, 0x80]);
+        assert!(save_as(dir.path(), "new.txt", &"a".repeat(LIMIT + 1), false).is_err());
+        assert!(save_as(dir.path(), "new.txt", "a\0b", false).is_err());
+        assert!(!dir.path().join("new.txt").exists());
+        // 只读目标在显式覆盖时仍被拒绝，且内容保持不变。
+        let readonly = dir.path().join("locked.txt");
+        std::fs::write(&readonly, "owner").unwrap();
+        let mut permissions = readonly.metadata().unwrap().permissions();
+        permissions.set_readonly(true);
+        std::fs::set_permissions(&readonly, permissions).unwrap();
+        assert!(save_as(dir.path(), "locked.txt", "changed", true).is_err());
+        assert_eq!(std::fs::read_to_string(&readonly).unwrap(), "owner");
+        let mut permissions = readonly.metadata().unwrap().permissions();
+        permissions.set_readonly(false);
+        std::fs::set_permissions(&readonly, permissions).unwrap();
     }
 }

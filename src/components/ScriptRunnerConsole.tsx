@@ -50,14 +50,16 @@ interface Props {
   onStopRun: (runId: string) => void;
   onRestartRun: (run: ScriptRunRecord) => void;
   onClearLogs: (runId: string) => void;
-  onCloseRunTab: (runId: string) => void;
+  /** 关闭运行实例标签；运行中的脚本会先等后端停止成功再关闭，因此可能是异步的。 */
+  onCloseRunTab: (runId: string) => void | Promise<void>;
   onRunQuickScript?: (script: ScriptItem) => void;
   quickScripts?: ScriptItem[];
   terminals?: TerminalRecord[];
   activeTerminalId?: string | null;
   api?: RepositoryApi;
   onSelectTerminal?: (terminalId: string) => void;
-  onCloseTerminal?: (terminalId: string) => void;
+  /** 关闭终端标签；会先等后端结束终端进程树再关闭，因此可能是异步的。 */
+  onCloseTerminal?: (terminalId: string) => void | Promise<void>;
   onOpenTerminal?: () => void;
   /** 终端右击复制成功后回调，用于在右下角提示。 */
   onTerminalCopied?: () => void;
@@ -68,6 +70,20 @@ function handleOpenExternalUrl(url: string) {
     window.open(url, "_blank", "noopener,noreferrer");
   });
 }
+
+/**
+ * 关闭动作可能是异步的（等待后端停掉进程树）。错误由调用方通过 onError 汇报，
+ * 这里只负责吞掉 rejection，避免事件处理器里出现 unhandled rejection。
+ */
+function settleCloseAction(result: void | Promise<void> | undefined) {
+  if (result && typeof (result as Promise<void>).then === "function") {
+    void Promise.resolve(result).catch(() => {});
+  }
+}
+
+/** 双击 Tab 栏时，只有真正落在空白处（而非标签/关闭按钮/加号等交互元素）才创建终端。 */
+const TAB_BAR_INTERACTIVE_SELECTOR =
+  "[data-run-id], [data-terminal-id], button, a, input, textarea, select, [role='button'], [role='tab']";
 
 /** One log line; memoized so appended output only parses and renders the new lines. */
 const ScriptLogRow = React.memo(function ScriptLogRow({ line }: { line: ScriptLogLine }) {
@@ -251,6 +267,25 @@ export const ScriptRunnerConsole = React.memo(function ScriptRunnerConsole({
     window.setTimeout(() => setCopied(false), 1800);
   }, [activeRun, displayedLines]);
 
+  /**
+   * 双击运行实例 Tab 栏空白处创建终端。事件委托在整条 Tab 栏上：
+   * - 空 Tab 栏（没有运行实例/终端）同样可以双击；
+   * - 落在运行标签、终端标签、关闭按钮、+ 按钮等交互元素上不触发；
+   * - 阻止默认文字选中与冒泡，保证一次双击只调用一次 onOpenTerminal。
+   */
+  const handleTabBarDoubleClick = useCallback(
+    (event: React.MouseEvent<HTMLDivElement>) => {
+      if (!onOpenTerminal) return;
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      if (target.closest(TAB_BAR_INTERACTIVE_SELECTOR)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      onOpenTerminal();
+    },
+    [onOpenTerminal],
+  );
+
   const statusText =
     activeRun?.status === "running"
       ? "运行中"
@@ -272,10 +307,16 @@ export const ScriptRunnerConsole = React.memo(function ScriptRunnerConsole({
   return (
     <div className="m-1.5 flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl bg-vsc-inset">
       {/* 顶部运行实例 Tab 条 */}
-      <div className="flex h-[34px] shrink-0 items-center bg-vsc-inset px-1.5">
+      <div
+        data-run-tabs-bar="true"
+        className="flex h-[34px] shrink-0 select-none items-center bg-vsc-inset px-1.5"
+        onDoubleClick={handleTabBarDoubleClick}
+      >
         {onOpenTerminal && <button type="button" title="新建内置终端" className="mx-1 flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent text-vsc-fg-muted hover:bg-vsc-hover hover:text-vsc-fg-bright" onClick={onOpenTerminal}><Plus size={14} /></button>}
         <div
           ref={runTabsRef}
+          data-run-tabs="true"
+          title={onOpenTerminal ? "双击空白处新建内置终端" : undefined}
           className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto scrollbar-none"
           onWheel={(e) => {
             if (e.deltaY !== 0) {
@@ -318,7 +359,7 @@ export const ScriptRunnerConsole = React.memo(function ScriptRunnerConsole({
                   className="ml-0.5 flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent text-vsc-fg-dim opacity-70 hover:bg-vsc-fg-bright/10 hover:text-vsc-fg-bright hover:opacity-100"
                   onClick={(e) => {
                     e.stopPropagation();
-                    onCloseRunTab(run.run_id);
+                    settleCloseAction(onCloseRunTab(run.run_id));
                   }}
                 >
                   <X size={11} />
@@ -338,7 +379,7 @@ export const ScriptRunnerConsole = React.memo(function ScriptRunnerConsole({
               >
                 <TerminalIcon size={12} className={terminal.status === "running" ? "text-vsc-git-added" : "text-vsc-fg-dim"} />
                 <span className="font-medium">{terminal.title}</span>
-                <button type="button" title="关闭终端并结束 Shell" className="ml-0.5 flex h-4 w-4 items-center justify-center rounded-lg border-none bg-transparent text-vsc-fg-dim hover:bg-vsc-fg-bright/10 hover:text-vsc-fg-bright" onClick={(event) => { event.stopPropagation(); onCloseTerminal?.(terminal.terminal_id); }}><X size={11} /></button>
+                <button type="button" title="关闭终端并结束 Shell" className="ml-0.5 flex h-4 w-4 items-center justify-center rounded-lg border-none bg-transparent text-vsc-fg-dim hover:bg-vsc-fg-bright/10 hover:text-vsc-fg-bright" onClick={(event) => { event.stopPropagation(); settleCloseAction(onCloseTerminal?.(terminal.terminal_id)); }}><X size={11} /></button>
               </div>
             );
           })}
@@ -450,7 +491,7 @@ export const ScriptRunnerConsole = React.memo(function ScriptRunnerConsole({
           <TerminalIcon size={40} className="mb-3 text-vsc-fg-dim opacity-55" />
           <h3 className="m-0 mb-1.5 text-[14px] font-medium text-vsc-fg">项目脚本运行控制台</h3>
           <p className="m-0 max-w-[420px] text-[12px] leading-relaxed text-vsc-fg-dim">
-            点击上方 + 或左侧终端按钮可直接打开内置终端；也可以从左侧选择项目脚本运行。
+            点击上方 +、双击标签栏空白处或点击左侧终端按钮可直接打开内置终端；也可以从左侧选择项目脚本运行。
           </p>
           {quickScripts.length > 0 && onRunQuickScript && (
             <div className="mt-4 flex flex-wrap items-center justify-center gap-1.5">

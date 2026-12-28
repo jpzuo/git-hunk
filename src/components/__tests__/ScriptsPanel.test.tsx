@@ -84,6 +84,9 @@ function render(props: Partial<Parameters<typeof ScriptsPanel>[0]> = {}) {
 const stopButtons = () =>
   [...host.querySelectorAll<HTMLButtonElement>('button[aria-label="停止运行"]')];
 
+const scriptRow = () =>
+  host.querySelector<HTMLElement>('[data-script-id="node:.:package.json:dev"]');
+
 describe("脚本运行实例按工作区隔离", () => {
   it("只有当前工作区的运行实例才显示为运行中", async () => {
     const { render: mount } = render({
@@ -128,5 +131,96 @@ describe("脚本运行实例按工作区隔离", () => {
       buttons[0].click();
     });
     expect(handlers.onStopRun).toHaveBeenCalledExactlyOnceWith("run-a");
+  });
+});
+
+describe("预设脚本只有点击播放图标才运行", () => {
+  it("未运行时点击整行不会运行、不会选择，也不会重启", async () => {
+    const { handlers, render: mount } = render();
+    await mount();
+    const row = scriptRow();
+    expect(row).not.toBeNull();
+    expect(row?.getAttribute("data-running")).toBe("false");
+
+    await act(async () => {
+      row!.click();
+    });
+
+    expect(handlers.onRunScript).not.toHaveBeenCalled();
+    expect(handlers.onSelectRun).not.toHaveBeenCalled();
+    expect(handlers.onRestartScript).not.toHaveBeenCalled();
+  });
+
+  it("点击播放图标运行一次对应脚本，且不会触发行选择", async () => {
+    const { handlers, render: mount } = render();
+    await mount();
+    const play = host.querySelector<HTMLButtonElement>('button[aria-label^="运行"]');
+    expect(play).not.toBeNull();
+
+    await act(async () => {
+      play!.click();
+    });
+
+    expect(handlers.onRunScript).toHaveBeenCalledExactlyOnceWith(devScript);
+    expect(handlers.onSelectRun).not.toHaveBeenCalled();
+    expect(handlers.onRestartScript).not.toHaveBeenCalled();
+  });
+
+  it("运行中点击整行只选择对应运行实例，不重新运行也不重启", async () => {
+    const { handlers, render: mount } = render({
+      runs: [run("run-a", "/proj/a")],
+      activeRunId: "run-a",
+    });
+    await mount();
+    const row = scriptRow();
+    expect(row?.getAttribute("data-running")).toBe("true");
+
+    await act(async () => {
+      row!.click();
+    });
+
+    expect(handlers.onSelectRun).toHaveBeenCalledExactlyOnceWith("run-a");
+    expect(handlers.onRunScript).not.toHaveBeenCalled();
+    expect(handlers.onRestartScript).not.toHaveBeenCalled();
+  });
+
+  it("运行中的停止、重启、外部终端图标各自生效且不触发行选择", async () => {
+    const { handlers, render: mount } = render({
+      runs: [run("run-a", "/proj/a")],
+      activeRunId: "run-a",
+    });
+    await mount();
+
+    const clickIcon = async (label: string) => {
+      const button = host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+      expect(button).not.toBeNull();
+      await act(async () => {
+        button!.click();
+      });
+    };
+
+    await clickIcon("重启脚本");
+    await clickIcon("停止运行");
+    await clickIcon("在外部终端打开所在目录");
+
+    expect(handlers.onRestartScript).toHaveBeenCalledExactlyOnceWith(devScript, "run-a");
+    expect(handlers.onStopRun).toHaveBeenCalledExactlyOnceWith("run-a");
+    expect(handlers.onOpenExternalTerminal).toHaveBeenCalledExactlyOnceWith(".");
+    expect(handlers.onSelectRun).not.toHaveBeenCalled();
+    expect(handlers.onRunScript).not.toHaveBeenCalled();
+  });
+
+  it("其它工作区在跑时，本工作区的行点击也不会误运行或误选择", async () => {
+    const { handlers, render: mount } = render({
+      runs: [run("run-b", "/proj/b")],
+    });
+    await mount();
+
+    await act(async () => {
+      scriptRow()!.click();
+    });
+
+    expect(handlers.onRunScript).not.toHaveBeenCalled();
+    expect(handlers.onSelectRun).not.toHaveBeenCalled();
   });
 });

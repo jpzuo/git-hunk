@@ -22,10 +22,11 @@ export const EditorBreadcrumbs = React.memo(function EditorBreadcrumbs({
 }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const [picker, setPicker] = useState<{ path: string; anchor: HTMLButtonElement } | null>(null);
-  const navigable = activeTab?.kind === "preview" && Boolean(workdir && onOpenFile);
+  const navigable = activeTab?.kind === "preview" && !activeTab.untitled && Boolean(workdir && onOpenFile);
   useEffect(() => { setPicker(null); }, [activeTab?.id, workdir, navigable]);
   const segments = useMemo(() => {
     if (!activeTab || !activeTab.path) return [];
+    if (activeTab.untitled) return [{ label: activeTab.title, isFile: true }];
 
     const normWorkdir = (workdir || "").replace(/\\/g, "/").replace(/\/$/, "");
     const parts: { label: string; fullPath?: string; isFile?: boolean }[] = [];

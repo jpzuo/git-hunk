@@ -28,14 +28,11 @@ import { CodeWrapButton, useCodeWrap } from "../hooks/useCodeWrap";
 import { useCodeBlame } from "../hooks/useCodeBlame";
 import { useCodeRows } from "../hooks/useCodeRows";
 import { usePreviewSearch } from "../hooks/usePreviewSearch";
+import { useFileFindSession } from "../hooks/useFileFindSession";
 import { EditorBreadcrumbs } from "./EditorBreadcrumbs";
 import { FindWidget } from "./FindWidget";
 import { IconButton } from "./IconButton";
-import {
-  DEFAULT_FIND_OPTIONS,
-  extractSingleLineSelection,
-  type FindQueryOptions,
-} from "../utils/inFileSearch";
+import { extractSingleLineSelection } from "../utils/inFileSearch";
 import { sanitizeMarkdownHtml } from "../utils/sanitizeHtml";
 import { registerFindHandler } from "../utils/findBridge";
 import type { EditorTab, FilePreviewResult } from "../types";
@@ -102,10 +99,16 @@ const ReadOnlyFilePreview = React.memo(function ReadOnlyFilePreview({
   const wrap = useCodeWrap();
   const blameEnabled = useCodeBlame();
 
-  // 文件内查找浮层状态 (Ctrl+F)
-  const [findOpen, setFindOpen] = useState(false);
-  const [findOptions, setFindOptions] = useState<FindQueryOptions>(DEFAULT_FIND_OPTIONS);
-  const [findFocusNonce, setFindFocusNonce] = useState(0);
+  // 文件内查找状态 (Ctrl+F)：查询、选项与打开状态来自工作区共享会话，
+  // 当前匹配索引与滚动位置仍属于本文件视图。
+  const {
+    open: findOpen,
+    options: findOptions,
+    focusNonce: findFocusNonce,
+    openFind: openSessionFind,
+    closeFind: closeSessionFind,
+    setOptions: setFindOptions,
+  } = useFileFindSession(workdir);
   const [activeMatchIdx, setActiveMatchIdx] = useState(0);
   const [findNavNonce, setFindNavNonce] = useState(0);
   const [dismissedTabHighlight, setDismissedTabHighlight] = useState(false);
@@ -117,6 +120,7 @@ const ReadOnlyFilePreview = React.memo(function ReadOnlyFilePreview({
 
   useEffect(() => {
     setDismissedTabHighlight(false);
+    setActiveMatchIdx(0);
   }, [path, jumpNonce]);
 
   const loadFile = useCallback(async () => {
@@ -285,35 +289,28 @@ const ReadOnlyFilePreview = React.memo(function ReadOnlyFilePreview({
       data.text_content !== undefined,
   );
 
-  const openFind = useCallback(() => {
-    if (!canSearchText) return;
-    const sel = extractSingleLineSelection();
-    if (sel) {
-      setFindOptions((prev) => ({ ...prev, query: sel }));
-    } else if (!findOptions.query && activeTab?.searchHighlight?.query && !dismissedTabHighlight) {
-      const h = activeTab.searchHighlight;
-      setFindOptions({
-        query: h.query,
-        caseSensitive: h.caseSensitive,
-        wholeWord: h.wholeWord,
-        useRegex: h.useRegex,
-      });
-    }
-    setFindOpen(true);
-    setFindFocusNonce((n) => n + 1);
-  }, [
-    canSearchText,
-    findOptions.query,
-    activeTab?.searchHighlight,
-    dismissedTabHighlight,
-  ]);
+  const openFind = useCallback(
+    (explicitQuery?: string) => {
+      if (!canSearchText) return;
+      const selected = explicitQuery === undefined ? extractSingleLineSelection() : "";
+      const highlight = !dismissedTabHighlight ? activeTab?.searchHighlight : undefined;
+      const fallback = highlight
+        ? {
+            query: highlight.query,
+            caseSensitive: highlight.caseSensitive,
+            wholeWord: highlight.wholeWord,
+            useRegex: highlight.useRegex,
+          }
+        : null;
+      // 显式命令查询 > 当前选中文本 > 已有查询 > 全局搜索高亮（仅在没有查询时）。
+      openSessionFind(explicitQuery ?? (selected || undefined), fallback);
+    },
+    [canSearchText, activeTab?.searchHighlight, dismissedTabHighlight, openSessionFind],
+  );
 
   // 命令面板的「在当前文件查找」通过这里请求打开查找框，不再伪造快捷键事件。
   useEffect(() => {
-    registerFindHandler((query) => {
-      if (query !== undefined) setFindOptions((prev) => ({ ...prev, query }));
-      openFind();
-    });
+    registerFindHandler(openFind);
     return () => registerFindHandler(null);
   }, [openFind]);
 
@@ -363,6 +360,7 @@ const ReadOnlyFilePreview = React.memo(function ReadOnlyFilePreview({
     findOptions.wholeWord,
     findOptions.useRegex,
     findOpen,
+    path,
   ]);
 
   const activeFindMatch =
@@ -383,9 +381,9 @@ const ReadOnlyFilePreview = React.memo(function ReadOnlyFilePreview({
   }, [findOccurrences.length]);
 
   const closeFind = useCallback(() => {
-    setFindOpen(false);
+    closeSessionFind();
     setDismissedTabHighlight(true);
-  }, []);
+  }, [closeSessionFind]);
 
   // 文件内查找导航：滚至当前活跃命中行与水平列位置
   useEffect(() => {
@@ -516,7 +514,7 @@ const ReadOnlyFilePreview = React.memo(function ReadOnlyFilePreview({
           tooltip="在当前文件中查找 (Ctrl+F)"
           variant={findOpen ? "active" : "ghost"}
           icon={<Search size={13} />}
-          onClick={openFind}
+          onClick={() => openFind()}
         />
       )}
 
@@ -554,7 +552,7 @@ const ReadOnlyFilePreview = React.memo(function ReadOnlyFilePreview({
 
       <div className="flex-1 overflow-hidden min-h-0 relative bg-vsc-editor flex flex-col">
         <FindWidget
-          open={findOpen}
+          open={findOpen && canSearchText}
           options={findOptions}
           onOptionsChange={setFindOptions}
           totalMatches={findOccurrences.length}
