@@ -59,6 +59,8 @@ export function useTerminals(api: RepositoryApi, workspace: string | null, onErr
   const flushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** 防止双击“新建终端”同时创建多个会话。 */
   const creating = useRef(false);
+  /** 正在等待后端关闭的终端，避免重复点击关闭按钮发出多次请求。 */
+  const closing = useRef(new Set<string>());
 
   const flushBuffered = useCallback(() => {
     flushTimer.current = null;
@@ -140,18 +142,35 @@ export function useTerminals(api: RepositoryApi, workspace: string | null, onErr
     if (workspace) setActiveByWorkspace((prev) => ({ ...prev, [workspaceIdentity(workspace)]: null }));
   }, [workspace]);
 
-  const closeTerminal = useCallback((terminalId: string) => {
-    const target = terminals.find((item) => item.terminal_id === terminalId);
+  /**
+   * 关闭终端标签。必须先等后端结束该终端的进程树（`closeTerminal`）成功再移除 UI，
+   * 否则终端里可能正跑着 dev server 等服务，UI 关掉后进程会变成孤儿；失败时保留标签
+   * 并通过 onError 提示。只关闭终端自身，不会误停脚本面板里的运行实例。
+   */
+  const closeTerminal = useCallback(async (terminalId: string) => {
+    // 用移除前的最新列表计算相邻终端；关闭要等待后端，期间列表可能已被其它操作更新。
+    const target = terminalsRef.current.find((item) => item.terminal_id === terminalId);
     if (!target) return;
-    void api.closeTerminal(terminalId).catch(onError);
+    if (closing.current.has(terminalId)) return;
+    closing.current.add(terminalId);
+    try {
+      await api.closeTerminal(terminalId);
+    } catch (error) {
+      onError(error);
+      return;
+    } finally {
+      closing.current.delete(terminalId);
+    }
     setTerminals((prev) => prev.filter((item) => item.terminal_id !== terminalId));
     setActiveByWorkspace((prev) => {
       const key = workspaceIdentity(target.workspace);
       if (prev[key] !== terminalId) return prev;
-      const others = terminals.filter((item) => item.workspace === target.workspace && item.terminal_id !== terminalId);
+      const others = terminalsRef.current.filter(
+        (item) => item.terminal_id !== terminalId && sameWorkspace(item.workspace, target.workspace),
+      );
       return { ...prev, [key]: others[others.length - 1]?.terminal_id ?? null };
     });
-  }, [api, onError, terminals]);
+  }, [api, onError]);
 
   const visibleTerminals = terminals.filter((item) => workspace && sameWorkspace(item.workspace, workspace));
   return { terminals: visibleTerminals, activeTerminalId, openTerminal, selectTerminal, selectScriptRun, closeTerminal, addOutput };

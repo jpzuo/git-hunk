@@ -18,7 +18,14 @@ async function openImportSource(page: Page, extra = "") {
 async function linkBox(page: Page, text: string, root = editor(page)) {
   const link = root.locator(".cm-import-link").filter({ hasText: text }).first();
   await expect(link).toBeVisible();
-  const box = await link.boundingBox();
+  let box: Awaited<ReturnType<typeof link.boundingBox>> = null;
+  // CodeMirror 可能在异步语言加载完成后重新落盘链接装饰，轮询到稳定布局盒再点击。
+  await expect
+    .poll(async () => {
+      box = await link.boundingBox();
+      return box?.width ?? 0;
+    }, { message: `import link ${text} should have a layout box` })
+    .toBeGreaterThan(0);
   expect(box, `import link ${text} should have a layout box`).not.toBeNull();
   return box!;
 }
@@ -120,4 +127,123 @@ test("the editable side of a working-tree diff can open imports; the old side is
   await expect(page.locator('[data-tab-id="preview:lib.ts"]')).toHaveCount(1);
   await expect(editor(page)).toContainText("export const helper = 1;");
   await expect(page.locator('[data-tab-id="workdir:unstaged:file.ts"]')).toHaveCount(1);
+});
+
+test("every character and both edges of a visible import link activate; the surrounding quotes do not", async ({ page }) => {
+  await openImportSource(page);
+  const link = editor(page).locator(".cm-import-link").filter({ hasText: "./lib" }).first();
+  const metrics = await link.evaluate((element) => {
+    const line = element.closest(".cm-line")!;
+    const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+    const chars: { text: string; inside: boolean; x: number; y: number; width: number; height: number }[] = [];
+    let node: Node | null;
+    while ((node = walker.nextNode())) {
+      const text = node.textContent ?? "";
+      for (let index = 0; index < text.length; index++) {
+        const range = document.createRange();
+        range.setStart(node, index);
+        range.setEnd(node, index + 1);
+        const rect = range.getBoundingClientRect();
+        if (rect.width <= 0) continue;
+        chars.push({
+          text: text[index], inside: element.contains(node),
+          x: rect.x, y: rect.y, width: rect.width, height: rect.height,
+        });
+      }
+    }
+    const box = element.getBoundingClientRect();
+    return { chars, box: { x: box.x, y: box.y, width: box.width, height: box.height } };
+  });
+
+  const inside = metrics.chars.filter((char) => char.inside);
+  expect(inside.map((char) => char.text).join("")).toBe("./lib");
+  const firstIndex = metrics.chars.indexOf(inside[0]);
+  const lastIndex = metrics.chars.indexOf(inside[inside.length - 1]);
+  const openQuote = metrics.chars[firstIndex - 1];
+  const closeQuote = metrics.chars[lastIndex + 1];
+  expect(openQuote?.text).toBe('"');
+  expect(closeQuote?.text).toBe('"');
+
+  const resolvedCount = async () => (await calls(page, "repo_resolve_import")).length;
+  let expected = await resolvedCount();
+  const ctrlClickAt = async (x: number, y: number) => {
+    await page.keyboard.down("Control");
+    try {
+      await page.mouse.click(x, y);
+    } finally {
+      await page.keyboard.up("Control");
+    }
+  };
+  const backToSource = async () => {
+    await page.locator('[data-tab-id="preview:file.ts"]').click();
+    await expect(editor(page).locator(".cm-import-link").filter({ hasText: "./lib" }).first()).toBeVisible();
+  };
+
+  const positions: { label: string; x: number; y: number }[] = [];
+  for (const [index, char] of inside.entries()) {
+    positions.push(
+      { label: `char ${index} '${char.text}' left eighth`, x: char.x + char.width * 0.08, y: char.y + char.height / 2 },
+      { label: `char ${index} '${char.text}' right eighth`, x: char.x + char.width * 0.92, y: char.y + char.height / 2 },
+    );
+  }
+  positions.push(
+    { label: "link box left edge", x: metrics.box.x + 0.5, y: metrics.box.y + metrics.box.height / 2 },
+    { label: "link box right edge", x: metrics.box.x + metrics.box.width - 0.5, y: metrics.box.y + metrics.box.height / 2 },
+  );
+
+  for (const position of positions) {
+    await ctrlClickAt(position.x, position.y);
+    expected += 1;
+    await expect.poll(resolvedCount, { message: position.label }).toBe(expected);
+    await expect(page.locator('[data-tab-id="preview:lib.ts"]')).toHaveCount(1);
+    await expect(editor(page)).toContainText("export const helper = 1;");
+    await backToSource();
+  }
+
+  for (const quote of [openQuote!, closeQuote!]) {
+    await ctrlClickAt(quote.x + quote.width / 2, quote.y + quote.height / 2);
+    await page.waitForTimeout(200);
+    expect(await resolvedCount()).toBe(expected);
+    await expect(editor(page)).toContainText('import missing from "./missing";');
+  }
+});
+
+test("the new side of a staged working-tree diff opens imports; the index side is not linked", async ({ page }) => {
+  await page.goto("/tests/fixtures/app.html?documents&staged&imports");
+  await page.getByRole("button", { name: "工作区", exact: true }).click();
+  await page.locator("aside").getByText("file.ts", { exact: true }).click();
+  await expect(page.locator('[data-tab-id="workdir:staged:file.ts"]')).toHaveCount(1);
+
+  const right = page.locator(".cm-merge-b");
+  const link = right.locator(".cm-import-link").filter({ hasText: "./lib" }).first();
+  await expect(link).toBeVisible();
+  await expect(page.locator(".cm-merge-a .cm-import-link")).toHaveCount(0);
+
+  await ctrlClick(page, right, "./lib");
+  await expect(page.locator('[data-tab-id="preview:lib.ts"]')).toHaveCount(1);
+  await expect(editor(page)).toContainText("export const helper = 1;");
+  const resolved = await calls(page, "repo_resolve_import");
+  expect(resolved).toHaveLength(1);
+  expect(resolved[0].args).toMatchObject({ importer: "file.ts", specifier: "./lib" });
+});
+
+test("the new side of a commit diff opens imports; the parent-version side is not linked", async ({ page }) => {
+  const first = "1".repeat(40);
+  await page.goto("/tests/fixtures/app.html?snapshot&imports");
+  await page.getByRole("button", { name: "提交历史", exact: true }).click();
+  await expect(page.getByRole("button", { name: "项目快照", exact: true })).toBeEnabled();
+  await page.locator("aside").getByText("file.ts", { exact: true }).click();
+  await expect(page.locator(`[data-tab-id="commit:${first}:file.ts"]`)).toHaveCount(1);
+
+  const right = page.locator(".cm-merge-b");
+  const link = right.locator(".cm-import-link").filter({ hasText: "./lib" }).first();
+  await expect(link).toBeVisible();
+  await expect(page.locator(".cm-merge-a .cm-import-link")).toHaveCount(0);
+
+  await ctrlClick(page, right, "./lib");
+  await expect(page.locator('[data-tab-id="preview:lib.ts"]')).toHaveCount(1);
+  await expect(editor(page)).toContainText("export const helper = 1;");
+  const resolved = await calls(page, "repo_resolve_import");
+  expect(resolved).toHaveLength(1);
+  expect(resolved[0].args).toMatchObject({ importer: "file.ts", specifier: "./lib" });
 });

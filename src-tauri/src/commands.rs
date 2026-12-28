@@ -106,6 +106,11 @@ pub async fn repo_save_text_document(app: tauri::AppHandle, workspace: String, p
     run_with_repo_write(app, workspace, move |repo| crate::documents::save(repo.workdir().ok_or(AppError::NoRepo)?, &path, &content, &expected_version, recreate)).await
 }
 
+#[tauri::command]
+pub async fn repo_save_text_document_as(app: tauri::AppHandle, workspace: String, path: String, content: String, overwrite: bool) -> AppResult<crate::documents::SaveAsResult> {
+    run_with_repo_write(app, workspace, move |repo| crate::documents::save_as(repo.workdir().ok_or(AppError::NoRepo)?, &path, &content, overwrite)).await
+}
+
 /// Resolve a static import specifier to a workspace-relative source path.
 #[tauri::command]
 pub async fn repo_resolve_import(

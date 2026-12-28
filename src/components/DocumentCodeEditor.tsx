@@ -8,8 +8,9 @@ import { detectLanguage } from "../highlighter";
 import { rawDocumentField, restoreDocumentEndings, subscribeDocumentContent, updateDocument, type DocumentModel } from "../documents/store";
 import { documentSyntaxHighlight } from "../documents/syntaxHighlight";
 import { FindWidget } from "./FindWidget";
-import { DEFAULT_FIND_OPTIONS, compileFindRegex, findMatchesInLine, type FindQueryOptions } from "../utils/inFileSearch";
+import { compileFindRegex, findMatchesInLine } from "../utils/inFileSearch";
 import { registerFindHandler } from "../utils/findBridge";
+import { useFileFindSession } from "../hooks/useFileFindSession";
 import type { EditorTab } from "../types";
 import type { FileBlameHunk } from "../historyTypes";
 import { EditorDiffMinimap } from "./EditorDiffMinimap";
@@ -114,8 +115,12 @@ export function DocumentCodeEditor({ doc, wrap, original, originalExists = true,
   const [diffGeometry, setDiffGeometry] = useState<DiffGeometry | null>(null);
   const configuration = useRef({ wrap: new Compartment(), leftWrap: new Compartment(), syntax: new Compartment(), permission: new Compartment(), blame: new Compartment(), themeMode: new Compartment() });
   const props = useRef({ onSelectLine, onSelectBaselineLine, onImportActivate }); props.current = { onSelectLine, onSelectBaselineLine, onImportActivate };
-  const [findOpen, setFindOpen] = useState(false), [focusNonce, setFocusNonce] = useState(0);
-  const [options, setOptions] = useState<FindQueryOptions>(DEFAULT_FIND_OPTIONS), [index, setIndex] = useState(0);
+  // Query/options/open state lives in the workspace-wide find session so switching
+  // files (which remounts this editor) or diff tabs keeps the same find request.
+  // The active match index is per file and resets below when the file or activity changes.
+  const { open: findOpen, options, focusNonce, openFind: openSessionFind, closeFind: closeSessionFind, setOptions } = useFileFindSession(doc.workspace);
+  const findActive = isActive && findOpen;
+  const [index, setIndex] = useState(0);
   const [dismissedHighlight, setDismissedHighlight] = useState(false);
   const [activeLine, setActiveLine] = useState(1);
   const [blameCard, setBlameCard] = useState<{hunk: FileBlameHunk; top: number; left: number} | null>(null);
@@ -125,7 +130,7 @@ export function DocumentCodeEditor({ doc, wrap, original, originalExists = true,
     if (!hostRect) return;
     setBlameCard({hunk, top: rect.bottom - hostRect.top + 6, left: Math.max(8, rect.left - hostRect.left)});
   };
-  const query = findOpen ? options : !dismissedHighlight ? activeTab?.searchHighlight : undefined;
+  const query = findActive ? options : !dismissedHighlight ? activeTab?.searchHighlight : undefined;
   const compiled = useMemo(() => query ? compileFindRegex(query) : {regex: null, error: null}, [query]);
   const matches = useMemo(() => {
     const result: {from: number; to: number; side: "left" | "right"}[] = [];
@@ -141,6 +146,15 @@ export function DocumentCodeEditor({ doc, wrap, original, originalExists = true,
     return result;
   }, [compiled, original, doc.key, doc.generation, contentVersion]);
   const active = matches.length ? Math.min(index, matches.length - 1) : 0;
+  // A different file starts with fresh view state. Only the query/options/open flag
+  // is shared; a dismissed global-search highlight may apply again in the new file.
+  useEffect(() => {
+    setDismissedHighlight(false);
+    setIndex(0);
+  }, [doc.key]);
+  useEffect(() => {
+    if (isActive) setDismissedHighlight(false);
+  }, [isActive]);
   useLayoutEffect(() => {
     if (!host.current) return;
     const config = configuration.current;
@@ -240,20 +254,23 @@ export function DocumentCodeEditor({ doc, wrap, original, originalExists = true,
   useEffect(() => {
     const editor = view.current; if (!editor) return;
     for (const [side, pane] of [["left", leftView.current], ["right", editor]] as const) {
-      const decorations = matches.flatMap((match, i) => match.side === side ? [Decoration.mark({class: findOpen && i === active ? "document-find-active" : "document-find"}).range(match.from, match.to)] : []);
+      const decorations = matches.flatMap((match, i) => match.side === side ? [Decoration.mark({class: findActive && i === active ? "document-find-active" : "document-find"}).range(match.from, match.to)] : []);
       pane?.dispatch({effects: setSearchMarks.of(Decoration.set(decorations, true))});
     }
-  }, [contentVersion, doc.generation, original, readOnly, options, findOpen, active, activeTab?.searchHighlight, dismissedHighlight]);
+  }, [contentVersion, doc.generation, original, readOnly, options, findActive, active, activeTab?.searchHighlight, dismissedHighlight]);
   const openFind = (query?: string) => {
     const editor = leftView.current?.hasFocus ? leftView.current : view.current; const selection = editor?.state.selection.main;
     const selected = selection && editor?.state.sliceDoc(selection.from, selection.to);
-    setOptions(previous => ({...previous, query: query ?? (selected && !selected.includes("\n") ? selected : previous.query || activeTab?.searchHighlight?.query || "")}));
-    setFindOpen(true); setFocusNonce(n => n + 1);
+    const explicit = query ?? (selected && !selected.includes("\n") ? selected : undefined);
+    // Keep the historical editor behaviour: a global-search highlight only
+    // supplies the query when the session is empty and keeps the toggle state.
+    openSessionFind(explicit ?? (!options.query ? activeTab?.searchHighlight?.query || undefined : undefined));
   };
   const navigate = (direction: number) => {
     const next = matches.length ? (active + direction + matches.length) % matches.length : 0; setIndex(next);
     const match = matches[next]; if (match) (match.side === "left" ? leftView.current : view.current)?.dispatch({effects: EditorView.scrollIntoView(match.from, {y: "center"})});
   };
+  const closeFind = () => { closeSessionFind(); setDismissedHighlight(true); view.current?.focus(); };
   useEffect(() => {
     if (!isActive) return;
     if (!readOnly) registerFindHandler(openFind);
@@ -261,7 +278,7 @@ export function DocumentCodeEditor({ doc, wrap, original, originalExists = true,
       if ((event.target as HTMLElement)?.closest('[role="dialog"], .modal-backdrop') || event.isComposing) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") { event.preventDefault(); openFind(); }
       if (findOpen && event.key === "F3") { event.preventDefault(); navigate(event.shiftKey ? -1 : 1); }
-      if (findOpen && event.key === "Escape") { event.preventDefault(); setFindOpen(false); setDismissedHighlight(true); view.current?.focus(); }
+      if (findOpen && event.key === "Escape") { event.preventDefault(); closeFind(); }
     };
     window.addEventListener("keydown", onKey);
     return () => { if (!readOnly) registerFindHandler(null); window.removeEventListener("keydown", onKey); };
@@ -276,11 +293,12 @@ export function DocumentCodeEditor({ doc, wrap, original, originalExists = true,
   useEffect(() => {
     view.current?.dispatch({effects: configuration.current.blame.reconfigure(blameEnabled ? blameExtension(blame, activeLine, handleBlameClick) : [])});
   }, [blame, activeLine, blameEnabled]);
-  useEffect(() => { setIndex(0); }, [options]);
+  useEffect(() => { setIndex(0); }, [options, doc.key, isActive]);
   useEffect(() => {
+    if (!findActive) return;
     const match = matches[active];
-    if (findOpen && match) (match.side === "left" ? leftView.current : view.current)?.dispatch({effects: EditorView.scrollIntoView(match.from, {y: "center"})});
-  }, [options, findOpen, active]);
+    if (match) (match.side === "left" ? leftView.current : view.current)?.dispatch({effects: EditorView.scrollIntoView(match.from, {y: "center"})});
+  }, [options, findActive, active, doc.key]);
   useEffect(() => {
     const close = (event: MouseEvent) => { if (!(event.target as HTMLElement).closest(".cm-blame-card, .cm-blame-inline")) setBlameCard(null); };
     const key = (event: KeyboardEvent) => { if (event.key === "Escape") setBlameCard(null); };
@@ -288,8 +306,8 @@ export function DocumentCodeEditor({ doc, wrap, original, originalExists = true,
     return () => { window.removeEventListener("mousedown", close); window.removeEventListener("keydown", key); };
   }, []);
   return <div className="relative min-h-0 flex-1 overflow-hidden">
-    <FindWidget open={findOpen} options={options} onOptionsChange={setOptions} totalMatches={matches.length} activeIndex={active} regexError={compiled.error} focusNonce={focusNonce}
-      onNext={() => navigate(1)} onPrev={() => navigate(-1)} onClose={() => { setFindOpen(false); setDismissedHighlight(true); view.current?.focus(); }} />
+    <FindWidget open={findActive} options={options} onOptionsChange={setOptions} totalMatches={matches.length} activeIndex={active} regexError={compiled.error} focusNonce={focusNonce}
+      onNext={() => navigate(1)} onPrev={() => navigate(-1)} onClose={closeFind} />
     <div className="flex h-full min-h-0">
       <div className="relative h-full min-h-0 min-w-0 flex-1">
         <div ref={host} className="h-full w-full min-w-0" />

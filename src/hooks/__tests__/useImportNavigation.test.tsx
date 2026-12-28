@@ -4,14 +4,26 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DocumentModel } from "../../documents/store";
 import type { ImportResolution } from "../../types";
-import { useImportNavigation } from "../useImportNavigation";
+import { useImportNavigation, type ImportImporter } from "../useImportNavigation";
 
 const apiState = vi.hoisted(() => ({
   isCurrent: vi.fn(() => true),
   resolveImport: vi.fn(),
+  /** When true, createApi returns a session-bound client like the real API. */
+  sessioned: false,
+  generation: 1,
 }));
 
-vi.mock("../../api", () => ({ createApi: () => apiState }));
+vi.mock("../../api", () => ({
+  createApi: () => {
+    if (!apiState.sessioned) return apiState;
+    const captured = apiState.generation;
+    return {
+      isCurrent: () => apiState.generation === captured,
+      resolveImport: apiState.resolveImport,
+    };
+  },
+}));
 
 const doc = { key: "/ws/src/source.ts", workspace: "/ws", path: "src/source.ts" } as DocumentModel;
 let host: HTMLDivElement;
@@ -20,7 +32,7 @@ let activate: ((specifier: string) => void) | undefined;
 
 function Harness(props: {
   workspace?: string | null;
-  document?: DocumentModel | null;
+  document?: ImportImporter | null;
   openImport?: (path: string) => void;
   showToast?: (kind: "info" | "error", text: string) => void;
 }) {
@@ -49,6 +61,8 @@ beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   apiState.isCurrent.mockReturnValue(true);
   apiState.resolveImport.mockReset();
+  apiState.sessioned = false;
+  apiState.generation = 1;
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -146,10 +160,56 @@ describe("useImportNavigation", () => {
     expect(openImport).not.toHaveBeenCalled();
   });
 
+  it("captures the workspace session for each activation instead of freezing the mount-time generation", async () => {
+    apiState.sessioned = true;
+    apiState.generation = 1;
+    const openImport = vi.fn();
+    apiState.resolveImport.mockResolvedValue({ status: "resolved", path: "src/target.ts" } satisfies ImportResolution);
+    await render({ openImport });
+
+    // The same workspace was re-activated (switch away and back) while this
+    // hook instance stayed mounted; a mount-time session capture is now stale.
+    apiState.generation = 2;
+    await act(async () => { activate?.("./target"); });
+    await act(async () => { await Promise.resolve(); });
+
+    expect(apiState.resolveImport).toHaveBeenCalledWith("src/source.ts", "./target");
+    expect(openImport).toHaveBeenCalledWith("src/target.ts");
+  });
+
+  it("still drops a result when the workspace session changes while a request is in flight", async () => {
+    apiState.sessioned = true;
+    apiState.generation = 1;
+    const openImport = vi.fn();
+    const pending = deferred<ImportResolution>();
+    apiState.resolveImport.mockReturnValueOnce(pending.promise);
+    await render({ openImport });
+
+    await act(async () => { activate?.("./slow"); });
+    apiState.generation = 2;
+    await act(async () => {
+      pending.resolve({ status: "resolved", path: "src/never.ts" });
+      await pending.promise;
+    });
+    expect(openImport).not.toHaveBeenCalled();
+  });
+
+  it("accepts a lightweight importer ({ key, path }) without a full editable document", async () => {
+    const openImport = vi.fn();
+    apiState.resolveImport.mockResolvedValue({ status: "resolved", path: "src/target.ts" } satisfies ImportResolution);
+    await render({ openImport, document: { key: "/ws/src/view.ts", path: "src/view.ts" } as DocumentModel });
+
+    await act(async () => { activate?.("./target"); });
+    expect(apiState.resolveImport).toHaveBeenCalledWith("src/view.ts", "./target");
+    expect(openImport).toHaveBeenCalledWith("src/target.ts");
+  });
+
   it("exposes no activation callback when the surface intentionally has no opener", async () => {
     await render({ document: null });
     expect(activate).toBeUndefined();
     await render({ openImport: undefined });
+    expect(activate).toBeUndefined();
+    await render({ workspace: null, openImport: vi.fn() });
     expect(activate).toBeUndefined();
   });
 });

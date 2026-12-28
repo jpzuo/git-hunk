@@ -1,10 +1,19 @@
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { createApi } from "../api";
-import type { DocumentModel } from "../documents/store";
 import type { ImportResolution, ImportUnresolvedReason } from "../types";
 
 type ShowToast = (kind: "info" | "error", text: string) => void;
 type OpenImport = (path: string) => void;
+
+/**
+ * The importer fields needed to resolve an import. DocumentModel satisfies
+ * this, and read-only diff views can pass `{ key: documentKey(workspace, path),
+ * path }` without loading a full editable document.
+ */
+export interface ImportImporter {
+  key: string;
+  path: string;
+}
 
 const UNRESOLVED_MESSAGES: Record<ImportUnresolvedReason, string> = {
   not_found: "未找到对应的本地文件",
@@ -23,15 +32,14 @@ function displaySpecifier(specifier: string): string {
  */
 export function useImportNavigation(
   workspace: string | null,
-  doc: DocumentModel | null | undefined,
+  doc: ImportImporter | null | undefined,
   openImport?: OpenImport,
   showToast?: ShowToast,
 ): ((specifier: string) => void) | undefined {
-  const api = useMemo(() => (workspace ? createApi(workspace) : null), [workspace]);
   const requestRef = useRef(0);
   const liveRef = useRef(true);
-  const currentRef = useRef({ doc, openImport, showToast });
-  currentRef.current = { doc, openImport, showToast };
+  const currentRef = useRef({ workspace, doc, openImport, showToast });
+  currentRef.current = { workspace, doc, openImport, showToast };
 
   useEffect(() => {
     liveRef.current = true;
@@ -39,19 +47,28 @@ export function useImportNavigation(
       liveRef.current = false;
       requestRef.current += 1;
     };
-  }, [api, doc?.key]);
+  }, []);
 
   const activate = useCallback(
     (specifier: string) => {
       const current = currentRef.current;
-      if (!api || !current.doc || !current.openImport) return;
+      const workspace = current.workspace;
+      if (!workspace || !current.doc || !current.openImport) return;
+      // Capture the session for this activation instead of at hook mount: a
+      // workspace can be re-activated after this component mounted, which
+      // starts a new session generation. A mount-time capture would stay
+      // stale forever and silently drop every subsequent click, while this
+      // capture still rejects the request if the workspace switches while the
+      // resolution is in flight.
+      const api = createApi(workspace);
       const docKey = current.doc.key;
       const sequence = ++requestRef.current;
       const currentRequest = () =>
         liveRef.current &&
         sequence === requestRef.current &&
         api.isCurrent() &&
-        currentRef.current.doc?.key === docKey;
+        currentRef.current.doc?.key === docKey &&
+        currentRef.current.workspace === workspace;
 
       void api.resolveImport(current.doc.path, specifier)
         .then((result: ImportResolution) => {
@@ -72,10 +89,10 @@ export function useImportNavigation(
           if (!currentRequest()) return;
           const message = cause instanceof Error ? cause.message : String(cause);
           currentRef.current.showToast?.("error", `解析导入路径失败：${message}`);
-        });
+      });
     },
-    [api],
+    [],
   );
 
-  return openImport && doc ? activate : undefined;
+  return workspace && openImport && doc ? activate : undefined;
 }

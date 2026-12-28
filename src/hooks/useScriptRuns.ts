@@ -243,15 +243,33 @@ export function useScriptRuns(
     );
   }, []);
 
+  /**
+   * 关闭脚本输出标签。
+   *
+   * 运行中的脚本必须先等后端 `stopScript` 成功（结束整棵进程树）再移除 UI 记录，
+   * 避免 dev server 等后台服务变成孤儿进程；停止失败时保留标签并交给 onError 提示。
+   * 已结束的标签无需再停进程，直接关闭。
+   */
   const handleCloseScriptRunTab = useCallback(
-    (runId: string) => {
+    async (runId: string) => {
       const target = scriptRuns.find((r) => r.run_id === runId);
       if (target?.status === "running") {
-        void api.stopScript(runId).catch(() => {});
+        // 与「停止」按钮共用同一把锁：停止/关闭并发触发时只发一次 stopScript，
+        // 成功后的关闭由先发起的那个调用完成，失败则两边都保留标签。
+        if (stopping.current.has(runId)) return;
+        stopping.current.add(runId);
+        try {
+          await api.stopScript(runId);
+        } catch (e) {
+          handleError(e);
+          return;
+        } finally {
+          stopping.current.delete(runId);
+        }
       }
       closeRunRecord(runId);
     },
-    [api, closeRunRecord, scriptRuns],
+    [api, closeRunRecord, handleError, scriptRuns],
   );
 
   useTauriEvent<ScriptOutputEvent>("script://output", (event) => {

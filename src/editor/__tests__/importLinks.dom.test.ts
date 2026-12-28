@@ -53,10 +53,13 @@ function linkElements(view: EditorView): HTMLElement[] {
   return [...view.contentDOM.querySelectorAll<HTMLElement>(`.${IMPORT_LINK_CLASS}`)];
 }
 
-function stubCoords(view: EditorView): void {
+function stubCoords(
+  view: EditorView,
+  hit: ((coords: { x: number; y: number }) => { pos: number; assoc: number }) | null = null,
+): void {
   Object.defineProperty(view, "posAndSideAtCoords", {
     configurable: true,
-    value: (coords: { x: number; y: number }) => ({ pos: coords.x, assoc: 1 }),
+    value: (coords: { x: number; y: number }) => hit ? hit(coords) : { pos: coords.x, assoc: 1 },
   });
 }
 
@@ -190,6 +193,92 @@ describe("importLinksExtension in jsdom", () => {
     expect(first).not.toHaveBeenCalled();
     expect(second).toHaveBeenCalledTimes(1);
     expect(second).toHaveBeenCalledWith("./mod");
+  });
+
+  it("resolves the specifier from the decorated link element that received the event", () => {
+    const doc = 'import x from "./mod";';
+    const onActivate = vi.fn();
+    const { view } = mount(doc, { links: { onActivate } });
+    // Fractional scaling / a stale measurement can make coordinate hit testing
+    // land on the opening quote even though the browser delivered the event to
+    // the decorated link itself.
+    stubCoords(view, () => ({ pos: doc.indexOf('"'), assoc: 1 }));
+    const link = linkElements(view)[0];
+    expect(link).toBeTruthy();
+
+    // Syntax highlighting nests token spans inside the link; the mousedown
+    // target is therefore usually a child element rather than the mark itself.
+    const token = document.createElement("span");
+    token.textContent = "./mod";
+    link.replaceChildren(token);
+
+    fireMouse(token, "mousedown", { clientX: 1, clientY: 1, ctrlKey: true });
+    expect(view.contentDOM.classList.contains(IMPORT_LINKS_ARMED_CLASS)).toBe(true);
+    fireMouse(token, "mouseup", { clientX: 1, clientY: 1, ctrlKey: true });
+    expect(onActivate).toHaveBeenCalledTimes(1);
+    expect(onActivate).toHaveBeenLastCalledWith("./mod");
+  });
+
+  it("does not trust a stale link element target after the document changed", () => {
+    const doc = 'import x from "./mod";';
+    const onActivate = vi.fn();
+    const { view } = mount(doc, { links: { onActivate } });
+    const link = linkElements(view)[0];
+    const token = document.createElement("span");
+    token.textContent = "./mod";
+    link.replaceChildren(token);
+
+    fireMouse(token, "mousedown", { clientX: 1, ctrlKey: true });
+    view.dispatch({ changes: { from: 0, insert: " " } });
+    // The old DOM node is still connected until CodeMirror re-renders, but the
+    // pending activation was cancelled by the document change.
+    fireMouse(view.contentDOM, "mouseup", { clientX: doc.indexOf("./mod") + 1, ctrlKey: true });
+    expect(onActivate).not.toHaveBeenCalled();
+  });
+
+  it("does not activate when the event target is the quote next to a link", () => {
+    const doc = 'import x from "./mod";';
+    const onActivate = vi.fn();
+    const { view } = mount(doc, { links: { onActivate } });
+    stubCoords(view, () => ({ pos: doc.indexOf("./mod") + 1, assoc: 1 }));
+    const line = view.contentDOM.querySelector(".cm-line")!;
+    const quote = document.createElement("span");
+    quote.textContent = '"';
+    line.append(quote);
+
+    fireMouse(quote, "mousedown", { clientX: 1, ctrlKey: true });
+    fireMouse(quote, "mouseup", { clientX: 1, ctrlKey: true });
+    expect(onActivate).not.toHaveBeenCalled();
+  });
+
+  it("accepts a press inside the link's painted box when the browser attributes the event to the adjacent token", () => {
+    const doc = 'import x from "./mod";';
+    const onActivate = vi.fn();
+    const { view } = mount(doc, { links: { onActivate } });
+    const link = linkElements(view)[0];
+    const quote = document.createElement("span");
+    quote.textContent = '"';
+    view.contentDOM.querySelector(".cm-line")!.append(quote);
+    // jsdom has no layout; give the link a painted box covering the click.
+    // (In Chromium the last pixel column of a link can be attributed to the
+    // adjacent quote token even though it is still inside this box.)
+    Object.defineProperty(link, "getClientRects", {
+      configurable: true,
+      value: () => [{ left: 10, right: 20, top: 10, bottom: 20 }],
+    });
+    stubCoords(view, () => ({ pos: doc.indexOf("./mod") - 1, assoc: 1 }));
+
+    fireMouse(quote, "mousedown", { clientX: 19, clientY: 15, ctrlKey: true });
+    fireMouse(quote, "mouseup", { clientX: 19, clientY: 15, ctrlKey: true });
+    expect(onActivate).toHaveBeenCalledTimes(1);
+    expect(onActivate).toHaveBeenLastCalledWith("./mod");
+
+    // Clicking in the middle of the quote is outside the painted link box and
+    // must stay inert even if coordinate estimates disagree.
+    onActivate.mockClear();
+    fireMouse(quote, "mousedown", { clientX: 30, clientY: 15, ctrlKey: true });
+    fireMouse(quote, "mouseup", { clientX: 30, clientY: 15, ctrlKey: true });
+    expect(onActivate).not.toHaveBeenCalled();
   });
 
   it("arms only while the modifier is held and clears on release, leave and blur", () => {

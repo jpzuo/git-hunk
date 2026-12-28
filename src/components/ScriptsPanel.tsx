@@ -268,17 +268,21 @@ export const ScriptsPanel = React.memo(function ScriptsPanel({
                         return (
                           <div
                             key={script.id}
-                            className={`group mx-1.5 flex min-h-[34px] cursor-pointer items-center gap-2 rounded-lg py-1 pl-6 pr-2 transition-colors ${
+                            data-script-id={script.id}
+                            data-running={activeRun ? "true" : "false"}
+                            className={`group mx-1.5 flex min-h-[34px] items-center gap-2 rounded-lg py-1 pl-6 pr-2 transition-colors ${
+                              activeRun ? "cursor-pointer" : "cursor-default"
+                            } ${
                               isSelected
                                 ? "bg-vsc-selection text-vsc-fg-bright"
                                 : "text-vsc-fg hover:bg-vsc-hover"
                             }`}
                             title={`${script.display_command}${script.detail ? `\n${script.detail}` : ""}\n工作目录: ${script.cwd}`}
                             onClick={() => {
+                              // 预设脚本只能通过播放图标启动：未运行时点击整行不执行任何操作，
+                              // 运行中点击整行只选中对应运行实例，绝不重启/重复运行。
                               if (activeRun) {
                                 onSelectRun(activeRun.run_id);
-                              } else {
-                                onRunScript(script);
                               }
                             }}
                           >
@@ -334,13 +338,19 @@ export const ScriptsPanel = React.memo(function ScriptsPanel({
                                     variant="danger"
                                     tooltip="停止运行"
                                     icon={<Square size={11} className="fill-current" />}
-                                    onClick={() => onStopRun(activeRun.run_id)}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onStopRun(activeRun.run_id);
+                                    }}
                                   />
                                   <IconButton
                                     size="xs"
                                     tooltip="重启脚本"
                                     icon={<RotateCw size={12} />}
-                                    onClick={() => onRestartScript(script, activeRun.run_id)}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onRestartScript(script, activeRun.run_id);
+                                    }}
                                   />
                                 </>
                               ) : (
@@ -348,7 +358,10 @@ export const ScriptsPanel = React.memo(function ScriptsPanel({
                                   size="xs"
                                   tooltip={`运行 (${script.display_command})`}
                                   icon={<Play size={12} className="text-vsc-git-added" />}
-                                  onClick={() => onRunScript(script)}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onRunScript(script);
+                                  }}
                                 />
                               )}
                               <IconButton
@@ -356,7 +369,10 @@ export const ScriptsPanel = React.memo(function ScriptsPanel({
                                 align="right"
                                 tooltip="在外部终端打开所在目录"
                                 icon={<TerminalIcon size={12} />}
-                                onClick={() => onOpenExternalTerminal(script.cwd)}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onOpenExternalTerminal(script.cwd);
+                                }}
                               />
                             </div>
                           </div>

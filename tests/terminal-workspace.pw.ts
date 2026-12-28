@@ -52,6 +52,12 @@ test("脚本角标和控制台实例跟随当前工作区", async ({ page }) => 
 
   await page.locator(`[data-ws-path="${other}"]`).click();
   await expect(page.locator('[data-ws-path="/fixture/other"]')).toHaveClass(/bg-vsc-active-inactive/);
+  // 每个工作区保留自己的导航状态：B 未访问过脚本面板，不继承 A 的脚本视图。
+  await expect(page.getByRole("button", { name: "文件目录", exact: true })).toHaveClass(/bg-vsc-active-inactive/);
+  await expect(page.locator("[data-run-id]")).toHaveCount(0);
+  await expect(navScripts.locator("span > span")).toHaveText("1");
+  // 在 B 进入脚本面板后只显示 B 自己的运行实例。
+  await navScripts.click();
   await expect(page.locator("[data-run-id]")).toHaveCount(1);
   await expect(page.locator('[data-run-id="run-b"]')).toBeVisible();
   await expect(page.getByText("b-only", { exact: true })).toBeVisible();
