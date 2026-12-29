@@ -4,7 +4,7 @@ const calls = (page: Page, command: string) => page.evaluate(command =>
   (window as unknown as { __fixture: { calls: { command: string }[] } }).__fixture.calls.filter(call => call.command === command), command);
 
 async function openTags(page: Page) {
-  await page.getByRole("button", { name: "命令面板 Ctrl+Shift+P", exact: true }).click();
+  await page.getByRole("button", { name: "命令面板", exact: true }).click();
   const palette = page.getByRole("dialog", { name: "命令面板", exact: true });
   await palette.getByRole("combobox", { name: "搜索命令", exact: true }).fill("git.viewTags");
   await palette.getByRole("listbox").getByRole("option").first().click();

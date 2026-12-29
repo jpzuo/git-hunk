@@ -86,6 +86,7 @@ describe("快捷键目录与 keybindings 单一事实源", () => {
     expect(commandEntry("view.zoomIn").keyGroups).toEqual([["Ctrl", "="]]);
     expect(commandEntry("view.zoomOut").keyGroups).toEqual([["Ctrl", "-"]]);
     expect(commandEntry("view.zoomReset").keyGroups).toEqual([["Ctrl", "0"]]);
+    expect(commandEntry("explorer.search").keyGroups).toEqual([["Ctrl", "Shift", "E"]]);
     expect(commandEntry("explorer.rename").keyGroups).toEqual([["F2"]]);
     expect(commandEntry("explorer.delete").keyGroups).toEqual([["Delete"]]);
     expect(commandEntry("explorer.deletePermanent").keyGroups).toEqual([["Shift", "Delete"]]);
@@ -97,6 +98,19 @@ describe("快捷键目录与 keybindings 单一事实源", () => {
     expect(commandEntry("workspace.prev").keyGroups).toEqual([["Ctrl", "Shift", "Tab"]]);
     expect(commandEntry("view.searchFiles").keyGroups).toEqual([["Ctrl", "Shift", "F"]]);
     expect(commandEntry("git.revealInSideBar").keyGroups).toEqual([["Ctrl", "Shift", "G"]]);
+  });
+
+  it("新增 explorer.search：分类、标题、作用域与 macOS 键位映射", () => {
+    const search = commandEntry("explorer.search");
+    expect(search.category).toBe("explorer");
+    expect(search.title).toBe("搜索目录或文件名");
+    expect(search.scope).toBe("已打开仓库");
+    expect(search.description).toContain("搜索框");
+    expect(search.keyGroups).toEqual([["Ctrl", "Shift", "E"]]);
+    expect(search.macKeyGroups).toBeUndefined();
+    expect(getShortcutKeyGroups(search, "macos")).toEqual([["Cmd", "Shift", "E"]]);
+    expect(keybindings.find((binding) => binding.id === "explorer.search")?.keys).toEqual(["ctrl+shift+e"]);
+    expect(shortcutGroups.find((group) => group.id === "explorer")!.items[0].id).toBe("explorer.search");
   });
 
   it("条目 id 唯一，必填文案、键位与关键词完整", () => {
@@ -149,6 +163,15 @@ describe("快捷键目录与 keybindings 单一事实源", () => {
     expect(totalShortcutCount).toBe(shortcutEntries.length);
     expect(totalShortcutCount).toBeGreaterThanOrEqual(keybindings.length);
 
+    expect(totalShortcutCount).toBe(39);
+    expect(shortcutGroups.map((group) => [group.id, group.items.length])).toEqual([
+      ["general", 12],
+      ["files", 4],
+      ["explorer", 12],
+      ["git", 5],
+      ["panels", 6],
+    ]);
+
     for (const group of shortcutGroups) {
       expect(group.label.trim(), `${group.id} label`).not.toBe("");
       expect(group.description.trim(), `${group.id} description`).not.toBe("");
@@ -163,6 +186,9 @@ describe("快捷键目录与 keybindings 单一事实源", () => {
     expect(flattenedIds).toEqual(shortcutEntries.map((entry) => entry.id));
 
     expect(shortcutGroups.find((group) => group.id === "files")!.note).toContain("CodeMirror");
+    expect(shortcutGroups.find((group) => group.id === "explorer")!.description).toBe(
+      "目录/文件名搜索与文件树快捷键（作用域见标注）",
+    );
     expect(shortcutGroups.find((group) => group.id === "explorer")!.note).toContain("首字母");
   });
 
@@ -173,7 +199,6 @@ describe("快捷键目录与 keybindings 单一事实源", () => {
 
     const expectedReferenceIds = [
       "command-palette",
-      "command-palette-double-shift",
       "workspace.jump",
       "tabs.cycle",
       "tab.close",
@@ -194,13 +219,19 @@ describe("快捷键目录与 keybindings 单一事实源", () => {
       "palette.focus",
     ];
     expect(referenceEntries.map((entry) => entry.id)).toEqual(expect.arrayContaining(expectedReferenceIds));
+    expect(shortcutEntries.some((entry) => entry.id === "command-palette-double-shift")).toBe(false);
+    expect(referenceEntries.map((entry) => entry.id)).not.toContain("command-palette-double-shift");
     for (const entry of referenceEntries) {
       expect(bindingIds.has(entry.id), `${entry.id} 不应与 keybindings 命令同名`).toBe(false);
     }
 
     expect(entryById("command-palette").category).toBe("general");
-    expect(entryById("command-palette").keyGroups).toEqual([["Ctrl", "Shift", "P"]]);
-    expect(entryById("command-palette-double-shift").keyGroups).toEqual([["Shift", "Shift"]]);
+    expect(entryById("command-palette").title).toBe("打开命令面板");
+    expect(entryById("command-palette").description).toBe("连续轻按两次 Shift，快速打开命令面板");
+    expect(entryById("command-palette").keyGroups).toEqual([["Shift", "Shift"]]);
+    expect(entryById("command-palette").keywords).toEqual(
+      expect.arrayContaining(["双击", "双 Shift", "命令面板", "double shift"]),
+    );
     expect(entryById("workspace.jump").keyGroups).toEqual([["Alt", "1…9"]]);
     expect(entryById("tabs.cycle").keyGroups).toEqual([["Ctrl", "PageDown"], ["Ctrl", "PageUp"]]);
     expect(entryById("tab.close").keyGroups).toEqual([["Ctrl", "W"]]);
@@ -238,6 +269,8 @@ describe("快捷键搜索、分类与计数", () => {
     expect(matchedIds("提交")).toEqual(["git.commit"]);
     expect(matchedIds("切换分支")).toEqual(["git.checkout"]);
     expect(matchedIds("重命名")).toEqual(["explorer.rename"]);
+    expect(matchedIds("搜索目录或文件名")).toEqual(["explorer.search"]);
+    expect(matchedIds("目录 文件名")).toEqual(["explorer.search"]);
     expect(matchedIds("永久删除")).toEqual(["explorer.deletePermanent"]);
     expect(matchedIds("放大")).toEqual(["view.zoomIn"]);
     expect(matchedIds("查找 正则")).toEqual(["view.searchFiles", "view.findInFile"]);
@@ -251,19 +284,33 @@ describe("快捷键搜索、分类与计数", () => {
   });
 
   it("按键组合可搜索，并支持大小写与前后空白", () => {
-    expect(matchedIds("Ctrl+Shift+P")).toEqual(["command-palette"]);
-    expect(matchedIds("ctrl+shift+p")).toEqual(["command-palette"]);
-    expect(matchedIds("  CTRL+SHIFT+P  ")).toEqual(["command-palette"]);
-    expect(matchedIds("Ctrl + Shift + P")).toEqual(["command-palette"]);
+    // 命令面板唯一快捷键是 Shift+Shift；旧 Ctrl+Shift+P 不再命中任何条目。
+    expect(matchedIds("Ctrl+Shift+P")).toEqual([]);
+    expect(matchedIds("ctrl+shift+p")).toEqual([]);
+    expect(matchedIds("  CTRL+SHIFT+P  ")).toEqual([]);
+    expect(matchedIds("Ctrl + Shift + P")).toEqual([]);
+    expect(matchedIds("Shift+Shift")).toEqual(["command-palette"]);
+    expect(matchedIds("shift+shift")).toEqual(["command-palette"]);
+    expect(matchedIds("  Shift + Shift  ")).toEqual(["command-palette"]);
+    // 新增 explorer.search：Ctrl+Shift+E 支持大小写、空白与带空格写法。
+    expect(matchedIds("Ctrl+Shift+E")).toEqual(["explorer.search"]);
+    expect(matchedIds("ctrl+shift+e")).toEqual(["explorer.search"]);
+    expect(matchedIds("  CTRL+SHIFT+E  ")).toEqual(["explorer.search"]);
+    expect(matchedIds("Ctrl + Shift + E")).toEqual(["explorer.search"]);
     expect(matchedIds("Ctrl+S")).toEqual(["file.save"]);
     expect(matchedIds("Ctrl + S")).toEqual(["file.save"]);
     expect(matchedIds("Ctrl+S 保存")).toEqual(["file.save"]);
     expect(matchedIds("Ctrl+Shift+S")).toEqual(["file.saveAll"]);
     expect(matchedIds("Ctrl S")).toEqual(["file.save"]);
-    expect(matchedIds("Ctrl Shift P")).toEqual(["command-palette"]);
+    expect(matchedIds("Ctrl Shift P")).toEqual([]);
+    expect(matchedIds("Ctrl Shift E")).toEqual(["explorer.search"]);
+    expect(matchedIds("Shift Shift")).toEqual(["command-palette"]);
     expect(matchedIds("Shift Tab")).toEqual(["workspace.prev"]);
     expect(matchedIds("Alt Up")).toEqual(["changes.navigate", "palette.category"]);
-    expect(matchedIds("Ctrl Shift P", "all", "macos")).toEqual(["command-palette"]);
+    expect(matchedIds("Ctrl Shift P", "all", "macos")).toEqual([]);
+    expect(matchedIds("Cmd Shift P", "all", "macos")).toEqual([]);
+    expect(matchedIds("Cmd Shift E", "all", "macos")).toEqual(["explorer.search"]);
+    expect(matchedIds("Shift Shift", "all", "macos")).toEqual(["command-palette"]);
     expect(matchedIds("Cmd S", "all", "macos")).toEqual(["file.save"]);
     expect(matchedIds("Ctrl+B")).toEqual(["git.checkout"]);
     expect(matchedIds("Ctrl+Enter")).toEqual(["git.commit"]);
@@ -291,6 +338,9 @@ describe("快捷键搜索、分类与计数", () => {
     expect(matchedIds("Alt+1")).toEqual(["workspace.jump"]);
 
     expect(shortcutMatchesQuery(entryById("command-palette"), "命令 面板")).toBe(true);
+    expect(shortcutMatchesQuery(entryById("command-palette"), "Shift+Shift")).toBe(true);
+    expect(shortcutMatchesQuery(entryById("command-palette"), "Ctrl+Shift+P")).toBe(false);
+    expect(shortcutMatchesQuery(entryById("explorer.search"), "Ctrl+Shift+E")).toBe(true);
     expect(shortcutMatchesQuery(entryById("command-palette"), "命令 zzz")).toBe(false);
   });
 
@@ -311,6 +361,11 @@ describe("快捷键搜索、分类与计数", () => {
     }
 
     expect(matchedIds("分支", "git")).toEqual(["git.checkout"]);
+    expect(matchedIds("Ctrl+Shift+E", "explorer")).toEqual(["explorer.search"]);
+    expect(matchedIds("搜索目录或文件名", "explorer")).toEqual(["explorer.search"]);
+    expect(matchedIds("Ctrl+Shift+E", "general")).toEqual([]);
+    expect(matchedIds("Shift+Shift", "general")).toEqual(["command-palette"]);
+    expect(matchedIds("Shift+Shift", "explorer")).toEqual([]);
     expect(matchedIds("保存", "files")).toEqual(["file.save", "file.saveAll"]);
     expect(matchedIds("查找 正则", "files")).toEqual(["view.findInFile"]);
     expect(matchedIds("保存", "git")).toEqual([]);
@@ -327,6 +382,13 @@ describe("快捷键搜索、分类与计数", () => {
     expect(filterShortcutGroups(shortcutGroups, "完全不存在的内容", "all")).toEqual([]);
     expect(filterShortcutGroups(shortcutGroups, "保存", "explorer")).toEqual([]);
     expect(countShortcutMatches(shortcutGroups, "完全不存在的内容")).toEqual(EMPTY_COUNTS);
+
+    // 旧命令面板快捷键在 Windows 与 macOS 下都不再命中任何条目。
+    expect(matchedIds("Ctrl+Shift+P")).toEqual([]);
+    expect(matchedIds("Ctrl+Shift+P", "all", "macos")).toEqual([]);
+    expect(matchedIds("Cmd+Shift+P", "all", "macos")).toEqual([]);
+    expect(countShortcutMatches(shortcutGroups, "Ctrl+Shift+P")).toEqual(EMPTY_COUNTS);
+    expect(countShortcutMatches(shortcutGroups, "Cmd+Shift+P", "macos")).toEqual(EMPTY_COUNTS);
   });
 
   it("countShortcutMatches 返回各分类与全部匹配数", () => {
@@ -334,6 +396,14 @@ describe("快捷键搜索、分类与计数", () => {
     expected.all = totalShortcutCount;
     for (const group of shortcutGroups) expected[group.id] = group.items.length;
 
+    expect(expected, "目录固定为 39 条：12/4/12/5/6").toEqual({
+      all: 39,
+      general: 12,
+      files: 4,
+      explorer: 12,
+      git: 5,
+      panels: 6,
+    });
     expect(countShortcutMatches(shortcutGroups, "")).toEqual(expected);
     expect(countShortcutMatches(shortcutGroups, "   ")).toEqual(expected);
 
@@ -377,6 +447,23 @@ describe("快捷键搜索、分类与计数", () => {
       git: 1,
       panels: 2,
     });
+    expect(countShortcutMatches(shortcutGroups, "Ctrl+Shift+E")).toEqual({
+      all: 1,
+      general: 0,
+      files: 0,
+      explorer: 1,
+      git: 0,
+      panels: 0,
+    });
+    expect(countShortcutMatches(shortcutGroups, "Shift+Shift")).toEqual({
+      all: 1,
+      general: 1,
+      files: 0,
+      explorer: 0,
+      git: 0,
+      panels: 0,
+    });
+    expect(countShortcutMatches(shortcutGroups, "Ctrl+Shift+P")).toEqual(EMPTY_COUNTS);
   });
 });
 
@@ -397,7 +484,8 @@ describe("平台键位", () => {
   });
 
   it("formatShortcutKeyGroups 保留分组结构并转换键帽", () => {
-    expect(formatShortcutKeyGroups([["Ctrl", "Shift", "P"]], "macos")).toEqual([["Cmd", "Shift", "P"]]);
+    expect(formatShortcutKeyGroups([["Ctrl", "Shift", "E"]], "macos")).toEqual([["Cmd", "Shift", "E"]]);
+    expect(formatShortcutKeyGroups([["Shift", "Shift"]], "macos")).toEqual([["Shift", "Shift"]]);
     expect(formatShortcutKeyGroups([["Alt", "↑"], ["Alt", "↓"]], "macos")).toEqual([
       ["Option", "↑"],
       ["Option", "↓"],
@@ -423,7 +511,10 @@ describe("平台键位", () => {
     expect(getShortcutKeyGroups(commandEntry("explorer.paste"), "macos")).toEqual([["Ctrl", "V"]]);
     expect(getShortcutKeyGroups(entryById("tab.close"), "macos")).toEqual([["Ctrl", "W"]]);
     expect(getShortcutKeyGroups(entryById("explorer.select-all"), "macos")).toEqual([["Ctrl", "A"]]);
-    expect(getShortcutKeyGroups(entryById("command-palette"), "macos")).toEqual([["Cmd", "Shift", "P"]]);
+    expect(getShortcutKeyGroups(entryById("command-palette"), "windows-linux")).toEqual([["Shift", "Shift"]]);
+    expect(getShortcutKeyGroups(entryById("command-palette"), "macos")).toEqual([["Shift", "Shift"]]);
+    expect(getShortcutKeyGroups(commandEntry("explorer.search"), "windows-linux")).toEqual([["Ctrl", "Shift", "E"]]);
+    expect(getShortcutKeyGroups(commandEntry("explorer.search"), "macos")).toEqual([["Cmd", "Shift", "E"]]);
     expect(getShortcutKeyGroups(commandEntry("file.save"), "macos")).toEqual([["Cmd", "S"]]);
     expect(getShortcutKeyGroups(entryById("workspace.jump"), "macos")).toEqual([["Option", "1…9"]]);
     expect(getShortcutKeyGroups(entryById("changes.navigate"), "macos")).toEqual([
@@ -483,12 +574,24 @@ describe("平台键位", () => {
 
   it("macOS 平台下 Cmd / Option 组合可搜索，并保留 Ctrl 原始写法", () => {
     const palette = entryById("command-palette");
-    expect(shortcutMatchesQuery(palette, "Cmd+Shift+P", "macos")).toBe(true);
-    expect(shortcutMatchesQuery(palette, "cmd+shift+p", "macos")).toBe(true);
-    expect(shortcutMatchesQuery(palette, "Ctrl+Shift+P", "macos")).toBe(true);
-    expect(shortcutMatchesQuery(palette, "Cmd+Shift+P", "windows-linux")).toBe(false);
+    const explorerSearch = commandEntry("explorer.search");
 
-    expect(matchedIds("Cmd+Shift+P", "all", "macos")).toEqual(["command-palette"]);
+    // 命令面板改为 Shift+Shift：macOS 与 Windows / Linux 都可搜索；旧 Cmd+Shift+P / Ctrl+Shift+P 均无结果。
+    expect(shortcutMatchesQuery(palette, "Shift+Shift", "macos")).toBe(true);
+    expect(shortcutMatchesQuery(palette, "Cmd+Shift+P", "macos")).toBe(false);
+    expect(shortcutMatchesQuery(palette, "Ctrl+Shift+P", "macos")).toBe(false);
+    expect(shortcutMatchesQuery(palette, "Cmd+Shift+P", "windows-linux")).toBe(false);
+    expect(shortcutMatchesQuery(explorerSearch, "Cmd+Shift+E", "macos")).toBe(true);
+    expect(shortcutMatchesQuery(explorerSearch, "Ctrl+Shift+E", "macos")).toBe(true);
+    expect(shortcutMatchesQuery(explorerSearch, "Cmd+Shift+E", "windows-linux")).toBe(false);
+
+    expect(matchedIds("Shift+Shift", "all", "macos")).toEqual(["command-palette"]);
+    expect(matchedIds("Shift+Shift", "all", "windows-linux")).toEqual(["command-palette"]);
+    expect(matchedIds("Cmd+Shift+E", "all", "macos")).toEqual(["explorer.search"]);
+    expect(matchedIds("Ctrl+Shift+E", "all", "macos")).toEqual(["explorer.search"]);
+    expect(matchedIds("Cmd+Shift+E", "all", "windows-linux")).toEqual([]);
+    expect(matchedIds("Cmd+Shift+P", "all", "macos")).toEqual([]);
+    expect(matchedIds("Ctrl+Shift+P", "all", "macos")).toEqual([]);
     expect(matchedIds("Cmd+B", "all", "macos")).toEqual(["git.checkout"]);
     expect(matchedIds("Cmd+S", "all", "macos")).toEqual(["file.save"]);
     expect(matchedIds("Ctrl+S", "all", "macos")).toEqual(["file.save"]);
@@ -510,5 +613,6 @@ describe("平台键位", () => {
     expect(matchedIds("Option+↑", "all", "macos")).toEqual(["changes.navigate", "palette.category"]);
     expect(matchedIds("Option+↑", "all", "windows-linux")).toEqual([]);
     expect(matchedIds("Cmd+Shift+P", "all", "windows-linux")).toEqual([]);
+    expect(matchedIds("Ctrl+Shift+P", "all", "windows-linux")).toEqual([]);
   });
 });

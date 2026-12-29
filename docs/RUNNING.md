@@ -74,7 +74,8 @@ pnpm tauri build
 
 | 操作 | 快捷键 / 位置 |
 |---|---|
-| 打开命令面板 | `Ctrl+Shift+P` |
+| 打开命令面板 | 连续轻按两次 `Shift` |
+| 资源管理器搜索（切换到文件目录并聚焦搜索目录或文件名输入框） | `Ctrl+Shift+E`（macOS 为 `Cmd+Shift+E`） |
 | 切换终端抽屉 | `` Ctrl+` `` |
 | 打开仓库 | 左上角 📂 图标 |
 | 查看文件 diff | 点击 Source Control 里的文件名 |

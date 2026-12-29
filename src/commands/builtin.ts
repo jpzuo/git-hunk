@@ -797,6 +797,14 @@ export function buildCommands(): Command[] {
     },
     // ---------------- 资源管理器文件操作（对齐 VS Code Explorer） ----------------
     {
+      id: "explorer.search", paletteGroup: "files",
+      title: "Explorer: Search Files and Folders (资源管理器：搜索目录或文件名)",
+      category: "File",
+      keywords: ["search", "filter", "find", "搜索", "筛选", "文件名", "目录", "资源管理器"],
+      enabled: (ctx) => requireRepo(ctx) && Boolean(ctx.explorer),
+      run: (ctx) => { ctx.showView("files"); ctx.explorer?.focusSearch(); },
+    },
+    {
       id: "explorer.newFile", paletteGroup: "files",
       title: "Explorer: New File… (资源管理器：新建文件)",
       category: "File",

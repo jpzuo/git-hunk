@@ -12,12 +12,33 @@ import { resolve } from "node:path";
  * - 分类筛选：role=group aria-label "按分类筛选快捷键"
  * - 列表：data-testid="shortcut-list"；分类 section 带 data-shortcut-category；
  *   条目带 data-shortcut-id；键帽为 kbd.shortcut-key。
+ *
+ * 快捷键目录口径（与 src/commands/shortcutCatalog.ts 同步维护）：
+ * - 命令面板唯一快捷键为 Shift+Shift（Windows/Linux/macOS 相同），旧条目
+ *   command-palette-double-shift 已删除；Ctrl+Shift+P / Cmd+Shift+P 不再命中任何条目。
+ * - 资源管理器新增 explorer.search（Ctrl+Shift+E / macOS Cmd+Shift+E），位于资源管理器分组首位。
+ * - 共 39 条：全局与导航 12 / 文件与编辑 4 / 资源管理器 12 / Git 与冲突 5 / 命令面板与选择器 6。
  */
 
 const CATEGORY_LABELS = ["全部", "全局与导航", "文件与编辑", "资源管理器", "Git 与冲突", "命令面板与选择器"] as const;
 const CATEGORY_IDS = ["general", "files", "explorer", "git", "panels"] as const;
 const GROUP_LABELS = ["全局与导航", "文件与编辑", "资源管理器", "Git 与冲突", "命令面板与选择器"] as const;
 const SHOT_DIR = resolve("test-results");
+
+/** 当前版本快捷键目录的固定口径：总数 39，分类 12 / 4 / 12 / 5 / 6。 */
+const EXPECTED_TOTAL = 39;
+const EXPECTED_CATEGORY_COUNTS = {
+  全部: 39,
+  全局与导航: 12,
+  文件与编辑: 4,
+  资源管理器: 12,
+  "Git 与冲突": 5,
+  命令面板与选择器: 6,
+} as const;
+const EXPLORER_GROUP_DESCRIPTION = "目录/文件名搜索与文件树快捷键（作用域见标注）";
+const EXPLORER_SEARCH_TITLE = "搜索目录或文件名";
+const EXPLORER_SEARCH_DESCRIPTION = "切换到「文件目录」并聚焦搜索框，至少输入 3 个字符后搜索工作区目录与文件";
+const COMMAND_PALETTE_DESCRIPTION = "连续轻按两次 Shift，快速打开命令面板";
 
 interface TrackedErrors {
   pageErrors: string[];
@@ -44,16 +65,28 @@ const settingsDialog = (page: Page) => page.getByRole("dialog", { name: "系统�
 const shortcutList = (dialog: Locator) => dialog.getByTestId("shortcut-list");
 const filterGroup = (dialog: Locator) => dialog.getByRole("group", { name: "按分类筛选快捷键" });
 const searchBox = (dialog: Locator) => dialog.getByRole("searchbox", { name: "搜索快捷键", exact: true });
+/** 主界面资源管理器搜索框（FileExplorerPanel，仅「文件目录」视图挂载）。 */
+const explorerSearchBox = (page: Page) => page.getByRole("textbox", { name: EXPLORER_SEARCH_TITLE, exact: true });
 /** 列表顶层常驻且唯一的 sr-only role=status（可见计数行与空态卡片不再有 role=status）。 */
 const shortcutStatus = (dialog: Locator) => shortcutList(dialog).getByRole("status");
 /** 可见空态卡片：圆角虚线边框容器，内部包含标题、说明与恢复按钮。 */
 const emptyCard = (dialog: Locator) => shortcutList(dialog).locator(".border-dashed");
 
+/** 搜索框示例随平台显示 Ctrl+S / Cmd+S。 */
+const searchPlaceholder = (isMac: boolean) => `搜索功能或按键，例如「保存」「${isMac ? "Cmd+S" : "Ctrl+S"}」…`;
+
+/** 在 400ms 双击窗口内连续轻按两次 Shift（打开命令面板）。 */
+async function tapShiftTwice(page: Page): Promise<void> {
+  await page.keyboard.press("Shift");
+  await page.waitForTimeout(80);
+  await page.keyboard.press("Shift");
+}
+
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** 分类按钮的可访问名形如 "资源管理器 11"（图标不贡献名称，允许有无空格）。 */
+/** 分类按钮的可访问名形如 "资源管理器 12"（图标不贡献名称，允许有无空格）。 */
 const categoryButton = (dialog: Locator, label: string) =>
   filterGroup(dialog).getByRole("button", { name: new RegExp(`^${escapeRegExp(label)}\\s*\\d+$`) });
 
@@ -307,14 +340,15 @@ test("默认展示全部快捷键、分类计数、键帽与平台徽标", async
   const dialog = await openShortcuts(page);
   const list = shortcutList(dialog);
 
-  // 平台徽标与总项数
+  // 平台徽标与总项数：当前目录固定 39 条。
   const badge = await readPlatformBadge(dialog);
-  expect(badge.total).toBeGreaterThan(0);
-  expect(badge.text).toBe(`${badge.isMac ? "macOS 键位" : "Windows / Linux 键位"} · ${badge.total} 项`);
+  expect(badge.total).toBe(EXPECTED_TOTAL);
+  expect(badge.text).toBe(`${badge.isMac ? "macOS 键位" : "Windows / Linux 键位"} · ${EXPECTED_TOTAL} 项`);
 
-  // 默认展示全部 5 个分类，且每个分类计数 > 0，分类计数之和等于总项数。
+  // 默认展示全部 5 个分类，分类计数固定为 12 / 4 / 12 / 5 / 6 且之和等于总项数。
   await expect(categoryButton(dialog, "全部")).toHaveAttribute("aria-pressed", "true");
   const counts = await readCategoryCounts(dialog);
+  expect(counts).toEqual(EXPECTED_CATEGORY_COUNTS);
   expect(counts["全部"]).toBe(badge.total);
   for (const label of GROUP_LABELS) {
     expect(counts[label], `分类「${label}」计数应大于 0`).toBeGreaterThan(0);
@@ -330,21 +364,31 @@ test("默认展示全部快捷键、分类计数、键帽与平台徽标", async
     await expect(list.getByRole("heading", { name: label, exact: true })).toBeVisible();
   }
   await expect(list.locator("[data-shortcut-id]")).toHaveCount(badge.total);
-  // 可访问性：列表顶层常驻唯一的 sr-only role=status；可见计数行仍是旧文案且不带 role=status。
+  // 可访问性：列表顶层常驻唯一的 sr-only role=status；可见计数行不带 role=status。
   await expect(shortcutStatus(dialog)).toHaveCount(1);
   expect(await readShortcutStatus(dialog)).toBe(`共 ${badge.total} 条快捷键，分为 5 个分类`);
   await expect(list.getByText(`共 ${badge.total} 条快捷键 · 5 个分类`, { exact: true })).toBeVisible();
   await expect(searchBox(dialog)).toHaveAttribute("aria-controls", "shortcut-list");
+  // 搜索框示例随平台显示 Ctrl+S / Cmd+S（不再使用已移除的 Ctrl+Shift+P）。
+  await expect(searchBox(dialog)).toHaveAttribute("placeholder", searchPlaceholder(badge.isMac));
+  if (!badge.isMac) {
+    await expect(searchBox(dialog)).toHaveAttribute("placeholder", "搜索功能或按键，例如「保存」「Ctrl+S」…");
+  }
   await expect(list).toHaveAttribute("id", "shortcut-list");
   await expect(list.getByRole("button", { name: "清空筛选", exact: true })).toHaveCount(0);
 
   // 键帽：平台徽标决定 Ctrl/Alt 或 Cmd/Option 标签；F2/F7/Delete 等实体键不受平台影响。
   const modifier = badge.isMac ? "Cmd" : "Ctrl";
-  expect(await joinedKeycaps(dialog, "command-palette")).toBe(`${modifier}+Shift+P`);
-  if (!badge.isMac) {
-    // 当前 Windows/Linux 环境必须真实渲染任务要求的 Ctrl 组合键帽。
-    expect(await joinedKeycaps(dialog, "command-palette")).toBe("Ctrl+Shift+P");
-  }
+  // 命令面板唯一键位是 Shift+Shift（Windows/Linux/macOS 相同），旧条目已移除。
+  expect(await keycapTexts(dialog, "command-palette")).toEqual(["Shift", "Shift"]);
+  expect(await joinedKeycaps(dialog, "command-palette")).toBe("Shift+Shift");
+  await expect(dialog.locator('[data-shortcut-id="command-palette-double-shift"]')).toHaveCount(0);
+  const commandPaletteEntry = dialog.locator('[data-shortcut-id="command-palette"]');
+  await expect(commandPaletteEntry).toContainText("打开命令面板");
+  await expect(commandPaletteEntry).toContainText("全局");
+  await expect(commandPaletteEntry).toContainText(COMMAND_PALETTE_DESCRIPTION);
+  // 列表不再把 Ctrl+Shift+P / Cmd+Shift+P 展示为命令面板键帽。
+  await expect(list.getByText(`${modifier}+Shift+P`, { exact: false })).toHaveCount(0);
   expect(await joinedKeycaps(dialog, "git.commit")).toBe(`${modifier}+Enter`);
   if (!badge.isMac) {
     expect(await joinedKeycaps(dialog, "git.commit")).toBe("Ctrl+Enter");
@@ -356,14 +400,33 @@ test("默认展示全部快捷键、分类计数、键帽与平台徽标", async
   expect(await keycapTexts(dialog, "explorer.deletePermanent")).toEqual(["Shift", "Delete"]);
   expect(await joinedKeycaps(dialog, "explorer.deletePermanent")).toBe("Shift+Delete");
   expect(await keycapTexts(dialog, "conflict.navigate")).toEqual(["F7", "Shift", "F7"]);
-  expect(await joinedKeycaps(dialog, "command-palette-double-shift")).toBe("Shift+Shift");
+  // 新增资源管理器搜索：Ctrl+Shift+E（macOS 显示 Cmd+Shift+E），位于资源管理器分组首位。
+  expect(await keycapTexts(dialog, "explorer.search")).toEqual([modifier, "Shift", "E"]);
+  expect(await joinedKeycaps(dialog, "explorer.search")).toBe(`${modifier}+Shift+E`);
+  if (!badge.isMac) {
+    // 当前 Windows/Linux 环境必须真实渲染任务要求的 Ctrl 组合键帽。
+    expect(await keycapTexts(dialog, "explorer.search")).toEqual(["Ctrl", "Shift", "E"]);
+  }
   // 展示键位属性与键帽一致（涉及多组替代键位与平台例外）。
-  expect(await displayedKeys(dialog, "command-palette")).toBe(`${modifier}+Shift+P`);
+  expect(await displayedKeys(dialog, "command-palette")).toBe("Shift+Shift");
   expect(await displayedKeys(dialog, "git.commit")).toBe(`${modifier}+Enter`);
   expect(await displayedKeys(dialog, "explorer.delete")).toBe("Delete");
   expect(await displayedKeys(dialog, "explorer.deletePermanent")).toBe("Shift+Delete");
   expect(await displayedKeys(dialog, "tabs.cycle")).toBe(`${modifier}+PageDown | ${modifier}+PageUp`);
   expect(await displayedKeys(dialog, "conflict.navigate")).toBe("F7 | Shift+F7");
+  expect(await displayedKeys(dialog, "explorer.search")).toBe(`${modifier}+Shift+E`);
+
+  // 分组排序与文案：命令面板仍是首组首条，explorer.search 位于资源管理器分组首位。
+  await expect(list.locator('[data-shortcut-category="general"] [data-shortcut-id]').first()).toHaveAttribute(
+    "data-shortcut-id",
+    "command-palette",
+  );
+  const explorerSection = list.locator('[data-shortcut-category="explorer"]');
+  await expect(explorerSection.locator("[data-shortcut-id]").first()).toHaveAttribute("data-shortcut-id", "explorer.search");
+  await expect(explorerSection.getByText(EXPLORER_SEARCH_TITLE, { exact: true })).toBeVisible();
+  await expect(explorerSection.getByText("已打开仓库", { exact: true })).toBeVisible();
+  await expect(explorerSection.getByText(EXPLORER_SEARCH_DESCRIPTION, { exact: true })).toBeVisible();
+  await expect(explorerSection.getByText(EXPLORER_GROUP_DESCRIPTION, { exact: true })).toBeVisible();
 
   // 每条快捷键都渲染了至少一个 kbd 键帽，且实体键帽使用统一样式类。
   const keycapCount = await list.locator("kbd.shortcut-key").count();
@@ -382,8 +445,9 @@ test("分类筛选只显示所选分类，并可切回全部", async ({ page }) 
   const explorerCount = await categoryCount(dialog, "资源管理器");
   const gitCount = await categoryCount(dialog, "Git 与冲突");
   expect(allCount).toBe(badge.total);
-  expect(explorerCount).toBeGreaterThan(0);
-  expect(gitCount).toBeGreaterThan(0);
+  expect(allCount).toBe(EXPECTED_TOTAL);
+  expect(explorerCount).toBe(EXPECTED_CATEGORY_COUNTS["资源管理器"]);
+  expect(gitCount).toBe(EXPECTED_CATEGORY_COUNTS["Git 与冲突"]);
   expect(explorerCount + gitCount).toBeLessThan(allCount);
 
   // 资源管理器
@@ -395,10 +459,19 @@ test("分类筛选只显示所选分类，并可切回全部", async ({ page }) 
   expect(await visibleCategoryIds(list)).toEqual(["explorer"]);
   await expect(list.getByRole("heading", { name: "资源管理器", exact: true })).toBeVisible();
   await expect(list.locator("[data-shortcut-id]")).toHaveCount(explorerCount);
+  // 新增的 explorer.search 位于资源管理器分组首位，键帽与分组说明同步展示。
+  const explorerSection = list.locator('[data-shortcut-category="explorer"]');
+  await expect(explorerSection.locator("[data-shortcut-id]").first()).toHaveAttribute("data-shortcut-id", "explorer.search");
+  await expect(explorerSection.getByText(EXPLORER_SEARCH_TITLE, { exact: true })).toBeVisible();
+  await expect(explorerSection.getByText("已打开仓库", { exact: true })).toBeVisible();
+  await expect(explorerSection.getByText(EXPLORER_SEARCH_DESCRIPTION, { exact: true })).toBeVisible();
+  await expect(explorerSection.getByText(EXPLORER_GROUP_DESCRIPTION, { exact: true })).toBeVisible();
+  expect(await keycapTexts(dialog, "explorer.search")).toEqual([badge.isMac ? "Cmd" : "Ctrl", "Shift", "E"]);
   await expect(list.getByText("重命名", { exact: true })).toBeVisible();
   await expect(list.getByText("删除（移入回收站）", { exact: true })).toBeVisible();
   await expect(list.getByText("永久删除", { exact: true })).toBeVisible();
   // 其他分类的条目不应出现
+  await expect(list.getByText("打开命令面板", { exact: true })).toHaveCount(0);
   await expect(list.getByText("打开工作区", { exact: true })).toHaveCount(0);
   await expect(list.getByText("保存当前文件", { exact: true })).toHaveCount(0);
   await expect(list.getByText("切换分支", { exact: true })).toHaveCount(0);
@@ -421,6 +494,7 @@ test("分类筛选只显示所选分类，并可切回全部", async ({ page }) 
   await expect(list.getByText("提交当前更改", { exact: true })).toBeVisible();
   await expect(list.getByText("上一个 / 下一个变更文件", { exact: true })).toBeVisible();
   await expect(list.getByText("下一个 / 上一个冲突块", { exact: true })).toBeVisible();
+  await expect(list.getByText(EXPLORER_SEARCH_TITLE, { exact: true })).toHaveCount(0);
   await expect(list.getByText("打开工作区", { exact: true })).toHaveCount(0);
   await expect(list.getByText("重命名", { exact: true })).toHaveCount(0);
   await expect(list.getByText("永久删除", { exact: true })).toHaveCount(0);
@@ -439,6 +513,8 @@ test("分类筛选只显示所选分类，并可切回全部", async ({ page }) 
   await expect(list.getByText("打开工作区", { exact: true })).toBeVisible();
   await expect(list.getByText("重命名", { exact: true })).toBeVisible();
   await expect(list.getByText("切换分支", { exact: true })).toBeVisible();
+  await expect(list.getByText(EXPLORER_SEARCH_TITLE, { exact: true })).toBeVisible();
+  await expect(list.getByText("打开命令面板", { exact: true })).toBeVisible();
   expect(await readShortcutStatus(dialog)).toBe(`共 ${allCount} 条快捷键，分为 5 个分类`);
   await expect(list.getByText(`共 ${allCount} 条快捷键 · 5 个分类`, { exact: true })).toBeVisible();
   await expect(list.getByRole("button", { name: "清空筛选", exact: true })).toHaveCount(0);
@@ -493,12 +569,40 @@ test("搜索中文功能词与按键组合，分类计数同步匹配数并可�
   expect(await readCategoryCounts(dialog)).toEqual(restoredBefore);
   expect(restoredBefore["全部"]).toBe(total);
 
-  // 按键组合搜索「Ctrl+Shift+P」→ 唯一匹配「打开命令面板」
+  // 旧的命令面板键位 Ctrl+Shift+P 已移除：搜索不再命中任何快捷键，进入空态。
   await search.fill("Ctrl+Shift+P");
   await expect(search).toHaveValue("Ctrl+Shift+P");
+  await expect(list.locator("[data-shortcut-id]")).toHaveCount(0);
+  await expect(emptyCard(dialog)).toBeVisible();
+  await expect(shortcutStatus(dialog)).toHaveText("没有找到匹配的快捷键");
+  await expect(emptyCard(dialog).getByText("没有找到匹配的快捷键", { exact: true })).toBeVisible();
+  await expect(emptyCard(dialog).getByText("没有与“Ctrl+Shift+P”匹配的功能或按键，试试更短的关键词。", { exact: true })).toBeVisible();
+  await expect(emptyCard(dialog).getByRole("button", { name: "在全部快捷键中查看", exact: true })).toHaveCount(0);
+  await expect(emptyCard(dialog).getByRole("button", { name: "清除搜索与筛选", exact: true })).toBeVisible();
+  expect(await readCategoryCounts(dialog)).toEqual({
+    全部: 0,
+    全局与导航: 0,
+    文件与编辑: 0,
+    资源管理器: 0,
+    "Git 与冲突": 0,
+    命令面板与选择器: 0,
+  });
+  await expect(dialog.locator('[data-shortcut-id="command-palette"]')).toHaveCount(0);
+  await expect(dialog.locator('[data-shortcut-id="command-palette-double-shift"]')).toHaveCount(0);
+
+  // 命令面板唯一键位 Shift+Shift：只命中此时唯一命令面板条目，标题/作用域/描述/键帽齐全。
+  await search.fill("Shift+Shift");
+  await expect(search).toHaveValue("Shift+Shift");
   await expect(list.locator("[data-shortcut-id]")).toHaveCount(1);
-  await expect(dialog.locator('[data-shortcut-id="command-palette"]')).toBeVisible();
+  const commandPaletteEntry = dialog.locator('[data-shortcut-id="command-palette"]');
+  await expect(commandPaletteEntry).toBeVisible();
   await expect(list.getByText("打开命令面板", { exact: true })).toBeVisible();
+  await expect(commandPaletteEntry).toContainText("打开命令面板");
+  await expect(commandPaletteEntry).toContainText("全局");
+  await expect(commandPaletteEntry).toContainText(COMMAND_PALETTE_DESCRIPTION);
+  await expect(commandPaletteEntry).toHaveAttribute("data-shortcut-keys", "Shift+Shift");
+  expect(await keycapTexts(dialog, "command-palette")).toEqual(["Shift", "Shift"]);
+  await expect(dialog.locator('[data-shortcut-id="command-palette-double-shift"]')).toHaveCount(0);
   expect(await readShortcutStatus(dialog)).toBe(`显示 1 / ${total} 条快捷键`);
   await expect(list.getByText(`显示 1 / ${total} 条`, { exact: true })).toBeVisible();
   expect(await visibleCategoryIds(list)).toEqual(["general"]);
@@ -510,15 +614,35 @@ test("搜索中文功能词与按键组合，分类计数同步匹配数并可�
     "Git 与冲突": 0,
     命令面板与选择器: 0,
   });
-  expect(await joinedKeycaps(dialog, "command-palette")).toBe(badge.isMac ? "Cmd+Shift+P" : "Ctrl+Shift+P");
-  // 匹配项就是命令面板的速查条目：标题/作用范围/描述齐全
-  const commandPaletteEntry = dialog.locator('[data-shortcut-id="command-palette"]');
-  await expect(commandPaletteEntry).toContainText("打开命令面板");
-  await expect(commandPaletteEntry).toContainText("全局");
-  await expect(commandPaletteEntry).toContainText("搜索并执行 Git、视图与工作区操作");
+
+  // 新增 explorer.search：Ctrl+Shift+E 唯一命中「搜索目录或文件名」，归属资源管理器分类。
+  await search.fill("Ctrl+Shift+E");
+  await expect(search).toHaveValue("Ctrl+Shift+E");
+  await expect(list.locator("[data-shortcut-id]")).toHaveCount(1);
+  const explorerSearchEntry = dialog.locator('[data-shortcut-id="explorer.search"]');
+  await expect(explorerSearchEntry).toBeVisible();
+  await expect(list.getByText(EXPLORER_SEARCH_TITLE, { exact: true })).toBeVisible();
+  await expect(explorerSearchEntry).toContainText(EXPLORER_SEARCH_TITLE);
+  await expect(explorerSearchEntry).toContainText("已打开仓库");
+  await expect(explorerSearchEntry).toContainText(EXPLORER_SEARCH_DESCRIPTION);
+  await expect(explorerSearchEntry).toHaveAttribute("data-shortcut-keys", "Ctrl+Shift+E");
+  expect(await keycapTexts(dialog, "explorer.search")).toEqual(["Ctrl", "Shift", "E"]);
+  expect(await readShortcutStatus(dialog)).toBe(`显示 1 / ${total} 条快捷键`);
+  await expect(list.getByText(`显示 1 / ${total} 条`, { exact: true })).toBeVisible();
+  expect(await visibleCategoryIds(list)).toEqual(["explorer"]);
+  expect(await readCategoryCounts(dialog)).toEqual({
+    全部: 1,
+    全局与导航: 0,
+    文件与编辑: 0,
+    资源管理器: 1,
+    "Git 与冲突": 0,
+    命令面板与选择器: 0,
+  });
+  await expect(dialog.locator('[data-shortcut-id="file.save"]')).toHaveCount(0);
+  await expect(dialog.locator('[data-shortcut-id="command-palette"]')).toHaveCount(0);
 
   // 组合键按 token 连续匹配：Ctrl+S 只返回「保存当前文件」，
-  // 不再前缀误命中「保存全部文件」(Ctrl+Shift+S) 或「打开命令面板」(Ctrl+Shift+P)。
+  // 不再前缀误命中「保存全部文件」(Ctrl+Shift+S) 或「搜索目录或文件名」(Ctrl+Shift+E)。
   await search.fill("Ctrl+S");
   await expect(search).toHaveValue("Ctrl+S");
   await expect(list.locator("[data-shortcut-id]")).toHaveCount(1);
@@ -527,6 +651,7 @@ test("搜索中文功能词与按键组合，分类计数同步匹配数并可�
   await expect(list.getByText("保存全部文件", { exact: true })).toHaveCount(0);
   await expect(dialog.locator('[data-shortcut-id="file.saveAll"]')).toHaveCount(0);
   await expect(dialog.locator('[data-shortcut-id="command-palette"]')).toHaveCount(0);
+  await expect(dialog.locator('[data-shortcut-id="explorer.search"]')).toHaveCount(0);
   await expect(dialog.locator('[data-shortcut-id="file.save"]')).toHaveAttribute("data-shortcut-keys", "Ctrl+S");
   expect(await readShortcutStatus(dialog)).toBe(`显示 1 / ${total} 条快捷键`);
   expect(await readCategoryCounts(dialog)).toEqual({
@@ -538,11 +663,12 @@ test("搜索中文功能词与按键组合，分类计数同步匹配数并可�
     命令面板与选择器: 0,
   });
 
-  // 反向：Ctrl+Shift+S 只命中「保存全部文件」；Ctrl+P 不因前缀命中 Ctrl+Shift+P（空态）
+  // 反向：Ctrl+Shift+S 只命中「保存全部文件」；Ctrl+P 不命中任何快捷键（空态）
   await search.fill("Ctrl+Shift+S");
   await expect(list.locator("[data-shortcut-id]")).toHaveCount(1);
   await expect(dialog.locator('[data-shortcut-id="file.saveAll"]')).toBeVisible();
   await expect(dialog.locator('[data-shortcut-id="file.save"]')).toHaveCount(0);
+  await expect(dialog.locator('[data-shortcut-id="explorer.search"]')).toHaveCount(0);
   await expect(list.getByText("保存全部文件", { exact: true })).toBeVisible();
   expect(await readShortcutStatus(dialog)).toBe(`显示 1 / ${total} 条快捷键`);
 
@@ -666,7 +792,7 @@ test("无结果空态提供在全部快捷键中查看与清除搜索筛选", as
   expectNoErrors(errors);
 });
 
-test("系统设置打开期间 Ctrl+Shift+P、Ctrl+B、双击 Shift、Ctrl+S 不泄露，关闭后恢复", async ({ page }) => {
+test("系统设置打开期间双击 Shift、Ctrl+B、Ctrl+S、Ctrl+Shift+E、Ctrl+Shift+P 不泄露，关闭后恢复", async ({ page }) => {
   const errors = trackErrors(page);
 
   // 准备一个已修改但未保存的文档，用来同时验证 Ctrl+S 不会误保存。
@@ -686,60 +812,94 @@ test("系统设置打开期间 Ctrl+Shift+P、Ctrl+B、双击 Shift、Ctrl+S 不
     );
   expect(await saveCallCount()).toBe(0);
 
+  // 顶栏命令面板按钮：aria-label="命令面板"，键帽为两个 Shift（不再展示 Ctrl+Shift+P）。
+  const paletteButton = page.getByRole("button", { name: "命令面板", exact: true });
+  await expect(paletteButton).toBeVisible();
+  await expect(paletteButton).toHaveAttribute("aria-label", "命令面板");
+  await expect(paletteButton.locator("kbd")).toHaveText(["Shift", "Shift"]);
+
+  // 先把左侧切到「工作区」：若 Ctrl+Shift+E 泄露，会切回文件目录并挂载资源管理器搜索框。
+  const filesNav = page.getByRole("button", { name: "文件目录", exact: true });
+  const changesNav = page.getByRole("button", { name: "工作区", exact: true });
+  const explorerSearch = explorerSearchBox(page);
+  const settingsButton = page.getByRole("button", { name: "系统设置", exact: true });
+  await changesNav.click();
+  await expect(changesNav, "准备阶段应已切到工作区视图").toHaveClass(/bg-vsc-active-inactive/);
+  await expect(filesNav).not.toHaveClass(/bg-vsc-active-inactive/);
+  await expect(explorerSearch, "工作区视图下不应挂载资源管理器搜索框").toHaveCount(0);
+  await expect(editor, "切换左侧视图不应关闭已打开的编辑标签").toBeVisible();
+
   // 打开系统设置并进入快捷键页
-  await page.getByRole("button", { name: "系统设置", exact: true }).click();
+  await settingsButton.click();
   const settings = settingsDialog(page);
   await expect(settings).toBeVisible();
   await settings.getByRole("button", { name: "快捷键", exact: true }).click();
   const search = searchBox(settings);
   await expect(search).toBeVisible();
   await search.click();
+  await expect(search).toBeFocused();
 
   const paletteDialog = page.getByRole("dialog", { name: "命令面板", exact: true });
   const branchDialog = page.getByRole("dialog", { name: /分支/ });
-  const assertShortcutsBlocked = async () => {
-    await expect(settings, "设置弹窗仍应保持打开").toBeVisible();
-    await expect(page.getByRole("dialog"), "设置弹窗打开期间不应出现第二个对话框").toHaveCount(1);
-    await expect(paletteDialog, "命令面板不应被快捷键唤起").toHaveCount(0);
-    await expect(branchDialog, "分支选择器不应被快捷键唤起").toHaveCount(0);
+  const assertShortcutsBlocked = async (label: string) => {
+    await expect(settings, `${label}：设置弹窗仍应保持打开`).toBeVisible();
+    await expect(page.getByRole("dialog"), `${label}：设置弹窗打开期间不应出现第二个对话框`).toHaveCount(1);
+    await expect(paletteDialog, `${label}：命令面板不应被快捷键唤起`).toHaveCount(0);
+    await expect(branchDialog, `${label}：分支选择器不应被快捷键唤起`).toHaveCount(0);
+    await expect(search, `${label}：焦点应留在快捷键搜索框`).toBeFocused();
+    await expect(search).toHaveValue("");
+    await expect(changesNav, `${label}：左侧应仍停留在工作区视图`).toHaveClass(/bg-vsc-active-inactive/);
+    await expect(filesNav, `${label}：文件目录视图不应被切换`).not.toHaveClass(/bg-vsc-active-inactive/);
+    await expect(explorerSearch, `${label}：资源管理器搜索框不应出现或聚焦`).toHaveCount(0);
+    await expect(dirtyMarker, `${label}：未保存标记应保留`).toBeVisible();
+    expect(await saveCallCount(), `${label}：不应触发保存`).toBe(0);
   };
 
-  // 1) Ctrl+Shift+P
-  await page.keyboard.press("Control+Shift+P");
-  await page.waitForTimeout(200);
-  await assertShortcutsBlocked();
-  await expect(search).toBeVisible();
+  // 1) 双击 Shift（两次按键间隔在 400ms 双击窗口内）
+  await tapShiftTwice(page);
+  await page.waitForTimeout(250);
+  await assertShortcutsBlocked("双击 Shift");
 
   // 2) Ctrl+B
   await page.keyboard.press("Control+B");
   await page.waitForTimeout(200);
-  await assertShortcutsBlocked();
+  await assertShortcutsBlocked("Ctrl+B");
 
-  // 3) 双击 Shift（两次按键间隔在 400ms 双击窗口内）
-  await page.keyboard.press("Shift");
-  await page.waitForTimeout(80);
-  await page.keyboard.press("Shift");
-  await page.waitForTimeout(250);
-  await assertShortcutsBlocked();
-
-  // 4) Ctrl+S 不应触发保存
+  // 3) Ctrl+S 不应触发保存
   await page.keyboard.press("Control+S");
   await page.waitForTimeout(500);
-  await assertShortcutsBlocked();
-  expect(await saveCallCount(), "设置打开期间 Ctrl+S 不应保存文档").toBe(0);
-  await expect(dirtyMarker, "未保存标记应保留").toBeVisible();
+  await assertShortcutsBlocked("Ctrl+S");
 
-  // 关闭设置后，原有快捷键应恢复正常
+  // 4) Ctrl+Shift+E 不应切到文件目录，也不应聚焦资源管理器搜索框
+  await page.keyboard.press("Control+Shift+E");
+  await page.waitForTimeout(250);
+  await assertShortcutsBlocked("Ctrl+Shift+E");
+
+  // 5) Ctrl+Shift+P 已不再绑定命令面板，设置打开期间同样不应泄露
+  await page.keyboard.press("Control+Shift+P");
+  await page.waitForTimeout(250);
+  await assertShortcutsBlocked("Ctrl+Shift+P");
+
+  // 关闭设置后，原有快捷键应恢复正常：双击 Shift 打开命令面板，Ctrl+Shift+P 不再打开。
   await page.keyboard.press("Escape");
   await expect(settings).toHaveCount(0);
   await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(settingsButton, "关闭设置后焦点应归还系统设置按钮").toBeFocused();
 
   await page.keyboard.press("Control+Shift+P");
-  await expect(paletteDialog, "关闭设置后 Ctrl+Shift+P 应正常打开命令面板").toBeVisible();
+  await page.waitForTimeout(300);
+  await expect(paletteDialog, "关闭设置后 Ctrl+Shift+P 也不应打开命令面板").toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(changesNav, "Ctrl+Shift+P 不应改变当前视图").toHaveClass(/bg-vsc-active-inactive/);
+  await expect(explorerSearch, "Ctrl+Shift+P 不应挂载资源管理器搜索框").toHaveCount(0);
+
+  await tapShiftTwice(page);
+  await expect(paletteDialog, "关闭设置后双击 Shift 应正常打开命令面板").toBeVisible();
   // 面板打开后会把焦点交给搜索框；等焦点落稳再按 Esc，避免在挂载同帧内把按键发给 body。
   await expect(paletteDialog.getByRole("combobox", { name: "搜索命令", exact: true })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(paletteDialog).toHaveCount(0);
+  await expect(settings).toHaveCount(0);
 
   await page.keyboard.press("Control+B");
   await expect(branchDialog, "关闭设置后 Ctrl+B 应正常打开分支选择器").toBeVisible();
@@ -750,6 +910,16 @@ test("系统设置打开期间 Ctrl+Shift+P、Ctrl+B、双击 Shift、Ctrl+S 不
   await page.keyboard.press("Control+S");
   await expect.poll(saveCallCount, { message: "关闭设置后 Ctrl+S 应恢复正常保存" }).toBe(1);
   await expect(dirtyMarker, "保存成功后未保存标记应消失").toHaveCount(0);
+
+  // Ctrl+Shift+E：切回文件目录并聚焦资源管理器搜索框（不只是切视图）。
+  await page.keyboard.press("Control+Shift+E");
+  await expect(changesNav, "Ctrl+Shift+E 应离开工作区视图").not.toHaveClass(/bg-vsc-active-inactive/);
+  await expect(filesNav, "Ctrl+Shift+E 应切回文件目录视图").toHaveClass(/bg-vsc-active-inactive/);
+  await expect(explorerSearch, "Ctrl+Shift+E 应显示资源管理器搜索框").toBeVisible();
+  await expect(explorerSearch, "Ctrl+Shift+E 应聚焦资源管理器搜索框").toBeFocused();
+  await expect(explorerSearch).toHaveValue("");
+  await expect(dirtyMarker).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 
   expectNoErrors(errors);
 });
@@ -796,7 +966,7 @@ test("Esc 关闭系统设置，焦点归还触发按钮并由 Tab 焦点陷阱�
   expectNoErrors(errors);
 });
 
-test("macOS 键位：Cmd/Option 与保留 Ctrl 的例外，并支持 Cmd+S 精确搜索", async ({ page }) => {
+test("macOS 键位：Cmd/Option 与保留 Ctrl 的例外，支持 Cmd+S 与 Cmd+Shift+E 精确搜索", async ({ page }) => {
   const errors = trackErrors(page);
   // 在应用脚本执行前模拟 macOS 指纹，让 detectShortcutPlatform() 走 macOS 分支。
   await page.addInitScript(() => {
@@ -813,10 +983,31 @@ test("macOS 键位：Cmd/Option 与保留 Ctrl 的例外，并支持 Cmd+S 精�
   expect(badge.isMac, "模拟 macOS 后平台徽标应显示 macOS 键位").toBe(true);
   expect(badge.text).toBe("macOS 键位 · 39 项");
   const total = badge.total;
-  expect(total).toBe(39);
+  expect(total).toBe(EXPECTED_TOTAL);
+  // 分类计数不随平台变化：12 / 4 / 12 / 5 / 6。
+  expect(await readCategoryCounts(dialog)).toEqual(EXPECTED_CATEGORY_COUNTS);
+  // 搜索框示例在 macOS 上显示 Cmd+S。
+  await expect(search).toHaveAttribute("placeholder", searchPlaceholder(true));
+  expect(await search.getAttribute("placeholder")).toBe("搜索功能或按键，例如「保存」「Cmd+S」…");
+
+  // 命令面板唯一快捷键为 Shift+Shift（macOS 同样不映射成 Cmd），旧条目已删除。
+  expect(await keycapTexts(dialog, "command-palette")).toEqual(["Shift", "Shift"]);
+  expect(await joinedKeycaps(dialog, "command-palette")).toBe("Shift+Shift");
+  expect(await displayedKeys(dialog, "command-palette")).toBe("Shift+Shift");
+  await expect(dialog.locator('[data-shortcut-id="command-palette-double-shift"]')).toHaveCount(0);
+
+  // 新增 explorer.search：macOS 显示 Cmd+Shift+E，键帽为 Cmd / Shift / E，位于资源管理器分组首位。
+  expect(await keycapTexts(dialog, "explorer.search")).toEqual(["Cmd", "Shift", "E"]);
+  expect(await joinedKeycaps(dialog, "explorer.search")).toBe("Cmd+Shift+E");
+  expect(await displayedKeys(dialog, "explorer.search")).toBe("Cmd+Shift+E");
+  const explorerSection = list.locator('[data-shortcut-category="explorer"]');
+  await expect(explorerSection.locator("[data-shortcut-id]").first()).toHaveAttribute("data-shortcut-id", "explorer.search");
+  await expect(explorerSection.getByText(EXPLORER_SEARCH_TITLE, { exact: true })).toBeVisible();
+  await expect(explorerSection.getByText("已打开仓库", { exact: true })).toBeVisible();
+  await expect(explorerSection.getByText(EXPLORER_SEARCH_DESCRIPTION, { exact: true })).toBeVisible();
+  await expect(explorerSection.getByText(EXPLORER_GROUP_DESCRIPTION, { exact: true })).toBeVisible();
 
   // 常规组合键显示 Cmd / Option
-  expect(await joinedKeycaps(dialog, "command-palette")).toBe("Cmd+Shift+P");
   expect(await joinedKeycaps(dialog, "git.checkout")).toBe("Cmd+B");
   expect(await joinedKeycaps(dialog, "workspace.open")).toBe("Cmd+O");
   expect(await joinedKeycaps(dialog, "git.commit")).toBe("Cmd+Enter");
@@ -841,19 +1032,73 @@ test("macOS 键位：Cmd/Option 与保留 Ctrl 的例外，并支持 Cmd+S 精�
   expect(await displayedKeys(dialog, "explorer.cut")).toBe("Ctrl+X");
   expect(await displayedKeys(dialog, "explorer.paste")).toBe("Ctrl+V");
   expect(await displayedKeys(dialog, "explorer.select-all")).toBe("Ctrl+A");
-  expect(await displayedKeys(dialog, "command-palette")).toBe("Cmd+Shift+P");
   // Delete 键帽文案与平台无关
   expect(await keycapTexts(dialog, "explorer.delete")).toEqual(["Delete"]);
   expect(await keycapTexts(dialog, "explorer.deletePermanent")).toEqual(["Shift", "Delete"]);
   expect(await displayedKeys(dialog, "explorer.deletePermanent")).toBe("Shift+Delete");
 
-  // Cmd+S 只命中「保存当前文件」，不误中 Cmd+Shift+S「保存全部文件」或命令面板
+  // 命令面板在 macOS 的搜索中同样只由 Shift+Shift 命中。
+  await search.fill("Shift+Shift");
+  await expect(list.locator("[data-shortcut-id]")).toHaveCount(1);
+  await expect(dialog.locator('[data-shortcut-id="command-palette"]')).toBeVisible();
+  await expect(dialog.locator('[data-shortcut-id="command-palette"]')).toHaveAttribute("data-shortcut-keys", "Shift+Shift");
+  expect(await visibleCategoryIds(list)).toEqual(["general"]);
+
+  // Cmd+Shift+E 只命中「搜索目录或文件名」，分类为资源管理器。
+  await search.fill("Cmd+Shift+E");
+  await expect(search).toHaveValue("Cmd+Shift+E");
+  await expect(list.locator("[data-shortcut-id]")).toHaveCount(1);
+  await expect(dialog.locator('[data-shortcut-id="explorer.search"]')).toBeVisible();
+  await expect(list.getByText(EXPLORER_SEARCH_TITLE, { exact: true })).toBeVisible();
+  await expect(dialog.locator('[data-shortcut-id="explorer.search"]')).toContainText(EXPLORER_SEARCH_DESCRIPTION);
+  await expect(dialog.locator('[data-shortcut-id="explorer.search"]')).toHaveAttribute("data-shortcut-keys", "Cmd+Shift+E");
+  await expect(dialog.locator('[data-shortcut-id="command-palette"]')).toHaveCount(0);
+  await expect(dialog.locator('[data-shortcut-id="file.save"]')).toHaveCount(0);
+  expect(await readShortcutStatus(dialog)).toBe(`显示 1 / ${total} 条快捷键`);
+  await expect(list.getByText(`显示 1 / ${total} 条`, { exact: true })).toBeVisible();
+  expect(await visibleCategoryIds(list)).toEqual(["explorer"]);
+  expect(await readCategoryCounts(dialog)).toEqual({
+    全部: 1,
+    全局与导航: 0,
+    文件与编辑: 0,
+    资源管理器: 1,
+    "Git 与冲突": 0,
+    命令面板与选择器: 0,
+  });
+
+  // macOS 上原始 Ctrl 组合仍可通过搜索命中：Ctrl+Shift+E 同样只命中 explorer.search。
+  await search.fill("Ctrl+Shift+E");
+  await expect(list.locator("[data-shortcut-id]")).toHaveCount(1);
+  await expect(dialog.locator('[data-shortcut-id="explorer.search"]')).toBeVisible();
+
+  // 已移除的命令面板键位在 macOS 上也不再命中：Cmd+Shift+P / Ctrl+Shift+P 均进入空态。
+  await search.fill("Cmd+Shift+P");
+  await expect(list.locator("[data-shortcut-id]")).toHaveCount(0);
+  await expect(emptyCard(dialog)).toBeVisible();
+  await expect(shortcutStatus(dialog)).toHaveText("没有找到匹配的快捷键");
+  await expect(emptyCard(dialog).getByText("没有与“Cmd+Shift+P”匹配的功能或按键，试试更短的关键词。", { exact: true })).toBeVisible();
+  expect(await readCategoryCounts(dialog)).toEqual({
+    全部: 0,
+    全局与导航: 0,
+    文件与编辑: 0,
+    资源管理器: 0,
+    "Git 与冲突": 0,
+    命令面板与选择器: 0,
+  });
+  await expect(dialog.locator('[data-shortcut-id="command-palette"]')).toHaveCount(0);
+  await search.fill("Ctrl+Shift+P");
+  await expect(list.locator("[data-shortcut-id]")).toHaveCount(0);
+  await expect(emptyCard(dialog)).toBeVisible();
+  await expect(emptyCard(dialog).getByText("没有与“Ctrl+Shift+P”匹配的功能或按键，试试更短的关键词。", { exact: true })).toBeVisible();
+
+  // Cmd+S 只命中「保存当前文件」，不误中 Cmd+Shift+S「保存全部文件」或 Cmd+Shift+E「搜索目录或文件名」
   await search.fill("Cmd+S");
   await expect(list.locator("[data-shortcut-id]")).toHaveCount(1);
   await expect(dialog.locator('[data-shortcut-id="file.save"]')).toBeVisible();
   await expect(list.getByText("保存当前文件", { exact: true })).toBeVisible();
   await expect(dialog.locator('[data-shortcut-id="file.saveAll"]')).toHaveCount(0);
   await expect(dialog.locator('[data-shortcut-id="command-palette"]')).toHaveCount(0);
+  await expect(dialog.locator('[data-shortcut-id="explorer.search"]')).toHaveCount(0);
   expect(await readShortcutStatus(dialog)).toBe(`显示 1 / ${total} 条快捷键`);
   expect(await readCategoryCounts(dialog)).toEqual({
     全部: 1,
@@ -881,6 +1126,7 @@ test("macOS 键位：Cmd/Option 与保留 Ctrl 的例外，并支持 Cmd+S 精�
   await expect(list.locator("[data-shortcut-id]")).toHaveCount(1);
   await expect(dialog.locator('[data-shortcut-id="file.saveAll"]')).toBeVisible();
   await expect(dialog.locator('[data-shortcut-id="file.save"]')).toHaveCount(0);
+  await expect(dialog.locator('[data-shortcut-id="explorer.search"]')).toHaveCount(0);
 
   // 清除搜索恢复全量；焦点回到搜索框
   await dialog.getByRole("button", { name: "清除快捷键搜索", exact: true }).click();
@@ -889,6 +1135,8 @@ test("macOS 键位：Cmd/Option 与保留 Ctrl 的例外，并支持 Cmd+S 精�
   await expect(list.locator("[data-shortcut-id]")).toHaveCount(total);
   expect(await readShortcutStatus(dialog)).toBe(`共 ${total} 条快捷键，分为 5 个分类`);
   await expect(list.getByText(`共 ${total} 条快捷键 · 5 个分类`, { exact: true })).toBeVisible();
+  expect(await readCategoryCounts(dialog)).toEqual(EXPECTED_CATEGORY_COUNTS);
+  await expect(search).toHaveAttribute("placeholder", searchPlaceholder(true));
 
   expectNoErrors(errors);
 });

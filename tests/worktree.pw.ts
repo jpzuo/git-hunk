@@ -3,7 +3,7 @@ import { test, expect } from "@playwright/test";
 test("create a worktree from the command palette without opening it", async ({ page }) => {
   await page.goto("/tests/fixtures/app.html?changed");
   await expect(page.getByRole("button", { name: "工作区", exact: true })).toBeVisible();
-  await page.keyboard.press("Control+Shift+P");
+  await page.getByRole("button", { name: "命令面板", exact: true }).click();
   await page.getByPlaceholder("搜索操作…").fill("worktree");
   await page.getByRole("option", { name: /创建工作树/ }).click();
   const dialog = page.getByRole("dialog", { name: "创建工作树", exact: true });

@@ -129,8 +129,9 @@ describe("系统设置 · 快捷键速查面板", () => {
     expect(searchbox().getAttribute("aria-controls")).toBe("shortcut-list");
     expect(el("#shortcut-list").getAttribute("data-testid")).toBe("shortcut-list");
     expect(searchbox().value).toBe("");
-    expect(searchbox().placeholder).toContain("例如「保存」「Ctrl+Shift+P」");
+    expect(searchbox().placeholder).toContain("例如「保存」「Ctrl+S」");
     expect(buttonByLabel("清除快捷键搜索")).toBeUndefined();
+    expect(totalShortcutCount).toBe(39);
 
     const filterGroup = el('[role="group"][aria-label="按分类筛选快捷键"]');
     expect(filterGroup.querySelectorAll("button")).toHaveLength(shortcutCategories.length + 1);
@@ -143,6 +144,12 @@ describe("系统设置 · 快捷键速查面板", () => {
       const expectedCount = shortcutGroups.find((group) => group.id === category.id)!.items.length;
       expect(clean(categoryChip!.textContent), category.id).toBe(`${category.label}${expectedCount}`);
     }
+    expect(clean(chip("全部")?.textContent)).toBe("全部39");
+    expect(clean(chip("全局与导航")?.textContent)).toBe("全局与导航12");
+    expect(clean(chip("文件与编辑")?.textContent)).toBe("文件与编辑4");
+    expect(clean(chip("资源管理器")?.textContent)).toBe("资源管理器12");
+    expect(clean(chip("Git 与冲突")?.textContent)).toBe("Git 与冲突5");
+    expect(clean(chip("命令面板与选择器")?.textContent)).toBe("命令面板与选择器6");
 
     expect(groupIds()).toEqual(shortcutGroups.map((group) => group.id));
     expect(rowIds()).toEqual(shortcutEntries.map((entry) => entry.id));
@@ -162,15 +169,27 @@ describe("系统设置 · 快捷键速查面板", () => {
       expect(section.textContent).toContain(group.description);
     }
     expect(el('[data-shortcut-category="files"]').textContent).toContain("CodeMirror");
+    expect(el('[data-shortcut-category="explorer"]').textContent).toContain(
+      "目录/文件名搜索与文件树快捷键（作用域见标注）",
+    );
     expect(el('[data-shortcut-category="explorer"]').textContent).toContain("首字母");
 
     const palette = entryById("command-palette");
-    expect(row(palette.id).textContent).toContain(palette.title);
+    expect(palette.title).toBe("打开命令面板");
+    expect(row(palette.id).textContent).toContain("打开命令面板");
     expect(row(palette.id).textContent).toContain(palette.scope);
-    expect(keycaps(palette.id)).toEqual(["Ctrl", "Shift", "P"]);
-    expect(row(palette.id).textContent).toContain("Ctrl+Shift+P");
-    expect(row(palette.id).getAttribute("data-shortcut-keys")).toBe("Ctrl+Shift+P");
+    expect(keycaps(palette.id)).toEqual(["Shift", "Shift"]);
+    expect(row(palette.id).textContent).toContain("连续轻按两次 Shift，快速打开命令面板");
+    expect(row(palette.id).getAttribute("data-shortcut-keys")).toBe("Shift+Shift");
     expect(row(palette.id).textContent).not.toContain("或");
+    expect(rowIds()).not.toContain("command-palette-double-shift");
+    expect(host.textContent).not.toContain("Ctrl+Shift+P");
+
+    const explorerSearch = commandEntry("explorer.search");
+    expect(row(explorerSearch.id).textContent).toContain("搜索目录或文件名");
+    expect(row(explorerSearch.id).textContent).toContain("已打开仓库");
+    expect(keycaps(explorerSearch.id)).toEqual(["Ctrl", "Shift", "E"]);
+    expect(row(explorerSearch.id).getAttribute("data-shortcut-keys")).toBe("Ctrl+Shift+E");
 
     expect(keycaps(commandEntry("file.save").id)).toEqual(["Ctrl", "S"]);
     expect(keycaps(commandEntry("file.saveAll").id)).toEqual(["Ctrl", "Shift", "S"]);
@@ -208,7 +227,11 @@ describe("系统设置 · 快捷键速查面板", () => {
     await renderPanel("windows-linux");
 
     expect(host.textContent).toContain(`Windows / Linux 键位 · ${totalShortcutCount} 项`);
-    expect(searchbox().placeholder).toContain("Ctrl+Shift+P");
+    expect(searchbox().placeholder).toContain("Ctrl+S");
+    expect(searchbox().placeholder).not.toContain("Ctrl+Shift+P");
+    expect(keycaps(entryById("command-palette").id)).toEqual(["Shift", "Shift"]);
+    expect(keycaps(commandEntry("explorer.search").id)).toEqual(["Ctrl", "Shift", "E"]);
+    expect(row(commandEntry("explorer.search").id).getAttribute("data-shortcut-keys")).toBe("Ctrl+Shift+E");
     expect(keycaps(entryById("workspace.jump").id)).toEqual(["Alt", "1…9"]);
     expect(keycaps(entryById("changes.navigate").id)).toEqual(["Alt", "↑", "Alt", "↓"]);
     expect(keycaps(commandEntry("view.zoomIn").id)).toEqual(["Ctrl", "="]);
@@ -226,7 +249,8 @@ describe("系统设置 · 快捷键速查面板", () => {
 
     expect(host.textContent).toContain(`macOS 键位 · ${totalShortcutCount} 项`);
     expect(host.textContent).not.toContain("Windows / Linux 键位");
-    expect(searchbox().placeholder).toContain("Cmd+Shift+P");
+    expect(searchbox().placeholder).toContain("Cmd+S");
+    expect(searchbox().placeholder).not.toContain("Cmd+Shift+P");
     expect(host.textContent).toContain(
       "本页按 macOS 显示 Cmd / Option；工作区切换保留 Ctrl+Tab，标签关闭与资源管理器复制 / 剪切 / 粘贴 / 全选保留 Ctrl 键（系统默认菜单占用 Cmd 组合）。",
     );
@@ -235,8 +259,11 @@ describe("系统设置 · 快捷键速查面板", () => {
     );
 
     const palette = entryById("command-palette");
-    expect(keycaps(palette.id)).toEqual(["Cmd", "Shift", "P"]);
-    expect(row(palette.id).getAttribute("data-shortcut-keys")).toBe("Cmd+Shift+P");
+    expect(keycaps(palette.id)).toEqual(["Shift", "Shift"]);
+    expect(row(palette.id).getAttribute("data-shortcut-keys")).toBe("Shift+Shift");
+    const explorerSearch = commandEntry("explorer.search");
+    expect(keycaps(explorerSearch.id)).toEqual(["Cmd", "Shift", "E"]);
+    expect(row(explorerSearch.id).getAttribute("data-shortcut-keys")).toBe("Cmd+Shift+E");
     expect(keycaps(commandEntry("file.save").id)).toEqual(["Cmd", "S"]);
     expect(keycaps(commandEntry("git.checkout").id)).toEqual(["Cmd", "B"]);
     expect(keycaps(commandEntry("git.commit").id)).toEqual(["Cmd", "Enter"]);
@@ -254,8 +281,22 @@ describe("系统设置 · 快捷键速查面板", () => {
     expect(keycaps(entryById("find.match").id)).toEqual(["F3", "Shift", "F3"]);
     expect(keycaps(entryById("changes.navigate").id)).toEqual(["Option", "↑", "Option", "↓"]);
 
+    // 旧命令面板快捷键不再命中任何条目；新 Shift+Shift 命中唯一一条。
     await typeQuery("Cmd+Shift+P");
+    expect(rowIds()).toEqual([]);
+    expect(statusText()).toBe("没有找到匹配的快捷键");
+    expect(host.textContent).toContain("没有与“Cmd+Shift+P”匹配的功能或按键，试试更短的关键词。");
+
+    await typeQuery("Ctrl+Shift+P");
+    expect(rowIds()).toEqual([]);
+
+    await typeQuery("Shift+Shift");
     expect(rowIds()).toEqual([palette.id]);
+    expect(statusText()).toBe(filteredStatusText(1));
+
+    // 新增 explorer.search：macOS 下 Cmd+Shift+E 命中。
+    await typeQuery("Cmd+Shift+E");
+    expect(rowIds()).toEqual([explorerSearch.id]);
     expect(statusText()).toBe(filteredStatusText(1));
 
     await typeQuery("Cmd+Shift+S");
@@ -297,7 +338,8 @@ describe("系统设置 · 快捷键速查面板", () => {
     expect(host.textContent).toContain(`${shortcutPlatformLabel(detected)} · ${totalShortcutCount} 项`);
     const palette = entryById("command-palette");
     expect(keycaps(palette.id)).toEqual(formatShortcutKeyGroups(palette.keyGroups, detected)[0]);
-    expect(searchbox().placeholder).toContain(detected === "macos" ? "Cmd+Shift+P" : "Ctrl+Shift+P");
+    expect(keycaps(palette.id)).toEqual(["Shift", "Shift"]);
+    expect(searchbox().placeholder).toContain(detected === "macos" ? "Cmd+S" : "Ctrl+S");
   });
 
   it("点击分类 chip 只展示该分组，并同步 aria-pressed、计数与清空筛选入口", async () => {
@@ -321,6 +363,10 @@ describe("系统设置 · 快捷键速查面板", () => {
     expect(host.textContent).toContain(`显示 ${explorerGroup.items.length} / ${totalShortcutCount} 条`);
     expect(buttonByText("清空筛选")).toBeTruthy();
     expect(buttonByLabel("清除快捷键搜索")).toBeUndefined();
+    expect(row(commandEntry("explorer.search").id).getAttribute("data-shortcut-keys")).toBe("Ctrl+Shift+E");
+    expect(el('[data-shortcut-category="explorer"]').textContent).toContain(
+      "目录/文件名搜索与文件树快捷键（作用域见标注）",
+    );
     expect(el('[data-shortcut-category="explorer"]').textContent).toContain("首字母");
     expect(host.querySelector('[data-shortcut-id="file.save"]')).toBeNull();
 
@@ -381,17 +427,36 @@ describe("系统设置 · 快捷键速查面板", () => {
   it("搜索按键组合按平台匹配：Windows 下 Ctrl 生效而 Cmd 查无结果", async () => {
     await renderPanel("windows-linux");
     const palette = entryById("command-palette");
+    const explorerSearch = commandEntry("explorer.search");
 
+    // 新增 explorer.search：Ctrl+Shift+E 只命中资源管理器搜索。
+    await typeQuery("Ctrl+Shift+E");
+
+    expect(rowIds()).toEqual([explorerSearch.id]);
+    expect(groupIds()).toEqual(["explorer"]);
+    expect(statusText()).toBe(filteredStatusText(1));
+    expect(clean(chip("全局与导航")?.textContent)).toBe("全局与导航0");
+    expect(clean(chip("文件与编辑")?.textContent)).toBe("文件与编辑0");
+    expect(clean(chip("资源管理器")?.textContent)).toBe("资源管理器1");
+    expect(row(explorerSearch.id).textContent).toContain(explorerSearch.title);
+
+    // 旧命令面板快捷键不再命中任何条目，空态可一键清除搜索与筛选。
     await typeQuery("Ctrl+Shift+P");
+    expect(rowIds()).toEqual([]);
+    expect(groupIds()).toEqual([]);
+    expect(statusText()).toBe("没有找到匹配的快捷键");
+    expect(host.textContent).toContain("没有与“Ctrl+Shift+P”匹配的功能或按键，试试更短的关键词。");
+    expect(buttonByText("清除搜索与筛选")).toBeTruthy();
 
+    // 新命令面板快捷键 Shift+Shift 命中唯一一条。
+    await typeQuery("Shift+Shift");
     expect(rowIds()).toEqual([palette.id]);
     expect(groupIds()).toEqual(["general"]);
     expect(statusText()).toBe(filteredStatusText(1));
     expect(clean(chip("全局与导航")?.textContent)).toBe("全局与导航1");
-    expect(clean(chip("文件与编辑")?.textContent)).toBe("文件与编辑0");
     expect(row(palette.id).textContent).toContain(palette.title);
 
-    // 完整组合键按 token 精确匹配：Ctrl+S 不应被 Ctrl+Shift+S / Ctrl+Shift+P 前缀误命中。
+    // 完整组合键按 token 精确匹配：Ctrl+S 不应被 Ctrl+Shift+S / Ctrl+Shift+E 前缀误命中。
     await typeQuery("Ctrl+S");
     expect(rowIds()).toEqual([commandEntry("file.save").id]);
     expect(groupIds()).toEqual(["files"]);
@@ -400,14 +465,20 @@ describe("系统设置 · 快捷键速查面板", () => {
     await typeQuery("Ctrl+S 保存");
     expect(rowIds()).toEqual([commandEntry("file.save").id]);
 
+    await typeQuery("Ctrl + Shift + E");
+    expect(rowIds()).toEqual([explorerSearch.id]);
+
     await typeQuery("Ctrl + Shift + P");
-    expect(rowIds()).toEqual([palette.id]);
+    expect(rowIds()).toEqual([]);
 
     await typeQuery("Shift+Tab");
     expect(rowIds()).toEqual([entryById("workspace.prev").id]);
 
     await typeQuery("Alt+Up");
     expect(rowIds()).toEqual([entryById("changes.navigate").id, entryById("palette.category").id]);
+
+    await typeQuery("Cmd+Shift+E");
+    expect(rowIds()).toEqual([]);
 
     await typeQuery("Cmd+Shift+P");
 

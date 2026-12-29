@@ -634,6 +634,13 @@ Object.assign(window, {
           const dir = String(args.path ?? "");
           return explorerEntries.filter((entry: { path: string }) => (dir ? entry.path.startsWith(`${dir}/`) && !entry.path.slice(dir.length + 1).includes("/") : !entry.path.includes("/")));
         }
+        if (command === "repo_search_files") {
+          const needle = String(args.query ?? "").toLowerCase();
+          return {
+            matches: explorerEntries.filter(entry => entry.name.toLowerCase().includes(needle) || entry.path.toLowerCase().includes(needle)),
+            truncated: false,
+          };
+        }
         if (command === "repo_fs_create_file") {
           explorerEntries.push({ name: String(args.path).split("/").pop(), path: String(args.path), is_dir: false, is_markdown: false, is_image: false, size: 0 });
           return String(args.path);

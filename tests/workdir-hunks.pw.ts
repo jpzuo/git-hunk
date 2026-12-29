@@ -230,7 +230,7 @@ test("hunk controls expose explicit labels and the middle marker selects the sam
   await expect(page.locator('[data-workdir-hunk="2"]')).not.toHaveAttribute("data-workdir-hunk-selected", "true");
   await (await line(page, "b", "export const insertedTop1 = 1;")).click();
   await expect(page.locator('[data-workdir-hunk="0"]')).toHaveAttribute("data-workdir-hunk-selected", "true");
-  await page.getByRole("button", { name: "命令面板 Ctrl+Shift+P", exact: true }).click();
+  await page.getByRole("button", { name: "命令面板", exact: true }).click();
   await page.getByRole("combobox", { name: "搜索命令", exact: true }).fill("git.stageCurrentHunk");
   const option = page.getByRole("option", { name: /暂存当前变更块/ }).first();
   await expect(option).toBeEnabled();
