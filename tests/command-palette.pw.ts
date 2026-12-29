@@ -3,9 +3,15 @@ import { expect, test } from "@playwright/test";
 const palette = (page: import("@playwright/test").Page) =>
   page.getByRole("dialog", { name: "命令面板", exact: true }).getByRole("combobox", { name: "搜索命令", exact: true });
 
+// 命令面板现在由连续两次 Shift 打开（窗口 400ms），Ctrl+Shift+P 不再绑定。
+const doubleShift = async (page: import("@playwright/test").Page) => {
+  await page.keyboard.press("Shift");
+  await page.keyboard.press("Shift");
+};
+
 const openPalette = async (page: import("@playwright/test").Page) => {
   await page.goto("/tests/fixtures/app.html");
-  await page.getByRole("button", { name: "命令面板 Ctrl+Shift+P", exact: true }).click();
+  await page.getByRole("button", { name: "命令面板", exact: true }).click();
   return page.getByRole("dialog", { name: "命令面板", exact: true });
 };
 
@@ -14,16 +20,29 @@ const pickCategory = async (dialog: import("@playwright/test").Locator, name: st
   await dialog.getByRole("menuitemradio", { name, exact: true }).click();
 };
 
-test("the action search opens empty and ready to type", async ({ page }) => {
+test("Ctrl+Shift+P no longer opens the command palette", async ({ page }) => {
   await page.goto("/tests/fixtures/app.html");
-  await page.getByRole("button", { name: "命令面板 Ctrl+Shift+P", exact: true }).press("Control+Shift+P");
-  await expect(palette(page)).toHaveValue("");
+  await expect(page.getByRole("button", { name: "命令面板", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "命令面板", exact: true }).focus();
+  await page.keyboard.press("Control+Shift+P");
+  await expect(palette(page)).toHaveCount(0);
+});
+
+test("double Shift opens the action search empty and focused, and Ctrl+Shift+P no longer closes it", async ({ page }) => {
+  await page.goto("/tests/fixtures/app.html");
+  await doubleShift(page);
   await expect(palette(page)).toBeVisible();
+  await expect(palette(page)).toBeFocused();
+  await expect(palette(page)).toHaveValue("");
+
+  await page.keyboard.press("Control+Shift+P");
+  await expect(palette(page)).toBeVisible();
+  await expect(palette(page)).toBeFocused();
 });
 
 test("an exact ID beats an alias prefix, so the intended command stays first", async ({ page }) => {
   await page.goto("/tests/fixtures/app.html");
-  await page.getByRole("button", { name: "命令面板 Ctrl+Shift+P", exact: true }).click();
+  await page.getByRole("button", { name: "命令面板", exact: true }).click();
   await palette(page).fill("git.commitStaged");
   const list = page.getByRole("listbox");
   await expect(list.getByRole("option").first()).toContainText("提交已暂存");
@@ -32,7 +51,7 @@ test("an exact ID beats an alias prefix, so the intended command stays first", a
 
 test("the ? prefix opens help without running anything", async ({ page }) => {
   await page.goto("/tests/fixtures/app.html");
-  await page.getByRole("button", { name: "命令面板 Ctrl+Shift+P", exact: true }).click();
+  await page.getByRole("button", { name: "命令面板", exact: true }).click();
   await palette(page).fill("?");
   await expect(page.getByText("前缀用法", { exact: true })).toBeVisible();
   await expect(page.getByText("执行命令（默认模式）")).toBeVisible();
@@ -42,7 +61,7 @@ test("the ? prefix opens help without running anything", async ({ page }) => {
 
 test("the : prefix asks to search in the current file", async ({ page }) => {
   await page.goto("/tests/fixtures/app.html");
-  await page.getByRole("button", { name: "命令面板 Ctrl+Shift+P", exact: true }).click();
+  await page.getByRole("button", { name: "命令面板", exact: true }).click();
   await palette(page).fill(":find");
   await expect(page.getByText(/按 Enter 在当前文件或对比中查找/)).toBeVisible();
   await page.keyboard.press("Escape");
@@ -97,7 +116,7 @@ test("disabled commands are hidden at the empty query and surface on demand", as
 
 test("typing a query reveals disabled commands with their reason", async ({ page }) => {
   await page.goto("/tests/fixtures/app.html");
-  await page.getByRole("button", { name: "命令面板 Ctrl+Shift+P", exact: true }).click();
+  await page.getByRole("button", { name: "命令面板", exact: true }).click();
   await palette(page).fill("git.stashPop");
   const option = page.getByRole("option", { name: /弹出最新储藏/ }).first();
   await expect(option).toBeDisabled();
@@ -107,7 +126,7 @@ test("typing a query reveals disabled commands with their reason", async ({ page
 test("Esc closes the palette and restores focus", async ({ page }) => {
   await page.goto("/tests/fixtures/app.html");
   await page.getByRole("button", { name: "工作区", exact: true }).click();
-  await page.keyboard.press("Control+Shift+P");
+  await doubleShift(page);
   await expect(palette(page)).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(palette(page)).toHaveCount(0);
@@ -116,7 +135,7 @@ test("Esc closes the palette and restores focus", async ({ page }) => {
 
 test("a command without an injected action is reported as unavailable", async ({ page }) => {
   await page.goto("/tests/fixtures/app.html");
-  await page.getByRole("button", { name: "命令面板 Ctrl+Shift+P", exact: true }).click();
+  await page.getByRole("button", { name: "命令面板", exact: true }).click();
   await palette(page).fill("git.sync");
   const option = page.getByRole("option", { name: /同步/ }).first();
   await expect(option).toBeVisible();
@@ -142,7 +161,7 @@ test("search is global by default and the optional category filter narrows the s
   await expect(dialog.getByText("常用操作", { exact: true })).toBeVisible();
 
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "命令面板 Ctrl+Shift+P", exact: true }).click();
+  await page.getByRole("button", { name: "命令面板", exact: true }).click();
   await expect(dialog.locator("[data-palette-active-filter]")).toHaveCount(0);
   await expect(palette(page)).toHaveValue("");
 });
@@ -179,7 +198,7 @@ test("recent history appears on the next open after a successful command", async
   await palette(page).fill("git.viewHistory");
   await palette(page).press("Enter");
   await expect(dialog).toHaveCount(0);
-  await page.getByRole("button", { name: "命令面板 Ctrl+Shift+P", exact: true }).click();
+  await page.getByRole("button", { name: "命令面板", exact: true }).click();
   await expect(dialog.getByRole("listbox").getByRole("option")).toHaveCount(1);
   await expect(dialog.getByRole("listbox").getByRole("option").first()).toContainText("查看提交历史列表");
   await expect(dialog.getByText("最近使用", { exact: true })).toBeVisible();
@@ -196,7 +215,7 @@ test("Tab reaches controls, Alt arrows cycle the filter and Escape restores focu
   await expect(palette(page)).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "命令面板 Ctrl+Shift+P", exact: true })).toBeFocused();
+  await expect(page.getByRole("button", { name: "命令面板", exact: true })).toBeFocused();
 });
 
 test("Escape closes the category filter before closing the palette", async ({ page }) => {

@@ -13,7 +13,7 @@ async function calls(page: Page, command: string) {
 }
 
 const openPalette = async (page: Page) => {
-  await page.getByRole("button", { name: "命令面板 Ctrl+Shift+P", exact: true }).click();
+  await page.getByRole("button", { name: "命令面板", exact: true }).click();
   return page.getByRole("dialog", { name: "命令面板", exact: true });
 };
 

@@ -80,7 +80,7 @@ export function ShortcutsSettingsPanel({ platform }: Props) {
   const visibleCount = visibleGroups.reduce((total, group) => total + group.items.length, 0);
   const hasFilters = trimmedQuery.length > 0 || category !== "all";
   const selectedCategoryLabel = shortcutCategories.find((item) => item.id === category)?.label;
-  const exampleAccelerator = resolvedPlatform === "macos" ? "Cmd+Shift+P" : "Ctrl+Shift+P";
+  const exampleAccelerator = resolvedPlatform === "macos" ? "Cmd+S" : "Ctrl+S";
   const hasMatchesOutsideCategory = category !== "all" && counts.all > 0;
 
   const clearQuery = () => {

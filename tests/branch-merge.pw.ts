@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 test("merge selects a source and executes directly from search and branch management", async ({ page }) => {
   await page.goto("/tests/fixtures/app.html?merge");
   await expect(page.getByRole("button", { name: "工作区", exact: true })).toBeVisible();
-  await page.keyboard.press("Control+Shift+P");
+  await page.getByRole("button", { name: "命令面板", exact: true }).click();
   await page.getByPlaceholder("搜索操作…").fill("git.mergeBranch");
   await page.getByRole("option", { name: /合并分支到当前分支/ }).click();
   const dialog = page.getByRole("dialog", { name: "合并分支到当前分支", exact: true });

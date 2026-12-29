@@ -172,7 +172,7 @@ test("real quit saves all drafts automatically before confirming quit", async ({
 
 test("update install saves drafts automatically before the backend receives an install request", async ({page}) => {
   await openFile(page); await replace(page, "update draft");
-  await page.getByRole("button", {name: "命令面板 Ctrl+Shift+P", exact: true}).click();
+  await page.getByRole("button", {name: "命令面板", exact: true}).click();
   await page.getByPlaceholder("搜索操作…").fill("app.showAbout"); await page.keyboard.press("Enter");
   await page.getByRole("button", {name: "检查更新", exact: true}).click();
   await page.getByRole("dialog").getByRole("button", {name: "下载并安装", exact: true}).click();

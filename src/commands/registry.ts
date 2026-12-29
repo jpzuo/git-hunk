@@ -61,6 +61,7 @@ export interface CommandContext {
   openGlobalSearch?: () => void;
   /** 由 App 注入：资源管理器动作（新建/重命名/删除/复制/粘贴）。 */
   explorer?: {
+    focusSearch: () => void;
     newFile: () => void;
     newFolder: () => void;
     rename: () => void;
@@ -146,7 +147,7 @@ export interface Command {
   paletteGroup?: PaletteGroupId;
   /** 额外搜索关键词（别名），提升模糊匹配命中率。 */
   keywords?: string[];
-  /** 展示用快捷键文本，例如 "Ctrl+Shift+P"。 */
+  /** 展示用快捷键文本，例如 "Ctrl+Shift+E"。 */
   keybindingHint?: string;
   /** 是否在当前上下文可用；返回 false 时置灰。 */
   enabled?: (ctx: CommandContext) => boolean;

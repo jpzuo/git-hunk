@@ -137,6 +137,13 @@ const commandShortcutDetails: Record<string, CommandShortcutDetail> = {
     scope: "全局",
     keywords: ["缩放", "重置", "zoom reset", "100%"],
   },
+  "explorer.search": {
+    title: "搜索目录或文件名",
+    description: "切换到「文件目录」并聚焦搜索框，至少输入 3 个字符后搜索工作区目录与文件",
+    category: "explorer",
+    scope: "已打开仓库",
+    keywords: ["搜索", "筛选", "文件名", "目录", "资源管理器", "explorer", "filter", "find"],
+  },
   "explorer.rename": {
     title: "重命名",
     description: "为选中的文件或文件夹重命名",
@@ -205,20 +212,11 @@ const generalShortcuts: ShortcutEntry[] = [
   referenceShortcut({
     id: "command-palette",
     title: "打开命令面板",
-    description: "搜索并执行 Git、视图与工作区操作；再次按下关闭",
-    category: "general",
-    scope: "全局",
-    keyGroups: [["Ctrl", "Shift", "P"]],
-    keywords: ["命令面板", "命令", "command", "palette", "操作"],
-  }),
-  referenceShortcut({
-    id: "command-palette-double-shift",
-    title: "双击 Shift 唤起命令面板",
     description: "连续轻按两次 Shift，快速打开命令面板",
     category: "general",
     scope: "全局",
     keyGroups: [["Shift", "Shift"]],
-    keywords: ["双击", "双 Shift", "命令面板", "double shift", "palette"],
+    keywords: ["双击", "双 Shift", "命令面板", "命令", "command", "palette", "double shift", "操作"],
   }),
   commandShortcut("workspace.open"),
   commandShortcut("workspace.next"),
@@ -288,6 +286,7 @@ const fileShortcuts: ShortcutEntry[] = [
 ];
 
 const explorerShortcuts: ShortcutEntry[] = [
+  commandShortcut("explorer.search"),
   commandShortcut("explorer.rename"),
   commandShortcut("explorer.delete"),
   commandShortcut("explorer.deletePermanent"),
@@ -452,7 +451,7 @@ export const shortcutGroups: readonly ShortcutGroup[] = [
   {
     id: "explorer",
     label: "资源管理器",
-    description: "焦点位于左侧文件树时生效",
+    description: "目录/文件名搜索与文件树快捷键（作用域见标注）",
     items: explorerShortcuts,
     note: "直接输入文件或文件夹名称的首字母，可快速定位下一条匹配项。",
   },
@@ -628,7 +627,7 @@ function isSpacedComboQuery(terms: string[]): boolean {
 
 /**
  * 组合键查询按 token 精确匹配：必须连续命中某一组键帽，避免搜 Ctrl+S 时
- * 被 Ctrl+Shift+S 或 Ctrl+Shift+P 的前缀误命中；允许 Shift+Tab 命中
+ * 被 Ctrl+Shift+S 或 Ctrl+Shift+E 的前缀误命中；允许 Shift+Tab 命中
  * Ctrl+Shift+Tab 这样的连续子序列。中文、英文关键字仍走子串匹配。
  */
 function matchesComboTokens(entry: ShortcutEntry, queryTokens: string[], platform: ShortcutPlatform): boolean {

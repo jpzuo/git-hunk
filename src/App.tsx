@@ -291,6 +291,8 @@ export default function App() {
     reset: resetZoom,
   } = useZoom();
   const [explorerRefreshNonce, setExplorerRefreshNonce] = useState(0);
+  const [explorerSearchFocusNonce, setExplorerSearchFocusNonce] = useState(0);
+  const clearExplorerSearchFocus = useCallback(() => setExplorerSearchFocusNonce(0), []);
   // 原生拖放事件需要一个状态承载，才能触发资源面板重新计算落点。
   const [externalDrop, setExternalDrop] = useState<ExternalDropEvent | null>(null);
   const explorerActionsRef = useRef<ExplorerActions | null>(null);
@@ -2090,6 +2092,12 @@ export default function App() {
     setGlobalSearchFocusNonce((n) => n + 1);
   }, []);
 
+  const openExplorerSearch = useCallback(() => {
+    setFileHistory(null);
+    setNav("files");
+    setExplorerSearchFocusNonce((n) => n + 1);
+  }, []);
+
   const openRemoteWorkflow = useCallback((action: RemoteAction) => {
     if (status?.workdir && status.branch) setRemoteDialog({ workspace: status.workdir, client: api, action, targetBranch: status.branch });
   }, [api, status?.workdir, status?.branch]);
@@ -2240,6 +2248,7 @@ export default function App() {
       openGlobalSearch,
       // 资源管理器动作委托给面板（通过 ref 读取最新实现，避免上下文随面板状态重建）。
       explorer: {
+        focusSearch: openExplorerSearch,
         newFile: () => explorerActionsRef.current?.startCreate("create-file"),
         newFolder: () => explorerActionsRef.current?.startCreate("create-dir"),
         rename: () => explorerActionsRef.current?.startRename(),
@@ -2314,6 +2323,7 @@ export default function App() {
       loadBranches,
       loadTags,
       openGlobalSearch,
+      openExplorerSearch,
       openFolder,
       closeCurrentWorkspace,
       nextWorkspace,
@@ -2513,10 +2523,6 @@ export default function App() {
       // 编辑器等子组件已消费的按键（如 CodeMirror 的 Alt+↑/↓ 移动行）不再触发全局动作。
       if (e.defaultPrevented) return false;
       const mod = e.ctrlKey || e.metaKey;
-      if (mod && e.shiftKey && !e.altKey && e.key.toLowerCase() === "p") {
-        setPaletteOpen((open) => !open);
-        return true;
-      }
       // 其余自有快捷键在浮层打开时交给浮层自己处理。
       if (overlayOpen) return false;
       if (mod && !e.altKey && (e.key === "PageDown" || e.key === "PageUp") && tabs.length > 1) {
@@ -3257,14 +3263,17 @@ export default function App() {
 
         <button
           type="button"
+          aria-label="命令面板"
+          title="打开命令面板（双击 Shift）"
           className="mr-2 flex h-[26px] cursor-pointer items-center gap-1.5 rounded-[10px] border border-transparent bg-vsc-panel px-2.5 text-[11.5px] text-vsc-fg-muted transition-colors hover:bg-vsc-hover hover:text-vsc-fg-bright [-webkit-app-region:no-drag]"
           onClick={() => setPaletteOpen(true)}
         >
           <CommandIcon size={13} strokeWidth={1.75} className="shrink-0" />
           <span>命令面板</span>
-          <kbd className="ml-0.5 rounded-md border border-vsc-border bg-vsc-titlebar px-1 py-[1px] font-mono text-[10px] leading-none text-vsc-fg-dim">
-            Ctrl+Shift+P
-          </kbd>
+          <span className="ml-0.5 flex items-center gap-0.5" aria-hidden="true">
+            <kbd className="rounded-md border border-vsc-border bg-vsc-titlebar px-1 py-[1px] font-mono text-[10px] leading-none text-vsc-fg-dim">Shift</kbd>
+            <kbd className="rounded-md border border-vsc-border bg-vsc-titlebar px-1 py-[1px] font-mono text-[10px] leading-none text-vsc-fg-dim">Shift</kbd>
+          </span>
         </button>
 
         <WindowControls />
@@ -3530,6 +3539,8 @@ export default function App() {
               workdir={repoPath}
               status={status}
               refreshSignal={explorerRefreshNonce}
+              focusNonce={explorerSearchFocusNonce}
+              onFocusSearchHandled={clearExplorerSearchFocus}
               selectedPath={
                 activeTab?.kind === "preview"
                   ? activeTab.path

@@ -136,7 +136,16 @@ describe("系统设置 · AI 提交", () => {
     const shortcutRows = [...document.body.querySelectorAll("[data-shortcut-id]")];
     expect(shortcutRows.length).toBeGreaterThanOrEqual(30);
     expect(document.body.textContent).toContain("打开命令面板");
-    expect(document.body.querySelector('[data-shortcut-id="command-palette"]')?.getAttribute("data-shortcut-keys")).toBe("Ctrl+Shift+P");
+    const paletteRow = document.body.querySelector('[data-shortcut-id="command-palette"]');
+    expect(paletteRow?.getAttribute("data-shortcut-keys")).toBe("Shift+Shift");
+    expect(paletteRow?.textContent).toContain("连续轻按两次 Shift，快速打开命令面板");
+    expect([...paletteRow!.querySelectorAll("kbd")].map((key) => key.textContent)).toEqual(["Shift", "Shift"]);
+    expect(document.body.querySelector('[data-shortcut-id="command-palette-double-shift"]')).toBeNull();
+    expect(document.body.textContent).not.toContain("Ctrl+Shift+P");
+    const explorerSearchRow = document.body.querySelector('[data-shortcut-id="explorer.search"]');
+    expect(explorerSearchRow?.getAttribute("data-shortcut-keys")).toBe("Ctrl+Shift+E");
+    expect(explorerSearchRow?.textContent).toContain("搜索目录或文件名");
+    expect(explorerSearchRow?.textContent).toContain("已打开仓库");
     expect(document.body.textContent).toContain("资源管理器");
     expect([...document.body.querySelectorAll("kbd")].some((key) => key.textContent === "F2")).toBe(true);
     expect(document.body.querySelector('[role="searchbox"][aria-label="搜索快捷键"]')).not.toBeNull();

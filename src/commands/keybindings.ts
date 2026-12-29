@@ -15,7 +15,7 @@ import type { CommandContext, CommandRegistry } from "./registry";
 
 export interface Keybinding {
   id: string;
-  /** 加速键写法，例如 `ctrl+shift+p`。 */
+  /** 加速键写法，例如 `ctrl+shift+e`。 */
   keys: string[];
   /** 由组件自身处理的快捷键：只展示，不全局分发。 */
   handledBy?: "editor" | "input";
@@ -35,8 +35,9 @@ export const keybindings: Keybinding[] = [
   { id: "view.zoomIn", keys: ["ctrl+="] },
   { id: "view.zoomOut", keys: ["ctrl+-"] },
   { id: "view.zoomReset", keys: ["ctrl+0"] },
-  // 资源管理器按键由面板自身分发（仅当资源面板持有焦点时生效），
-  // 这里只登记用于展示与命令面板提示，避免与编辑器内的同名按键冲突。
+  // 资源管理器搜索由全局分发；其余文件树按键由面板自身分发（仅当资源面板持有焦点时生效），
+  // 后一类只登记用于展示与命令面板提示，避免与编辑器内的同名按键冲突。
+  { id: "explorer.search", keys: ["ctrl+shift+e"] },
   { id: "explorer.rename", keys: ["f2"], handledBy: "input" },
   { id: "explorer.delete", keys: ["delete"], handledBy: "input" },
   { id: "explorer.deletePermanent", keys: ["shift+delete"], handledBy: "input" },
@@ -63,7 +64,7 @@ function normalizeKey(key: string): string {
   return lower;
 }
 
-/** `ctrl+shift+p` → `Ctrl+Shift+P`。 */
+/** `ctrl+shift+e` → `Ctrl+Shift+E`。 */
 export function formatAccelerator(accelerator: string): string {
   const parts = accelerator.toLowerCase().split("+");
   const key = parts[parts.length - 1];
@@ -106,7 +107,7 @@ interface Options {
   onError?: (error: unknown) => void;
   /** 命令面板等浮层打开时暂停分发，避免同时触发背景命令。 */
   shouldHandle?: () => boolean;
-  /** 不属于命令的快捷键（例如命令面板本身）。返回 true 表示已处理。 */
+  /** 不属于命令的 App 自有快捷键（例如标签页切换、工作区快进）。返回 true 表示已处理。 */
   extra?: (event: KeyboardEvent) => boolean;
 }
 

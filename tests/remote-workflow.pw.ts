@@ -13,7 +13,7 @@ async function calls(page: Page, command: string) {
 }
 
 async function runCommand(page: Page, id: string) {
-  await page.getByRole("button", { name: "命令面板 Ctrl+Shift+P", exact: true }).click();
+  await page.getByRole("button", { name: "命令面板", exact: true }).click();
   await page.getByPlaceholder("搜索操作…").fill(id);
   await page.locator('[id="command-option-' + id + '"]').click();
 }
@@ -264,7 +264,7 @@ test("several remotes ask which one to publish to and publish nothing on cancel"
 
 test("the main pull entry exposes strategies and runs prepare and apply in two interactions", async ({ page }) => {
   await page.goto("/tests/fixtures/app.html?published");
-  await page.getByRole("button", { name: "命令面板 Ctrl+Shift+P", exact: true }).click();
+  await page.getByRole("button", { name: "命令面板", exact: true }).click();
   await page.getByPlaceholder("搜索操作…").fill("git.pull");
   await page.keyboard.press("Enter");
   const pull = page.getByRole("group", { name: "Pull 拉取", exact: true });
@@ -280,7 +280,7 @@ test("the main pull entry exposes strategies and runs prepare and apply in two i
 
 test("the main push entry runs prepare and apply in two interactions without a preview page", async ({ page }) => {
   await page.goto("/tests/fixtures/app.html?published");
-  await page.getByRole("button", { name: "命令面板 Ctrl+Shift+P", exact: true }).click();
+  await page.getByRole("button", { name: "命令面板", exact: true }).click();
   await page.getByPlaceholder("搜索操作…").fill("git.push");
   await page.keyboard.press("Enter");
   const push = page.getByRole("group", { name: "Push 推送", exact: true });
@@ -295,7 +295,7 @@ test("the main push entry runs prepare and apply in two interactions without a p
 
 test("force push is an option inside the push entry, not a separate command row", async ({ page }) => {
   await page.goto("/tests/fixtures/app.html?published");
-  await page.getByRole("button", { name: "命令面板 Ctrl+Shift+P", exact: true }).click();
+  await page.getByRole("button", { name: "命令面板", exact: true }).click();
   await page.getByPlaceholder("搜索操作…").fill("强制推送");
   const options = page.getByRole("listbox").getByRole("option");
   await expect(options).toHaveCount(1);

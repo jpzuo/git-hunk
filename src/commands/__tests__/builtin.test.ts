@@ -53,6 +53,17 @@ function setup() {
     pushChanges: vi.fn(async () => {}),
     pushForce: vi.fn(async () => {}),
     fetchChanges: vi.fn(async () => {}),
+    explorer: {
+      focusSearch: vi.fn(),
+      newFile: vi.fn(),
+      newFolder: vi.fn(),
+      rename: vi.fn(),
+      delete: vi.fn(),
+      copy: vi.fn(),
+      paste: vi.fn(),
+      refresh: vi.fn(),
+      collapseAll: vi.fn(),
+    },
   };
   return { registry, ctx };
 }
@@ -168,6 +179,54 @@ describe("file save availability", () => {
 
     expect(command.enabled?.({ ...ctx, canSaveFile: false })).toBe(false);
     expect(command.enabled?.({ ...ctx, canSaveFile: undefined })).toBe(false);
+  });
+});
+
+describe("explorer search command", () => {
+  it("registers explorer.search and shows files before focusing the search input", async () => {
+    const { registry, ctx } = setup();
+    const command = registry.get("explorer.search");
+    expect(command).toBeDefined();
+    expect(command!.paletteGroup).toBe("files");
+    expect(command!.title).toContain("搜索目录或文件名");
+    expect(command!.keybindingHint).toBe("Ctrl+Shift+E");
+
+    await registry.execute("explorer.search", ctx);
+
+    expect(ctx.showView).toHaveBeenCalledExactlyOnceWith("files");
+    expect(ctx.explorer!.focusSearch).toHaveBeenCalledOnce();
+    expect(vi.mocked(ctx.showView).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(ctx.explorer!.focusSearch).mock.invocationCallOrder[0],
+    );
+  });
+
+  it("enables explorer.search only with an open repository and explorer actions", () => {
+    const { registry, ctx } = setup();
+    const command = registry.get("explorer.search")!;
+
+    expect(command.enabled?.(ctx)).toBe(true);
+    expect(getCommandDisabledReason(command, ctx)).toBeUndefined();
+    expect(command.enabled?.({ ...ctx, repoPath: null })).toBe(false);
+    expect(command.enabled?.({ ...ctx, explorer: undefined })).toBe(false);
+
+    expect(getCommandDisabledReason(command, { ...ctx, repoPath: null })).toBeDefined();
+    expect(getCommandDisabledReason(command, { ...ctx, explorer: undefined })).toBeDefined();
+  });
+
+  it("finds explorer.search by ID, title and keywords in the command palette", () => {
+    const { registry, ctx } = setup();
+    for (const query of ["explorer.search", "搜索目录或文件名", "文件名"]) {
+      const matches = matchCommands(registry.all(), query, ctx);
+      expect(matches.filter((match) => match.command.id === "explorer.search"), query).toHaveLength(1);
+      expect(matches.find((match) => match.command.id === "explorer.search")?.disabledReason, query).toBeUndefined();
+    }
+  });
+
+  it("rejects explorer.search without a repository or explorer actions", async () => {
+    const { registry, ctx } = setup();
+    await expect(registry.execute("explorer.search", { ...ctx, repoPath: null })).rejects.toThrow("not available");
+    await expect(registry.execute("explorer.search", { ...ctx, explorer: undefined })).rejects.toThrow("not available");
+    expect(ctx.explorer!.focusSearch).not.toHaveBeenCalled();
   });
 });
 

@@ -218,6 +218,9 @@ interface Props {
   status?: RepoStatus | null;
   selectedPath: string | null;
   refreshSignal?: number;
+  /** 递增时聚焦并选中资源管理器搜索框；处理完成后通过 onFocusSearchHandled 清零。 */
+  focusNonce?: number;
+  onFocusSearchHandled?: () => void;
   onSelectFile: (path: string) => void;
   onRevealInExplorer?: (path: string) => void;
   onOpenFileExternal?: (path: string) => void;
@@ -292,6 +295,8 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
   status,
   selectedPath,
   refreshSignal = 0,
+  focusNonce = 0,
+  onFocusSearchHandled,
   onSelectFile,
   onRevealInExplorer,
   onOpenFileExternal,
@@ -373,6 +378,7 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
   const loadedDirsRef = useRef<Set<string>>(new Set());
   const listRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   const loadRoot = useCallback(async () => {
     const reqSeq = ++rootLoadSeqRef.current;
@@ -426,6 +432,18 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
     revealedPathRef.current = null;
     void loadRoot();
   }, [workdir, loadRoot]);
+
+  // 快捷键或命令面板请求聚焦搜索框：下一帧执行，避免被命令面板关闭时的焦点恢复覆盖。
+  useEffect(() => {
+    if (!focusNonce) return;
+    const frame = requestAnimationFrame(() => {
+      const input = searchInputRef.current;
+      input?.focus();
+      input?.select();
+      onFocusSearchHandled?.();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focusNonce, onFocusSearchHandled]);
 
   // 剪贴板订阅（VS Code 的"复制/剪切"在应用内生效）
   useEffect(() => subscribeFileClipboard(() => setClipboardState(getFileClipboard())), []);
@@ -1780,7 +1798,9 @@ export const FileExplorerPanel = React.memo(function FileExplorerPanel({
         <div className="relative flex items-center rounded-lg border border-transparent bg-vsc-input px-2.5 h-[26px] transition-colors focus-within:border-vsc-accent/70">
           <Search size={12} className="text-vsc-fg-dim shrink-0" />
           <input
+            ref={searchInputRef}
             type="text"
+            aria-label="搜索目录或文件名"
             className="border-none bg-transparent text-vsc-fg placeholder-vsc-fg-dim text-[12px] w-full outline-none ml-1.5"
             placeholder="搜索目录或文件名（至少 3 个字符）…"
             value={filterText}

@@ -19,7 +19,7 @@ async function calls(page: Page, command: string) {
 }
 
 async function paletteCommand(page: Page, id: string) {
-  await page.getByRole("button", { name: "命令面板 Ctrl+Shift+P", exact: true }).click();
+  await page.getByRole("button", { name: "命令面板", exact: true }).click();
   await page.getByPlaceholder("搜索操作…").fill(id);
 }
 
@@ -220,7 +220,7 @@ test("the command palette commits the visible message and clears it after succes
   await openChanges(page, "?staged");
   const input = page.getByPlaceholder("消息 (Ctrl+Enter 提交)");
   await input.fill("commit from palette");
-  await page.getByRole("button", { name: "命令面板 Ctrl+Shift+P", exact: true }).click();
+  await page.getByRole("button", { name: "命令面板", exact: true }).click();
   await page
     .getByPlaceholder("搜索操作…")
     .fill("Git: Commit Staged");
@@ -257,7 +257,7 @@ for (const { id, title, command, options } of [
 ]) {
   test(`the palette executes ${id} with its displayed scope`, async ({ page }) => {
     await openChanges(page, "?changed&multiple");
-    await page.getByRole("button", { name: "命令面板 Ctrl+Shift+P", exact: true }).click();
+    await page.getByRole("button", { name: "命令面板", exact: true }).click();
     await page.getByPlaceholder("搜索操作…").fill(id);
     await page.getByText(title.match(/[（(]([^()（）]*[一-龥][^()（）]*)[)）]$/)?.[1] ?? title, { exact: true }).click();
     if (id.startsWith("git.stash")) {
@@ -335,7 +335,7 @@ test("discard-all disables the changed-only choice when only untracked files exi
 test("an old commit ID finds one primary command without staging other changes", async ({ page }) => {
   await openChanges(page, "?staged&changed");
   await page.getByPlaceholder("消息 (Ctrl+Enter 提交)").fill("only staged");
-  await page.getByRole("button", { name: "命令面板 Ctrl+Shift+P", exact: true }).click();
+  await page.getByRole("button", { name: "命令面板", exact: true }).click();
   await page.getByPlaceholder("搜索操作…").fill("git.commitStaged");
   const primary = page.getByText("提交已暂存", { exact: true });
   await expect(primary).toHaveCount(1);
@@ -368,7 +368,7 @@ test("declining a destructive command from the palette leaves Git unchanged", as
   page,
 }) => {
   await openChanges(page, "?changed&decline");
-  await page.getByRole("button", { name: "命令面板 Ctrl+Shift+P", exact: true }).click();
+  await page.getByRole("button", { name: "命令面板", exact: true }).click();
   await page
     .getByPlaceholder("搜索操作…")
     .fill("Discard All Changes");
@@ -392,7 +392,7 @@ test("declining a destructive command from the palette leaves Git unchanged", as
 
 test("the palette explains an empty index and blocks commit by keyboard", async ({ page }) => {
   await openChanges(page);
-  await page.getByRole("button", { name: "命令面板 Ctrl+Shift+P", exact: true }).click();
+  await page.getByRole("button", { name: "命令面板", exact: true }).click();
   await page.getByPlaceholder("搜索操作…").fill("git.commitStaged");
   const command = page.locator('[id="command-option-git.commit"]');
   await expect(command).toBeDisabled();
@@ -407,7 +407,7 @@ test("the palette explains an empty index and blocks commit by keyboard", async 
 
 test("the palette explains missing Stash records and running tasks", async ({ page }) => {
   await openChanges(page);
-  await page.getByRole("button", { name: "命令面板 Ctrl+Shift+P", exact: true }).click();
+  await page.getByRole("button", { name: "命令面板", exact: true }).click();
   const input = page.getByPlaceholder("搜索操作…");
   await input.fill("git.stashPop");
   const pop = page.getByRole("option", { name: /弹出最新储藏/ });
@@ -426,7 +426,7 @@ test("the palette blocks continue until merge conflicts are staged", async ({ pa
     state.operation = "merge";
     state.unstaged[0].status = "conflicted";
   });
-  await page.getByRole("button", { name: "命令面板 Ctrl+Shift+P", exact: true }).click();
+  await page.getByRole("button", { name: "命令面板", exact: true }).click();
   await page.getByPlaceholder("搜索操作…").fill("git.continueOperation");
   const command = page.getByRole("option", { name: /继续合并/ });
   await expect(command).toBeDisabled();
