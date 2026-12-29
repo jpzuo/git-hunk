@@ -563,3 +563,24 @@
 .theme-preview-light b { background: #3f7353; }
 .theme-preview-system i { background: linear-gradient(135deg, #faf5ec 0 50%, #1e2226 50%); }
 .theme-preview-system b { background: linear-gradient(135deg, #3f7353 0 50%, #73c991 50%); }
+
+/* 系统设置 → 快捷键：实体键帽外观，全部取主题 token，深/亮主题自动适配。 */
+.shortcut-key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--color-vsc-border-strong);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  background: var(--color-vsc-elevated);
+  color: var(--color-vsc-fg-bright);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--color-vsc-fg-bright) 6%, transparent);
+}

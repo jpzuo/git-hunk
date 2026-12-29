@@ -276,7 +276,11 @@ export function DocumentCodeEditor({ doc, wrap, original, originalExists = true,
     if (!readOnly) registerFindHandler(openFind);
     const onKey = (event: KeyboardEvent) => {
       if ((event.target as HTMLElement)?.closest('[role="dialog"], .modal-backdrop') || event.isComposing) return;
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") { event.preventDefault(); openFind(); }
+      // Ctrl+Shift+F 留给全局搜索；这里只处理不带 Shift 的文件内查找。
+      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === "f") {
+        if (event.defaultPrevented) return;
+        event.preventDefault(); openFind();
+      }
       if (findOpen && event.key === "F3") { event.preventDefault(); navigate(event.shiftKey ? -1 : 1); }
       if (findOpen && event.key === "Escape") { event.preventDefault(); closeFind(); }
     };

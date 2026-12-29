@@ -2462,6 +2462,8 @@ export default function App() {
 
   // ---------------- 快捷键 ----------------
   const shiftTap = useRef({ down: false, used: false, last: 0 });
+  const systemSettingsOpenRef = useRef(systemSettingsOpen);
+  systemSettingsOpenRef.current = systemSettingsOpen;
   useEffect(() => {
     const down = (event: KeyboardEvent) => {
       if (event.key !== "Shift") { shiftTap.current.used = true; shiftTap.current.last = 0; return; }
@@ -2471,7 +2473,7 @@ export default function App() {
     const up = (event: KeyboardEvent) => {
       if (event.key !== "Shift" || !shiftTap.current.down) return;
       shiftTap.current.down = false;
-      if (shiftTap.current.used || event.isComposing) return;
+      if (shiftTap.current.used || event.isComposing || systemSettingsOpenRef.current) return;
       const now = performance.now();
       if (shiftTap.current.last && now - shiftTap.current.last < 400) {
         shiftTap.current.last = 0; setPaletteOpen(true);
@@ -2485,7 +2487,8 @@ export default function App() {
   // 统一由 commands/keybindings.ts 分发并在那里维护展示文案；
   // 这里只保留「操作对象不是命令」的按键：命令面板、标签页、工作区快切、变更文件跳转。
   const overlayOpen = Boolean(
-    paletteOpen ||
+    systemSettingsOpen ||
+      paletteOpen ||
       branchQuickPickOpen ||
       remoteDialog ||
       worktreeDialog ||
@@ -2505,6 +2508,10 @@ export default function App() {
     shouldHandle: () => !overlayOpen && !document.querySelector('[data-document-overlay="true"]'),
     extra: (e) => {
       if (document.querySelector('[data-document-overlay="true"]')) return false;
+      // 系统设置打开期间，所有应用级快捷键（含命令面板开关）都交给设置弹窗自己处理。
+      if (systemSettingsOpen) return false;
+      // 编辑器等子组件已消费的按键（如 CodeMirror 的 Alt+↑/↓ 移动行）不再触发全局动作。
+      if (e.defaultPrevented) return false;
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.shiftKey && !e.altKey && e.key.toLowerCase() === "p") {
         setPaletteOpen((open) => !open);
@@ -2512,7 +2519,7 @@ export default function App() {
       }
       // 其余自有快捷键在浮层打开时交给浮层自己处理。
       if (overlayOpen) return false;
-      if (e.ctrlKey && !e.altKey && (e.key === "PageDown" || e.key === "PageUp") && tabs.length > 1) {
+      if (mod && !e.altKey && (e.key === "PageDown" || e.key === "PageUp") && tabs.length > 1) {
         const index = tabs.findIndex((tab) => tab.id === activeTabId);
         const step = e.key === "PageDown" ? 1 : -1;
         setActiveTabId(tabs[(index === -1 ? 0 : index + step + tabs.length) % tabs.length].id);
@@ -2532,9 +2539,12 @@ export default function App() {
           onNextFile();
           return true;
         }
-        const digit = parseInt(e.key, 10);
-        if (!Number.isNaN(digit) && digit >= 1 && digit <= 9) {
-          const target = workspaces[digit - 1];
+        // macOS 上 Option+数字会产生特殊字符，因此优先用物理键位 Digit1…9 兜底。
+        const target = e.target as HTMLElement | null;
+        const editing = Boolean(target?.closest?.("input, textarea, [contenteditable='true']"));
+        const digit = /^[1-9]$/.test(e.key) ? e.key : editing ? undefined : /^Digit([1-9])$/.exec(e.code)?.[1];
+        if (digit) {
+          const target = workspaces[Number(digit) - 1];
           if (target) {
             void switchWorkspace(target.path);
             return true;
