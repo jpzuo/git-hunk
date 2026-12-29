@@ -48,6 +48,7 @@ export const keybindings: Keybinding[] = [
 const KEY_LABELS: Record<string, string> = {
   tab: "Tab",
   enter: "Enter",
+  delete: "Delete",
   "=": "=",
   "+": "=",
   "-": "-",
@@ -123,6 +124,8 @@ export function useCommandKeybindings(
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.isComposing || event.keyCode === 229) return;
+      // 编辑器等子组件已消费的按键（例如 CodeMirror 的 Alt+↑/↓ 移动行）不再重复触发全局命令。
+      if (event.defaultPrevented) return;
       const { registry: currentRegistry, ctx: currentCtx, options: currentOptions } = latest.current;
       // 应用自有按键优先处理：它们可能在浮层打开时也应该生效（例如再次按下命令面板快捷键）。
       if (currentOptions.extra?.(event)) {

@@ -122,4 +122,28 @@ describe("系统设置 · AI 提交", () => {
     await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it("可切换到快捷键速查页，展示键帽与分类并保留原有 AI 面板，Escape 仍可关闭", async () => {
+    const onClose = vi.fn();
+    await act(async () => { root.render(<SystemSettingsDialog onClose={onClose} />); });
+    await flush();
+
+    const shortcutsTab = buttonByText("快捷键");
+    expect(shortcutsTab).toBeTruthy();
+    await act(async () => shortcutsTab!.click());
+
+    expect(shortcutsTab!.getAttribute("aria-current")).toBe("page");
+    const shortcutRows = [...document.body.querySelectorAll("[data-shortcut-id]")];
+    expect(shortcutRows.length).toBeGreaterThanOrEqual(30);
+    expect(document.body.textContent).toContain("打开命令面板");
+    expect(document.body.querySelector('[data-shortcut-id="command-palette"]')?.getAttribute("data-shortcut-keys")).toBe("Ctrl+Shift+P");
+    expect(document.body.textContent).toContain("资源管理器");
+    expect([...document.body.querySelectorAll("kbd")].some((key) => key.textContent === "F2")).toBe(true);
+    expect(document.body.querySelector('[role="searchbox"][aria-label="搜索快捷键"]')).not.toBeNull();
+    // AI 面板仍保持挂载（切换分类不会丢失其加载状态），但快捷键页处于前台。
+    expect(document.body.textContent).toContain("第一服务");
+
+    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });

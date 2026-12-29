@@ -313,6 +313,7 @@ export function ReadOnlyMergeDiff({
     const onKey = (event: KeyboardEvent) => {
       if ((event.target as HTMLElement | null)?.closest?.('[role="dialog"], .modal-backdrop')) return;
       if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === "f") {
+        if (event.defaultPrevented) return;
         event.preventDefault();
         openFind();
       } else if (event.key === "F3" && findOpen) {

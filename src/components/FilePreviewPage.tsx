@@ -425,6 +425,7 @@ const ReadOnlyFilePreview = React.memo(function ReadOnlyFilePreview({
 
       const mod = e.ctrlKey || e.metaKey;
       if (mod && !e.shiftKey && e.key.toLowerCase() === "f") {
+        if (e.defaultPrevented) return;
         e.preventDefault();
         openFind();
       } else if (e.key === "F3" && findOpen) {
