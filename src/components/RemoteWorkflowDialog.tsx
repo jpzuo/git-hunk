@@ -70,6 +70,9 @@ export function RemoteWorkflowDialog(props: RemoteWorkflowProps) {
       const kind = publishOnly ? "push" : direction;
       if (publishOnly) { setDirection("push"); setNotice("当前没有上游，本次仅发布分支，不执行 Pull + Push 同步。"); }
       seed(data, kind, action === "publish" || publishOnly);
+      if (kind === "push" && action === "push" && data.has_upstream && !data.push_branch) {
+        setNotice("当前分支的上游指向其他名称的分支；请选择目标分支，必要时勾选「推送成功后设置上游」。");
+      }
       setBranches(list);
       if (action === "pushForce") {
         // 强推入口直接读取远端版本并停在确认页，不再要求先点一次“查询并预览”。
@@ -157,7 +160,12 @@ export function RemoteWorkflowDialog(props: RemoteWorkflowProps) {
     }
     seed(data, "push"); setDirection("push");
     setPullPlan(null); setPullResult(null); setPushPlan(null); setNotice("");
-    const plan = await client.preparePush(pushRemote, pushBranch, "normal", !data.has_upstream);
+    const plan = await client.preparePush(
+      pushRemote,
+      pushBranch,
+      "normal",
+      !data.has_upstream || !data.push_branch,
+    );
     if (plan.local.reference !== `refs/heads/${targetBranch}`) throw new Error("当前分支已变化，请关闭后重新选择");
     setPushPlan(plan);
     try { await applyPushPlan(plan); }

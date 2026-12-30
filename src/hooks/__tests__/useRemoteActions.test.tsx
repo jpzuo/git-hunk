@@ -53,6 +53,17 @@ const upstreamless = (): RemoteOptions => ({
   has_upstream: false,
 });
 
+/** 上游存在但名称与本地分支不同：Git 无法解析 push ref，push_branch 为 null。 */
+const upstreamMismatch = (): RemoteOptions => ({
+  local: { repository_id: "r", reference: "refs/heads/feature/new", oid: "a" },
+  remotes: [{ name: "origin", fetch_url: "f", push_urls: ["p"] }],
+  pull_remote: "origin",
+  pull_branch: "feature/old",
+  push_remote: "origin",
+  push_branch: null,
+  has_upstream: true,
+});
+
 function makeApi() {
   return {
     isCurrent: vi.fn(() => true),
@@ -132,17 +143,39 @@ function makeApi() {
   };
 }
 
+interface NotifyCall {
+  kind: string;
+  text: string;
+  progress?: boolean;
+  actions?: { label: string }[];
+}
+
+interface NotifyUpdate {
+  id: string;
+  text?: string;
+  progress?: boolean;
+}
+
 function makeNotify() {
-  const calls: { kind: string; text: string; progress?: boolean; actions?: { label: string }[] }[] = [];
-  const notify = vi.fn((input: { kind: string; text: string; progress?: boolean; actions?: { label: string }[] }) => {
+  const calls: NotifyCall[] = [];
+  // 进度通知的最终文案通过 handle.update 落地，测试需要捕获它才能断言成功提示。
+  const updates: NotifyUpdate[] = [];
+  const notify = vi.fn((input: NotifyCall) => {
     calls.push(input);
-    return { id: `n${calls.length}`, update: vi.fn(), close: vi.fn() };
+    const id = `n${calls.length}`;
+    return {
+      id,
+      update: vi.fn((patch: { text?: string; progress?: boolean }) => {
+        updates.push({ id, ...patch });
+      }),
+      close: vi.fn(),
+    };
   });
-  return { notify, calls };
+  return { notify, calls, updates };
 }
 
 async function mount(api: ReturnType<typeof makeApi>, overrides: Record<string, unknown> = {}) {
-  const { notify, calls } = makeNotify();
+  const { notify, calls, updates } = makeNotify();
   const refresh = vi.fn(async () => {});
   const reloadHistory = vi.fn(async () => {});
   let actions: RemoteActionApi | null = null;
@@ -158,7 +191,7 @@ async function mount(api: ReturnType<typeof makeApi>, overrides: Record<string, 
     return null;
   }
   await act(async () => root.render(<Harness />));
-  return { actions: actions as unknown as RemoteActionApi, notify, calls, refresh, reloadHistory };
+  return { actions: actions as unknown as RemoteActionApi, notify, calls, updates, refresh, reloadHistory };
 }
 
 describe("sync", () => {
@@ -285,7 +318,7 @@ describe("pull", () => {
 describe("push and publish", () => {
   it("pushes the resolved target once and updates tracking", async () => {
     const api = makeApi();
-    const { actions, refresh, reloadHistory } = await mount(api);
+    const { actions, refresh, reloadHistory, updates } = await mount(api);
     await act(async () => {
       await actions.push();
     });
@@ -293,6 +326,27 @@ describe("push and publish", () => {
     expect(api.applyPush).toHaveBeenCalledOnce();
     expect(refresh).toHaveBeenCalledOnce();
     expect(reloadHistory).toHaveBeenCalledOnce();
+    expect(updates.some((patch) => patch.text === "已推送 main → origin/main")).toBe(true);
+    expect(updates.some((patch) => patch.text?.includes("已设为上游"))).toBe(false);
+  });
+
+  it("falls back to the local branch name and sets upstream when the upstream name differs", async () => {
+    const api = makeApi();
+    api.remoteOptions.mockResolvedValue(upstreamMismatch());
+    const { actions, refresh, reloadHistory, updates } = await mount(api, {
+      status: { ...status, branch: "feature/new", upstream: "origin/feature/old" },
+    });
+    await act(async () => {
+      await actions.push();
+    });
+    expect(api.preparePush).toHaveBeenCalledExactlyOnceWith("origin", "feature/new", "normal", true);
+    expect(api.applyPush).toHaveBeenCalledOnce();
+    expect(api.publishBranch).not.toHaveBeenCalled();
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(reloadHistory).toHaveBeenCalledOnce();
+    expect(
+      updates.some((patch) => patch.text === "已推送 feature/new → origin/feature/new（已设为上游）"),
+    ).toBe(true);
   });
 
   it("delegates to publish when the branch has no upstream", async () => {
@@ -386,14 +440,44 @@ describe("forced push", () => {
   it("shows the remote OID and only pushes after confirmation", async () => {
     const api = makeApi();
     const confirm = vi.fn(async () => true);
-    const { actions } = await mount(api, { confirm });
+    const { actions, updates } = await mount(api, { confirm });
     await act(async () => {
       await actions.pushForce();
     });
     expect(api.preparePush).toHaveBeenCalledExactlyOnceWith("origin", "main", "force", false);
     expect(confirm).toHaveBeenCalledOnce();
     expect((confirm.mock.calls[0] as unknown[])[0]).toMatchObject({ title: "强制推送？" });
+    const confirmation = (confirm.mock.calls[0] as unknown[])[0] as { detail?: string };
+    expect(confirmation.detail).not.toContain("推送成功后将把上游设为");
     expect(api.applyPush).toHaveBeenCalledOnce();
+    expect(updates.some((patch) => patch.text?.includes("已设为上游"))).toBe(false);
+  });
+
+  it("forces the local branch name and explains the new upstream when the upstream name differs", async () => {
+    const api = makeApi();
+    api.remoteOptions.mockResolvedValue(upstreamMismatch());
+    const confirm = vi.fn(async () => true);
+    const { actions, updates } = await mount(api, {
+      confirm,
+      status: { ...status, branch: "feature/new", upstream: "origin/feature/old" },
+    });
+    await act(async () => {
+      await actions.pushForce();
+    });
+    expect(api.preparePush).toHaveBeenCalledExactlyOnceWith("origin", "feature/new", "force", true);
+    expect(confirm).toHaveBeenCalledOnce();
+    const confirmation = (confirm.mock.calls[0] as unknown[])[0] as {
+      title: string;
+      message: string;
+      detail?: string;
+    };
+    expect(confirmation.title).toBe("强制推送？");
+    expect(confirmation.message).toContain("origin/feature/new");
+    expect(confirmation.detail).toContain("推送成功后将把上游设为 origin/feature/new");
+    expect(api.applyPush).toHaveBeenCalledOnce();
+    expect(
+      updates.some((patch) => patch.text === "已强制推送 → origin/feature/new（已设为上游）"),
+    ).toBe(true);
   });
 
   it("does not push when the confirmation is declined", async () => {

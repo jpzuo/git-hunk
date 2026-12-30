@@ -10,7 +10,7 @@
 
 import { useCallback, useRef } from "react";
 import type { RepositoryApi } from "../api";
-import type { PullStrategy, RemoteAction, RepoStatus } from "../types";
+import type { PullStrategy, RemoteAction, RemoteOptions, RepoStatus } from "../types";
 import { isCancelledAction } from "../utils/actionErrors";
 import { recordGitOutput } from "../utils/gitOutput";
 import type { NotificationApi } from "./useNotifications";
@@ -81,6 +81,34 @@ function describeError(error: unknown): string {
   const raw =
     error instanceof Error ? error.message : typeof error === "string" ? error : String(error);
   return raw.replace(/^(state error:\s*|git error:\s*)/i, "").trim();
+}
+
+interface PushDestination {
+  remote: string | null;
+  target: string | null;
+  setUpstream: boolean;
+  updatesUpstream: boolean;
+}
+
+/**
+ * 解析一键推送的目标。
+ *
+ * Git 能解析 push ref 时按其结果推送；分支已有上游但上游分支名与本地分支不同时
+ * （例如从旧分支 checkout 出来，push.default=simple 无法解析 `@{push}`），
+ * 回退为同名远端分支并按发布处理：成功后把上游指向该分支，避免推送已成功、
+ * 状态栏却继续按旧上游显示领先提交。
+ */
+function resolvePushDestination(options: RemoteOptions): PushDestination {
+  const localBranch = options.local.reference.replace(/^refs\/heads\//, "");
+  const fallback = options.has_upstream && !options.push_branch;
+  const target = options.push_branch ?? localBranch;
+  const setUpstream = !options.has_upstream || fallback;
+  return {
+    remote: options.push_remote ?? options.pull_remote,
+    target,
+    setUpstream,
+    updatesUpstream: setUpstream && options.pull_branch !== target,
+  };
 }
 
 const PAUSED_OUTCOMES = new Set(["conflicted", "rebase_paused", "needs_commit"]);
@@ -313,9 +341,7 @@ export function useRemoteActions(deps: RemoteActionDeps): RemoteActionApi {
           await retry.current.publish?.();
           return;
         }
-        const remote = options.push_remote ?? options.pull_remote;
-        const target =
-          options.push_branch ?? options.local.reference.replace(/^refs\/heads\//, "");
+        const { remote, target, setUpstream, updatesUpstream } = resolvePushDestination(options);
         if (!remote || !target) {
           notify({
             kind: "error",
@@ -334,7 +360,7 @@ export function useRemoteActions(deps: RemoteActionDeps): RemoteActionApi {
           source: workdir,
         });
         try {
-          const plan = await api.preparePush(remote, target, "normal", false);
+          const plan = await api.preparePush(remote, target, "normal", setUpstream);
           const result = await api.applyPush(plan);
           recordGitOutput({
             workspace: workdir ?? "",
@@ -349,7 +375,7 @@ export function useRemoteActions(deps: RemoteActionDeps): RemoteActionApi {
           }
           handle.update({
             progress: false,
-            text: `已推送 ${branch ?? "当前分支"} → ${remote}/${target}`,
+            text: `已推送 ${branch ?? "当前分支"} → ${remote}/${target}${updatesUpstream ? "（已设为上游）" : ""}`,
             detail: summarize(result.stdout),
           });
         } catch (error) {
@@ -422,9 +448,7 @@ export function useRemoteActions(deps: RemoteActionDeps): RemoteActionApi {
     () =>
       guard("强制推送", async () => {
         const options = await api.remoteOptions();
-        const remote = options.push_remote ?? options.pull_remote;
-        const target =
-          options.push_branch ?? options.local.reference.replace(/^refs\/heads\//, "");
+        const { remote, target, setUpstream, updatesUpstream } = resolvePushDestination(options);
         if (!remote || !target) {
           deps.onOpenAdvanced?.("pushForce");
           return;
@@ -437,7 +461,7 @@ export function useRemoteActions(deps: RemoteActionDeps): RemoteActionApi {
         });
         let plan;
         try {
-          plan = await api.preparePush(remote, target, "force", false);
+          plan = await api.preparePush(remote, target, "force", setUpstream);
         } catch (error) {
           await reportFailure(handle, "强制推送", error);
           return;
@@ -447,7 +471,7 @@ export function useRemoteActions(deps: RemoteActionDeps): RemoteActionApi {
           ? await deps.confirm({
               title: "强制推送？",
               message: `将以本地 ${branch ?? "HEAD"} 覆盖 ${remote}/${target}，可能丢弃远端提交。`,
-              detail: `远端当前版本：${plan.remote_oid?.slice(0, 8) ?? "不存在（将新建）"} · 本地版本：${plan.local.oid.slice(0, 8)}`,
+              detail: `远端当前版本：${plan.remote_oid?.slice(0, 8) ?? "不存在（将新建）"} · 本地版本：${plan.local.oid.slice(0, 8)}${updatesUpstream ? `\n推送成功后将把上游设为 ${remote}/${target}` : ""}`,
             })
           : true;
         if (!confirmed) return;
@@ -470,7 +494,7 @@ export function useRemoteActions(deps: RemoteActionDeps): RemoteActionApi {
           if (result.outcome !== "pushed") {
             throw new Error(result.error ?? `推送未完成：${result.outcome}`);
           }
-          running.update({ progress: false, text: `已强制推送 → ${remote}/${target}` });
+          running.update({ progress: false, text: `已强制推送 → ${remote}/${target}${updatesUpstream ? "（已设为上游）" : ""}` });
         } catch (error) {
           await reportFailure(running, "强制推送", error);
         }

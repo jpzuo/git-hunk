@@ -107,19 +107,23 @@ const change: ChangedFile = {
   binary: false,
   conflict_count: 0,
 };
+/** 上游指向异名分支（origin/feature/legacy），当前分支却是 feature/publish，且本地领先 41 个提交。 */
+const upstreamMismatch = query.has("upstream-mismatch");
 const status: RepoStatus = {
   workdir: path,
   branch: "feature/publish",
-  upstream: query.has("tracks-main")
-    ? "origin/main"
-    : query.has("published")
-      ? "origin/feature/publish"
-      : null,
-  needs_publish: !query.has("tracks-main") && !query.has("published"),
+  upstream: upstreamMismatch
+    ? "origin/feature/legacy"
+    : query.has("tracks-main")
+      ? "origin/main"
+      : query.has("published")
+        ? "origin/feature/publish"
+        : null,
+  needs_publish: !upstreamMismatch && !query.has("tracks-main") && !query.has("published"),
   has_head: !query.has("unborn"),
   operation: null,
   detached: query.has("detached"),
-  ahead: query.has("ahead") ? 2 : 0,
+  ahead: upstreamMismatch ? 41 : query.has("ahead") ? 2 : 0,
   behind: 0,
   staged: query.has("staged")
     ? [query.has("whole-delete") ? { ...change, area: "staged", status: "deleted", additions: 0, deletions: 4 } : { ...change, area: "staged" }]
@@ -349,14 +353,22 @@ Object.assign(window, {
           ...((query.has("snapshot") || query.has("documents") || scriptsFixture) && query.has("two-workspaces") ? [{ path: otherPath, name: "other", branch: status.branch, detached: false, is_active: false, has_changes: false }] : []),
         ];
       if (command === "repo_remotes") return clone(remotes);
-      if (command === "repo_remote_options") return {
-        local: { repository_id: "/fixture/repo/.git", reference: `refs/heads/${status.branch}`, oid: "commit1" },
-        remotes: remotes.map(remote => ({ name: remote.name, fetch_url: remote.url, push_urls: [remote.push_url ?? remote.url] })),
-        pull_remote: status.upstream?.split("/")[0] ?? null,
-        pull_branch: status.upstream?.split("/").slice(1).join("/") ?? null,
-        push_remote: status.upstream?.split("/")[0] ?? (remotes.length === 1 ? remotes[0].name : null),
-        push_branch: query.has("tracks-main") ? "main" : status.branch, has_upstream: !!status.upstream,
-      };
+      if (command === "repo_remote_options") {
+        const upstreamRemote = status.upstream?.split("/")[0] ?? null;
+        const upstreamBranch = status.upstream?.split("/").slice(1).join("/") ?? null;
+        // ?upstream-mismatch 初始上游指向 origin/feature/legacy：push ref 无法按本地分支名解析，
+        // 后端此时返回 push_branch=null；推送成功把上游改成同名分支后恢复正常解析。
+        const unresolvedPushBranch = upstreamMismatch && status.upstream === "origin/feature/legacy";
+        return {
+          local: { repository_id: "/fixture/repo/.git", reference: `refs/heads/${status.branch}`, oid: "commit1" },
+          remotes: remotes.map(remote => ({ name: remote.name, fetch_url: remote.url, push_urls: [remote.push_url ?? remote.url] })),
+          pull_remote: upstreamRemote,
+          pull_branch: upstreamBranch,
+          push_remote: upstreamRemote ?? (remotes.length === 1 ? remotes[0].name : null),
+          push_branch: query.has("tracks-main") ? "main" : unresolvedPushBranch ? null : status.branch,
+          has_upstream: !!status.upstream,
+        };
+      }
       if (command === "repo_pull_prepare") return {
         remote: args.remote, branch: args.branch, endpoint: `/local/${args.remote}.git`, strategy: args.strategy,
         merge: { repository_id: "/fixture/repo/.git", target_ref: `refs/heads/${status.branch}`, target_oid: "commit1",

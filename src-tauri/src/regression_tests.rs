@@ -335,6 +335,146 @@ fn a_different_name_upstream_is_preserved_until_explicit_publication() {
 }
 
 #[test]
+fn push_falls_back_to_a_same_name_remote_branch_when_upstream_differs() {
+    let local = Fixture::new();
+    let initial = local.commit("file.txt", "initial\n");
+    let (_remote_dir, remote) = local.remote("origin");
+    ops::publish_branch(&local.repo, None).unwrap();
+    // 上游是 origin/main，而本地分支叫 feature/new；simple 无法解析推送目标。
+    local.run(&["checkout", "-b", "feature/new", "origin/main"]);
+    local
+        .repo
+        .config()
+        .unwrap()
+        .set_str("push.default", "simple")
+        .unwrap();
+    let feature = local.commit("feature.txt", "feature change\n");
+
+    let options = crate::remote_sync::options(&local.repo).unwrap();
+    assert_eq!(options.pull_branch.as_deref(), Some("main"));
+    assert!(options.has_upstream);
+    assert_eq!(
+        options.push_branch, None,
+        "simple 应无法解析异名上游的推送引用"
+    );
+    let status = git::read_status(&local.repo).unwrap();
+    assert_eq!(status.upstream.as_deref(), Some("origin/main"));
+    assert_eq!((status.ahead, status.behind), (1, 0));
+    assert!(!status.needs_publish);
+
+    ops::push(&local.repo, None, None, false, false).unwrap();
+
+    assert_eq!(
+        remote
+            .find_reference("refs/heads/feature/new")
+            .unwrap()
+            .target()
+            .unwrap()
+            .to_string(),
+        feature
+    );
+    assert_eq!(
+        local
+            .repo
+            .head()
+            .unwrap()
+            .peel_to_commit()
+            .unwrap()
+            .id()
+            .to_string(),
+        feature
+    );
+    assert_eq!(
+        local
+            .repo
+            .find_reference("refs/remotes/origin/feature/new")
+            .unwrap()
+            .target()
+            .unwrap()
+            .to_string(),
+        feature
+    );
+    let status = git::read_status(&local.repo).unwrap();
+    assert_eq!(status.upstream.as_deref(), Some("origin/feature/new"));
+    assert_eq!((status.ahead, status.behind), (0, 0));
+    assert!(!status.needs_publish);
+    // 回退只发布同名远端分支，不更新异名的上游分支 origin/main。
+    assert_eq!(
+        remote
+            .find_reference("refs/heads/main")
+            .unwrap()
+            .target()
+            .unwrap()
+            .to_string(),
+        initial
+    );
+}
+
+#[test]
+fn sync_falls_back_to_a_same_name_remote_branch_when_upstream_differs() {
+    let local = Fixture::new();
+    let initial = local.commit("file.txt", "initial\n");
+    let (_remote_dir, remote) = local.remote("origin");
+    ops::publish_branch(&local.repo, None).unwrap();
+    // 上游是 origin/main，而本地分支叫 feature/new；simple 无法解析推送目标。
+    local.run(&["checkout", "-b", "feature/new", "origin/main"]);
+    local
+        .repo
+        .config()
+        .unwrap()
+        .set_str("push.default", "simple")
+        .unwrap();
+    let feature = local.commit("feature.txt", "feature change\n");
+
+    let options = crate::remote_sync::options(&local.repo).unwrap();
+    assert_eq!(options.pull_branch.as_deref(), Some("main"));
+    assert!(options.has_upstream);
+    assert_eq!(
+        options.push_branch, None,
+        "simple 应无法解析异名上游的推送引用"
+    );
+    let status = git::read_status(&local.repo).unwrap();
+    assert_eq!(status.upstream.as_deref(), Some("origin/main"));
+    assert_eq!((status.ahead, status.behind), (1, 0));
+
+    // 远端 main 未前进：fetch + 整合走 up_to_date，随后 push 触发同名回退与上游对齐。
+    assert!(ops::sync(&local.repo).unwrap().success);
+
+    assert_eq!(
+        remote
+            .find_reference("refs/heads/feature/new")
+            .unwrap()
+            .target()
+            .unwrap()
+            .to_string(),
+        feature
+    );
+    assert_eq!(
+        local
+            .repo
+            .find_reference("refs/remotes/origin/feature/new")
+            .unwrap()
+            .target()
+            .unwrap()
+            .to_string(),
+        feature
+    );
+    let status = git::read_status(&local.repo).unwrap();
+    assert_eq!(status.upstream.as_deref(), Some("origin/feature/new"));
+    assert_eq!((status.ahead, status.behind), (0, 0));
+    assert!(!status.needs_publish);
+    assert_eq!(
+        remote
+            .find_reference("refs/heads/main")
+            .unwrap()
+            .target()
+            .unwrap()
+            .to_string(),
+        initial
+    );
+}
+
+#[test]
 fn publish_rejects_missing_remote_and_detached_head() {
     let local = Fixture::new();
     let oid = local.commit("file.txt", "initial\n");

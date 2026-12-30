@@ -558,12 +558,21 @@ pub fn push(
     let defaults = crate::remote_sync::options(repo)?;
     let target = remote
         .map(str::to_owned)
-        .or(defaults.push_remote)
+        .or_else(|| defaults.push_remote.clone())
         .ok_or_else(|| AppError::State("请选择推送远端".into()))?;
-    let branch = branch
-        .map(str::to_owned)
-        .or(defaults.push_branch)
-        .ok_or_else(|| AppError::State("请选择推送目标分支".into()))?;
+    let requested_branch = branch.map(str::to_owned);
+    // Git 无法解析 push 目标（push.default=simple 且上游与本地分支不同名）时，
+    // 按当前分支同名远端分支发布，并在成功后把上游指向该分支，保证状态栏与推送结果一致。
+    let auto_publish = requested_branch.is_none() && defaults.push_branch.is_none();
+    let branch = requested_branch
+        .or_else(|| defaults.push_branch.clone())
+        .unwrap_or_else(|| {
+            defaults
+                .local
+                .reference
+                .trim_start_matches("refs/heads/")
+                .to_owned()
+        });
     let mode = if force {
         crate::remote_sync::PushMode::Force
     } else {
@@ -574,7 +583,7 @@ pub fn push(
         &target,
         &branch,
         mode,
-        set_upstream || !defaults.has_upstream,
+        set_upstream || !defaults.has_upstream || auto_publish,
     )?;
     push_sync_result(crate::remote_sync::apply_push(repo, &plan)?)
 }

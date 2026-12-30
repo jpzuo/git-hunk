@@ -32,7 +32,7 @@
 
 保留 `git.pull`、`git.pullRebase`、`git.push`、`git.pushForce`、`git.publishBranch` 的 ID；按意图预设表单。新增 `git.pullFastForward`，默认选中仅快进。危险操作确认落在显示具体目标的确认页，避免再叠加一层无目标信息的确认。
 
-默认目标解析区分 Pull 和 Push：Pull 使用上游 remote/ref；Push 优先识别 `branch.<name>.pushRemote`、`remote.pushDefault` 及 Git 可解析的推送引用，展示结果后由用户核对。无法确定唯一目标时进入选择，不一律使用 origin，也不将 Pull 上游直接当作 Push 目标。应用最终明确提交单个引用映射；不隐式执行 matching、mirror 或多条自定义 push refspec。
+默认目标解析区分 Pull 和 Push：Pull 使用上游 remote/ref；Push 优先识别 `branch.<name>.pushRemote`、`remote.pushDefault` 及 Git 可解析的推送引用，展示结果后由用户核对。无法确定唯一目标时进入选择，不一律使用 origin，也不将 Pull 上游直接当作 Push 目标。应用最终明确提交单个引用映射；不隐式执行 matching、mirror 或多条自定义 push refspec。若分支已有上游但 Git 无法解析唯一推送引用（典型为上游分支名与本地分支不同且 `push.default=simple`），一键 Push / 同步按当前本地分支的同名远端分支发布，并在成功后把上游设为该目标，避免出现「已推到同名分支，但状态栏仍按旧上游显示领先」；高级表单中用户显式选择一次性其他目标时仍不静默改上游。
 
 若所选 remote 配有多个 push URL，首版展示说明并暂不支持该目标；不把实际会更新多处的操作显示成单目标，也不修改用户 remote 配置。普通单个 push URL 与独立 fetch/push URL 均需正确展示。
 
@@ -60,7 +60,7 @@ Pull 的 Fetch 后整合模型及三种策略依据 [Git Pull 官方文档](http
 ## 4. Push / 发布流程
 
 1. **选择目标**：固定显示当前本地分支，选择 remote、目标远端分支；显示实际 push URL。默认采用解析出的推送目标，发布模式默认同名分支。
-2. **确认范围**：展示方向，例如「feature/login → origin/feature/login」，当前提交、远端目标是否存在及已知版本。首次没有上游时默认勾选「推送成功后设置上游」；已有上游时默认不修改，选择一次性其他目标也不静默重配。
+2. **确认范围**：展示方向，例如「feature/login → origin/feature/login」，当前提交、远端目标是否存在及已知版本。首次没有上游时默认勾选「推送成功后设置上游」；已有上游时默认不修改，选择一次性其他目标也不静默重配。若已有上游与本地分支不同名且 Git 无法解析推送引用，表单会提示用户选择目标分支，并允许勾选「推送成功后设置上游」。
 3. **执行推送**：只发送确认的本地分支及单个目标引用。成功后更新远端跟踪状态、上游和 ahead/behind；失败保留参数与 Git 原因。
 
 未提交更改不阻止普通 Push，表单说明只推送已提交内容；Pull 仍需先处理已跟踪文件的未提交更改。ahead/behind 和待推提交数必须对应本次所选目标，不沿用另一个上游的状态栏数字；远端对象未取得时显示「尚未计算」，不伪装成 0。
